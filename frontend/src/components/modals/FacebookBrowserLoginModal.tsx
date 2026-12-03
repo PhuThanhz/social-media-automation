@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, App, Button, Card, Checkbox, Empty, Modal, Spin, Tag, Flex } from 'antd';
-import { LinkOutlined, LoadingOutlined, LoginOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Checkbox, Empty, Input, Modal, Spin, Tag, Flex } from 'antd';
+import { CheckCircleOutlined, LinkOutlined, LoadingOutlined, LoginOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '../../config/axios';
 import type { FacebookPageAccess, FacebookPageScanResult, SocialAccount } from '../../pages/Connections';
@@ -12,6 +12,8 @@ interface Props {
   reloginAccount?: SocialAccount | null;
   /** Toàn bộ kết nối hiện có — để đánh dấu Page đã kết nối. */
   accounts: SocialAccount[];
+  /** audit = dùng cookie hiện tại để quét thẳng, không bắt đăng nhập lại. */
+  mode?: 'login' | 'audit';
 }
 
 type LoginState = {
@@ -28,7 +30,17 @@ const INVALID_PAGE_NAMES = /^(?:thông báo|tin nhắn|bảng feed|trang chủ|h
 const errMsg = (err: any, fallback: string) =>
   err?.response?.data?.message || err?.response?.data?.detail || err?.message || fallback;
 
-const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts }: Props) => {
+const validPagesForVia = (rawPages: FacebookPageAccess[], via: SocialAccount) => rawPages.filter((p) => {
+  const id = (p.pageId || '').trim();
+  if (!/^\d+$/.test(id) || id === via.platformAccountId) return false;
+  if (INVALID_PAGE_NAMES.test((p.pageName || '').trim())) return false;
+  if (p.pageUrl && (p.pageUrl.includes('/latest/inbox') || p.pageUrl.includes('/reel/'))) return false;
+  return p.verificationStatus !== 'NO_ACCESS'
+    && p.verificationStatus !== 'SESSION_INVALID'
+    && p.verificationStatus !== 'NOT_SEEN';
+});
+
+const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts, mode = 'login' }: Props) => {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const pollRef = useRef<number | null>(null);
@@ -37,13 +49,30 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts }: 
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [pages, setPages] = useState<FacebookPageAccess[] | null>(null);
+  const [scanResult, setScanResult] = useState<FacebookPageScanResult | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState('');
+  const [lastScanMode, setLastScanMode] = useState<'fast' | 'deep'>('fast');
+  const auditStartedRef = useRef<number | null>(null);
 
   const connectedPageIds = useMemo(
     () => new Set(accounts.filter((a) => a.platform === 'FACEBOOK_PAGE').map((a) => String(a.platformAccountId))),
     [accounts],
   );
+
+  const newPageIds = useMemo(
+    () => (pages || []).filter((p) => !connectedPageIds.has(p.pageId)).map((p) => p.pageId),
+    [pages, connectedPageIds],
+  );
+
+  const visiblePages = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return pages || [];
+    return (pages || []).filter((p) =>
+      (p.pageName || '').toLowerCase().includes(query) || p.pageId.toLowerCase().includes(query),
+    );
+  }, [pages, search]);
 
   const stopPolling = () => {
     if (pollRef.current) window.clearInterval(pollRef.current);
@@ -56,9 +85,13 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts }: 
     stopPolling();
     setLogin(null);
     setPages(null);
+    setScanResult(null);
     setSelected([]);
+    setSearch('');
+    setLastScanMode('fast');
     setScanError(null);
     setScanning(false);
+    auditStartedRef.current = null;
   };
 
   const close = () => {
@@ -67,19 +100,15 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts }: 
     onClose();
   };
 
-  const scanPages = async (via: SocialAccount) => {
+  const scanPages = async (via: SocialAccount, verifyEachPage = false) => {
     setScanning(true);
     setScanError(null);
+    setLastScanMode(verifyEachPage ? 'deep' : 'fast');
     try {
-      const res = await api.post(`/connections/${via.id}/scan-managed-pages`, { verifyEachPage: true });
+      const res = await api.post(`/connections/${via.id}/scan-managed-pages`, { verifyEachPage });
       const result = res.data as FacebookPageScanResult;
-      const list = (result.pages || []).filter((p) => {
-        const id = (p.pageId || '').trim();
-        if (!/^\d+$/.test(id) || id === via.platformAccountId) return false;
-        if (INVALID_PAGE_NAMES.test((p.pageName || '').trim())) return false;
-        if (p.pageUrl && (p.pageUrl.includes('/latest/inbox') || p.pageUrl.includes('/reel/'))) return false;
-        return p.verificationStatus !== 'NO_ACCESS' && p.verificationStatus !== 'SESSION_INVALID';
-      });
+      const list = validPagesForVia(result.pages || [], via);
+      setScanResult(result);
       setPages(list);
       setSelected(list.filter((p) => !connectedPageIds.has(p.pageId)).map((p) => p.pageId));
       queryClient.invalidateQueries({ queryKey: ['managedFacebookPages'] });
@@ -89,6 +118,36 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts }: 
       setScanning(false);
     }
   };
+
+  const loadCachedPages = async (via: SocialAccount) => {
+    try {
+      const { data } = await api.get(`/connections/${via.id}/managed-pages`);
+      const list = validPagesForVia(Array.isArray(data) ? data : [], via);
+      if (list.length > 0) {
+        setPages(list);
+        setSelected(list.filter((p) => !connectedPageIds.has(p.pageId)).map((p) => p.pageId));
+      }
+    } catch {
+      // Không có cache vẫn tiếp tục quét trực tiếp.
+    }
+  };
+
+  useEffect(() => {
+    if (!open) {
+      auditStartedRef.current = null;
+      return;
+    }
+    if (mode !== 'audit' || !reloginAccount || auditStartedRef.current === reloginAccount.id) return;
+
+    auditStartedRef.current = reloginAccount.id;
+    setLogin({
+      id: `audit-${reloginAccount.id}`,
+      status: 'SUCCESS',
+      message: 'Đang dùng cookie hiện tại để kiểm kê Page',
+      account: reloginAccount,
+    });
+    void loadCachedPages(reloginAccount).finally(() => scanPages(reloginAccount, false));
+  }, [open, mode, reloginAccount?.id]);
 
   const startLogin = async () => {
     reset();
@@ -122,41 +181,30 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts }: 
     const via = login?.account;
     if (!via || selected.length === 0) return;
     setCreating(true);
-    let ok = 0;
-    for (const pageId of selected) {
-      const page = pages?.find((p) => p.pageId === pageId);
-      try {
-        await api.post('/connections', {
-          platform: 'FACEBOOK_PAGE',
-          platformAccountId: pageId,
-          pageName: page?.pageName,
-          accountType: 'PERSONAL_COOKIE',
-          accessToken: via.accessToken,
-          postingIdentityAccountId: via.id,
-          tokenStatus: 'OK',
-          tokenCheckedAt: new Date().toISOString(),
-        });
-        ok++;
-      } catch (err) {
-        message.error(`${page?.pageName || pageId}: ${errMsg(err, 'không tạo được kết nối')}`);
-      }
-    }
-    setCreating(false);
-    queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
-    queryClient.invalidateQueries({ queryKey: ['managedFacebookPages'] });
-    if (ok > 0) {
-      message.success(`Đã tạo ${ok} kết nối Fanpage.`);
+    try {
+      const { data } = await api.post(`/connections/${via.id}/import-managed-pages`, { pageIds: selected });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['socialAccounts'] }),
+        queryClient.invalidateQueries({ queryKey: ['managedFacebookPages'] }),
+      ]);
+      message.success(data?.message || `Đã đồng bộ ${selected.length} Fanpage.`);
       close();
+    } catch (err) {
+      message.error(errMsg(err, 'Không đồng bộ được các Page đã chọn.'));
+    } finally {
+      setCreating(false);
     }
   };
 
   const via = login?.status === 'SUCCESS' ? login.account : undefined;
-  const title = reloginAccount
+  const title = mode === 'audit' && reloginAccount
+    ? `Kiểm kê Page · ${reloginAccount.pageName || reloginAccount.platformAccountId}`
+    : reloginAccount
     ? `Đăng nhập lại ${reloginAccount.pageName || reloginAccount.platformAccountId}`
     : 'Đăng nhập Facebook';
 
   return (
-    <Modal open={open} onCancel={close} footer={null} width={600} title={title} destroyOnHidden>
+    <Modal open={open} onCancel={close} footer={null} width={720} title={title} destroyOnHidden>
       <div className="fbl-body">
         {!via && (
           <>
@@ -192,56 +240,129 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts }: 
               showIcon
               type="success"
               message={login?.message}
-              description={login?.created
+              description={mode === 'audit'
+                ? `UID ${via.platformAccountId} · Quét trực tiếp bằng phiên hiện tại, không cần đăng nhập lại.`
+                : login?.created
                 ? `Đã thêm nick ${via.pageName || via.platformAccountId} (UID ${via.platformAccountId}).`
                 : `Đã cập nhật cookie mới cho ${login?.updatedCount || 0} kết nối cùng UID ${via.platformAccountId}.`}
             />
 
+            {pages && pages.length > 0 && (
+              <>
+                <div className="fbl-audit-summary" aria-label="Tổng quan kết quả kiểm kê Page">
+                  <div><strong>{scanResult?.totalFound ?? pages?.length ?? 0}</strong><span>Page tìm thấy</span></div>
+                  <div>
+                    <strong>{scanResult
+                      ? (lastScanMode === 'deep' ? scanResult.verifiedCount : scanResult.completedSources.length)
+                      : pages.length - newPageIds.length}</strong>
+                    <span>{scanResult
+                      ? (lastScanMode === 'deep' ? 'Đã xác minh' : 'Nguồn đã đọc')
+                      : 'Đã kết nối'}</span>
+                  </div>
+                  <div><strong>{newPageIds.length}</strong><span>Page chưa kết nối</span></div>
+                </div>
+                {scanResult ? (
+                  <div className="fbl-scan-meta">
+                    <span>
+                      <CheckCircleOutlined /> {lastScanMode === 'deep' ? 'Quét kỹ' : 'Quét nhanh'} · Đã đọc {scanResult.completedSources.length}/{scanResult.attemptedSources.length} nguồn Facebook
+                    </span>
+                    <span>{new Date(scanResult.scannedAt).toLocaleString('vi-VN')}</span>
+                  </div>
+                ) : (
+                  <div className="fbl-scan-meta"><span>Đang hiển thị dữ liệu từ lần kiểm kê gần nhất</span></div>
+                )}
+                {scanResult && !scanResult.scanComplete && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message={scanResult.totalFound > pages.length
+                      ? `Meta xác nhận ${scanResult.totalFound} Page; đã tải được chi tiết ${pages.length}/${scanResult.totalFound} Page trong lượt này.`
+                      : 'Facebook chưa tải hết một số nguồn. Kết quả hiện tại vẫn được giữ; nên quét lại để đối chiếu.'}
+                  />
+                )}
+              </>
+            )}
+
             <Card variant="borderless" className="fbl-pages">
               <Flex align="center" justify="space-between" className="fbl-pages-head">
-                <span className="fbl-pages-title">Chọn Page để tạo kết nối</span>
-                <Button size="small" icon={<ReloadOutlined />} disabled={scanning} onClick={() => scanPages(via)}>
-                  Quét lại
-                </Button>
+                <div>
+                  <div className="fbl-pages-title">Danh sách Page của VIA</div>
+                  <div className="fbl-pages-subtitle">Chọn các Page cần đưa vào danh sách xuất bản.</div>
+                </div>
+                <Flex gap={6}>
+                  <Button size="small" icon={<ReloadOutlined />} disabled={scanning} onClick={() => scanPages(via, false)}>
+                    Quét nhanh
+                  </Button>
+                  <Button size="small" disabled={scanning} onClick={() => scanPages(via, true)}>
+                    Xác minh kỹ
+                  </Button>
+                </Flex>
               </Flex>
-              {scanning ? (
+              {scanError && <Alert type="warning" showIcon message={scanError} />}
+              {scanning && (!pages || pages.length === 0) ? (
                 <Flex align="center" gap={8} justify="center" className="fbl-loading">
                   <Spin size="small" /> Đang quét các Page mà nick này quản trị…
                 </Flex>
-              ) : scanError ? (
-                <Alert type="warning" showIcon message={scanError} />
-              ) : pages && pages.length === 0 ? (
+              ) : pages && pages.length === 0 && !scanError ? (
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không tìm thấy Page nào nick này quản trị" />
-              ) : (
-                <div className="fbl-page-list">
-                  {(pages || []).map((p) => {
-                    const connected = connectedPageIds.has(p.pageId);
-                    return (
-                      <label key={p.pageId} className="fbl-page-row">
-                        <Checkbox
-                          disabled={connected}
-                          checked={connected || selected.includes(p.pageId)}
-                          onChange={(e) => setSelected((cur) => e.target.checked ? [...cur, p.pageId] : cur.filter((x) => x !== p.pageId))}
-                        />
-                        <div className="fbl-page-main">
-                          <div className="fbl-page-name">{p.pageName || p.pageId}</div>
-                          <div className="fbl-page-id">{p.pageId}</div>
-                        </div>
-                        {connected && <Tag className="fbl-mr0">Đã có kết nối</Tag>}
-                        {p.pageUrl && (
-                          <Button type="link" size="small" href={p.pageUrl} target="_blank" rel="noreferrer" icon={<LinkOutlined />} />
-                        )}
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
+              ) : pages ? (
+                <>
+                  {scanning && (
+                    <div className="fbl-refreshing"><Spin size="small" /> Đang cập nhật danh sách mới từ Facebook…</div>
+                  )}
+                  <div className="fbl-page-toolbar">
+                    <Checkbox
+                      disabled={newPageIds.length === 0}
+                      checked={newPageIds.length > 0 && selected.length === newPageIds.length}
+                      indeterminate={selected.length > 0 && selected.length < newPageIds.length}
+                      onChange={(e) => setSelected(e.target.checked ? newPageIds : [])}
+                    >
+                      Chọn toàn bộ Page mới ({newPageIds.length})
+                    </Checkbox>
+                    <Input
+                      allowClear
+                      size="small"
+                      prefix={<SearchOutlined />}
+                      placeholder="Tìm tên hoặc Page ID"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                  </div>
+                  <div className="fbl-page-list">
+                    {visiblePages.map((p) => {
+                      const connected = connectedPageIds.has(p.pageId);
+                      const verified = p.verificationStatus === 'VERIFIED';
+                      return (
+                        <label key={p.pageId} className="fbl-page-row">
+                          <Checkbox
+                            disabled={connected}
+                            checked={connected || selected.includes(p.pageId)}
+                            onChange={(e) => setSelected((cur) => e.target.checked ? [...cur, p.pageId] : cur.filter((x) => x !== p.pageId))}
+                          />
+                          <div className="fbl-page-main">
+                            <div className="fbl-page-name">{p.pageName || p.pageId}</div>
+                            <div className="fbl-page-id">{p.pageId}</div>
+                          </div>
+                          <Tag color={verified ? 'success' : 'processing'} className="fbl-mr0">
+                            {verified ? 'Đã xác minh' : 'Đã phát hiện'}
+                          </Tag>
+                          {connected && <Tag className="fbl-mr0">Đã kết nối</Tag>}
+                          {p.pageUrl && (
+                            <Button type="link" size="small" href={p.pageUrl} target="_blank" rel="noreferrer" icon={<LinkOutlined />} />
+                          )}
+                        </label>
+                      );
+                    })}
+                    {visiblePages.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có Page khớp tìm kiếm" />}
+                  </div>
+                </>
+              ) : null}
             </Card>
 
             <Flex justify="flex-end" gap={8} className="fbl-actions">
               <Button onClick={close}>Xong</Button>
               <Button type="primary" disabled={selected.length === 0 || scanning} loading={creating} onClick={createConnections}>
-                Tạo kết nối cho {selected.length} Page
+                Đồng bộ {selected.length} Page đã chọn
               </Button>
             </Flex>
           </>

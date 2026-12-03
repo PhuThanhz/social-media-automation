@@ -158,7 +158,8 @@ seedFacebookGroupDesktop("Sống cùng tiểu đường tim mạch cao huyết �
 seedFacebookGroupDesktop("GenZ làm mẹ (400k member)", "773774567089399");
 seedFacebookGroupDesktop("🐶 Tinder Pets Việt Nam by InterPetFest", "1195776878326307");
 seedFacebookGroupDesktop("Ê, biết tin gì chưa?", "1590316894437844");
-seedFacebookGroupDesktop("Cinema Hà Nội", "352102219461769");
+seedFacebookGroupDesktop("Người Hà Nội", "352102219461769");
+seedFacebookGroupDesktop("Người Sài Gòn", "247792223017151");
 
 
 // ==========================================

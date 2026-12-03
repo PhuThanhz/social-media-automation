@@ -1574,6 +1574,95 @@ async function scrollFacebookListToEnd(page, candidateMap, source, scopeSelector
   return unchangedRounds >= 4;
 }
 
+async function collectAccountsCenterPages(page, candidateMap) {
+  const rawCandidates = await page.evaluate(() => {
+    const anchors = Array.from(document.querySelectorAll('a[href*="profile_id="]'));
+    return anchors.map((anchor) => {
+      const match = anchor.href.match(/profile_id=([0-9]+)/);
+      if (!match) return null;
+      const row = anchor.closest('[role="button"], [role="listitem"], li') || anchor;
+      const label = anchor.getAttribute('aria-label') || row.innerText || anchor.innerText || '';
+      const name = label
+        .split('\n')
+        .map((part) => part.trim())
+        .find((part) => part && !/^(?:Trang Facebook|Facebook Page)$/i.test(part));
+      const image = row.querySelector('img') || anchor.querySelector('img');
+      return {
+        pageId: match[1],
+        name: name || `Facebook Page ${match[1]}`,
+        url: `https://www.facebook.com/${match[1]}`,
+        avatarUrl: image?.currentSrc || image?.src || null,
+        source: 'ACCOUNTS_CENTER',
+      };
+    }).filter(Boolean);
+  }).catch(() => []);
+
+  rawCandidates.forEach((candidate) => mergeFacebookPageCandidate(candidateMap, candidate));
+}
+
+async function scrollAccountsCenterPagesToEnd(page, candidateMap, expectedCount = null, maxRounds = 240) {
+  let unchangedRounds = 0;
+  let previousSize = -1;
+
+  // Danh sách Accounts Center được ảo hoá. Đi từ đầu xuống theo từng viewport để không bỏ qua
+  // các hàng ở giữa như khi nhảy thẳng scrollTop tới cuối danh sách.
+  await page.evaluate(() => {
+    const anchor = document.querySelector('a[href*="profile_id="]');
+    const ancestors = [];
+    let current = anchor?.parentElement || null;
+    while (current) {
+      if (current.scrollHeight > current.clientHeight + 80) ancestors.push(current);
+      current = current.parentElement;
+    }
+    const fallback = [document.scrollingElement, document.body, ...Array.from(document.querySelectorAll('*'))]
+      .filter(Boolean)
+      .filter((element) => element.scrollHeight > element.clientHeight + 80);
+    const target = (ancestors.length > 0 ? ancestors : fallback)
+      .sort((left, right) => right.scrollHeight - left.scrollHeight)[0]
+      || document.scrollingElement || document.body;
+    target.scrollTop = 0;
+    window.scrollTo(0, 0);
+  }).catch(() => { });
+  await page.waitForTimeout(500);
+
+  for (let round = 0; round < maxRounds; round += 1) {
+    await collectAccountsCenterPages(page, candidateMap);
+    if (expectedCount && candidateMap.size >= expectedCount) return true;
+    if (candidateMap.size === previousSize) unchangedRounds += 1;
+    else unchangedRounds = 0;
+    previousSize = candidateMap.size;
+
+    await page.evaluate(() => {
+      const anchor = document.querySelector('a[href*="profile_id="]');
+      const ancestors = [];
+      let current = anchor?.parentElement || null;
+      while (current) {
+        if (current.scrollHeight > current.clientHeight + 80) ancestors.push(current);
+        current = current.parentElement;
+      }
+      const fallback = [document.scrollingElement, document.body, ...Array.from(document.querySelectorAll('*'))]
+        .filter(Boolean)
+        .filter((element) => element.scrollHeight > element.clientHeight + 80);
+      const target = (ancestors.length > 0 ? ancestors : fallback)
+        .sort((left, right) => right.scrollHeight - left.scrollHeight)[0]
+        || document.scrollingElement || document.body;
+      const step = Math.max(Math.floor(target.clientHeight * 0.72), 520);
+      target.scrollTop = Math.min(target.scrollTop + step, target.scrollHeight);
+      if (target === document.scrollingElement || target === document.body) {
+        window.scrollTo(0, target.scrollTop);
+      }
+    }).catch(() => { });
+    await page.waitForTimeout(450);
+
+    // Không dừng sớm chỉ vì Facebook đang nạp chậm. Khi đã có số tổng chính thức, cho phép
+    // tối đa 24 vòng không tăng trước khi kết luận danh sách chưa tải đủ.
+    if (unchangedRounds >= (expectedCount ? 24 : 8)) break;
+  }
+
+  await collectAccountsCenterPages(page, candidateMap);
+  return expectedCount ? candidateMap.size >= expectedCount : unchangedRounds >= 6;
+}
+
 async function openFacebookProfileSwitcher(page) {
   await page.goto('https://www.facebook.com/', { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
   await page.waitForTimeout(2200);
@@ -10520,45 +10609,58 @@ app.post('/api/scan-managed-pages', async (req, res) => {
       if (reachedEnd) completedSources.push('PROFILE_SWITCHER');
     }
 
-    // Meta Accounts Center (Trung tâm tài khoản) - Nơi chứa đầy đủ nhất toàn bộ Page quản lý (kể cả số lượng lớn 500+ Page)
+    // Meta Accounts Center là nguồn chính thức và đầy đủ nhất. Khi tải đủ danh sách tại đây,
+    // không gộp thêm link từ các màn hình điều hướng khác vì chúng có thể chứa profile, quảng cáo
+    // hoặc mục hệ thống và làm tổng Page bị phình sai.
     attemptedSources.push('ACCOUNTS_CENTER');
+    const accountsCenterMap = new Map();
+    let accountsCenterExpectedCount = null;
+    let accountsCenterComplete = false;
     try {
       await page.goto('https://accountscenter.facebook.com/profiles', { waitUntil: 'networkidle', timeout: 25000 }).catch(() => { });
       await page.waitForTimeout(2000);
-      const seeAllBtn = page.locator('text=Xem tất cả các Trang, text=See all Pages').first();
+      const seeAllBtn = page.getByText(/Xem tất cả (?:các )?Trang|See all Pages/i, { exact: false }).first();
       if (await seeAllBtn.isVisible().catch(() => false)) {
-        await seeAllBtn.click({ force: true }).catch(() => { });
-        await page.waitForTimeout(3000);
-      }
-      const acPages = await page.evaluate(() => {
-        const anchors = Array.from(document.querySelectorAll('a[href*="profile_id="]'));
-        const list = [];
-        for (const a of anchors) {
-          const match = a.href.match(/profile_id=([0-9]+)/);
-          if (!match) continue;
-          const label = a.getAttribute('aria-label') || a.innerText || '';
-          const name = label.split('\n')[0].replace(/Trang Facebook/i, '').trim();
-          list.push({ pageId: match[1], name: name || ('Facebook Page ' + match[1]), url: 'https://www.facebook.com/' + match[1], source: 'ACCOUNTS_CENTER' });
+        const seeAllText = await seeAllBtn.evaluate((element) => {
+          const clickable = element.closest('a, [role="button"]');
+          return clickable?.innerText || element.parentElement?.innerText || element.innerText || '';
+        }).catch(() => '');
+        const countMatch = seeAllText.match(/(\d[\d.,]*)\s*$/);
+        if (countMatch) {
+          const parsedCount = Number(countMatch[1].replace(/[^\d]/g, ''));
+          if (Number.isFinite(parsedCount) && parsedCount > 0) accountsCenterExpectedCount = parsedCount;
         }
-        return list;
-      }).catch(() => []);
-      if (acPages.length > 0) {
-        acPages.forEach(p => mergeFacebookPageCandidate(candidateMap, p));
-        completedSources.push('ACCOUNTS_CENTER');
-        console.log(`[PageAudit] 🎯 Accounts Center quét được ${acPages.length} Trang!`);
+        await seeAllBtn.click({ force: true }).catch(() => { });
+        await page.waitForTimeout(1800);
+      }
+
+      accountsCenterComplete = await scrollAccountsCenterPagesToEnd(
+        page,
+        accountsCenterMap,
+        accountsCenterExpectedCount
+      );
+      if (accountsCenterMap.size > 0) {
+        if (accountsCenterComplete) completedSources.push('ACCOUNTS_CENTER');
+        console.log(`[PageAudit] 🎯 Accounts Center quét được ${accountsCenterMap.size}/${accountsCenterExpectedCount || '?'} Trang.`);
       }
     } catch (e) {
       console.warn('[PageAudit] Accounts Center scan warning:', e.message);
     }
 
+    const hasAccountsCenterPages = accountsCenterMap.size > 0;
+    const scanCandidateMap = hasAccountsCenterPages ? accountsCenterMap : candidateMap;
+    if (hasAccountsCenterPages) {
+      console.log(`[PageAudit] ✅ Dùng Accounts Center làm nguồn chuẩn duy nhất: ${accountsCenterMap.size}/${accountsCenterExpectedCount || accountsCenterMap.size} Page.`);
+    }
+
     // Loại chính nick cá nhân ra khỏi danh sách Page nếu Facebook hiển thị nó trong menu chuyển đổi.
-    for (const [key, candidate] of candidateMap.entries()) {
-      if (candidate.pageId === personalProfileId) candidateMap.delete(key);
+    for (const [key, candidate] of scanCandidateMap.entries()) {
+      if (candidate.pageId === personalProfileId) scanCandidateMap.delete(key);
     }
 
     const probePage = await context.newPage();
     const resolvedCandidates = [];
-    for (const candidate of candidateMap.values()) {
+    for (const candidate of scanCandidateMap.values()) {
       const resolved = await resolveFacebookPageId(probePage, candidate);
       if (resolved.pageId === personalProfileId) continue;
       resolvedCandidates.push(resolved);
@@ -10578,7 +10680,15 @@ app.post('/api/scan-managed-pages', async (req, res) => {
 
     const pages = [];
     for (const candidate of resolvedMap.values()) {
-      const audited = verifyEachPage
+      const confirmedByAccountsCenter = candidate.sources?.includes('ACCOUNTS_CENTER');
+      const audited = confirmedByAccountsCenter
+        ? {
+          ...candidate,
+          verificationStatus: 'VERIFIED',
+          verificationMessage: 'Đã được Meta Accounts Center liệt kê trong danh sách Trang mà tài khoản quản lý.',
+          verifiedAt: new Date().toISOString(),
+        }
+        : verifyEachPage
         ? await verifyFacebookPageIdentity(context, probePage, candidate, personalProfileId)
         : { ...candidate, verificationStatus: 'DISCOVERED', verificationMessage: 'Đã thấy trong danh sách Page; chưa thử chuyển danh tính.' };
       // Các mục điều hướng không phải Page có thể lọt vào trang danh sách; chỉ trả mục có ID hoặc có
@@ -10598,16 +10708,18 @@ app.post('/api/scan-managed-pages', async (req, res) => {
     await context.addCookies(personalCookies).catch(() => { });
 
     const verifiedCount = pages.filter((item) => item.verificationStatus === 'VERIFIED').length;
+    const authoritativeTotal = accountsCenterExpectedCount || pages.length;
+    const scanComplete = hasAccountsCenterPages ? accountsCenterComplete : completedSources.length > 0;
     const scanCompletedAt = new Date().toISOString();
-    console.log(`[PageAudit] ✅ Via ${personalProfileId}: ${pages.length} Page được tìm thấy, ${verifiedCount} Page đã xác minh chuyển danh tính.`);
+    console.log(`[PageAudit] ✅ Via ${personalProfileId}: Meta báo ${authoritativeTotal} Page, đã tải ${pages.length} chi tiết, ${verifiedCount} Page xác minh.`);
     return res.json({
       success: true,
       personalProfileId,
       profileName,
       pages,
-      totalFound: pages.length,
+      totalFound: authoritativeTotal,
       verifiedCount,
-      scanComplete: completedSources.length > 0,
+      scanComplete,
       attemptedSources,
       completedSources,
       scannedAt: scanCompletedAt,

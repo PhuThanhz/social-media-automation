@@ -40,7 +40,7 @@ const PublicLayout = ({ children }: { children?: ReactNode }) => {
       <footer className="public-footer">
         <div className="public-container public-footer-compact">
           <BrandLogo light />
-          <span>© {new Date().getFullYear()} PhuSocial • Tối giản & Tinh tế</span>
+          <span>© {new Date().getFullYear()} PhuSocial</span>
           <div><Link to="/about">Giới thiệu</Link><a href="mailto:support@phusocial.vn">Hỗ trợ</a></div>
         </div>
       </footer>

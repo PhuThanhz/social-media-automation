@@ -3142,6 +3142,87 @@
   color: rgb(226 232 240);
 }
 
+.fbl-pages-subtitle {
+  margin-top: 2px;
+  color: rgb(128 145 168);
+  font-size: 11px;
+}
+
+.fbl-audit-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid rgb(38 50 68);
+}
+
+.fbl-audit-summary > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px 14px;
+  border-right: 1px solid rgb(38 50 68);
+}
+
+.fbl-audit-summary > div:last-child {
+  border-right: 0;
+}
+
+.fbl-audit-summary strong {
+  color: rgb(241 245 249);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fbl-audit-summary span {
+  color: rgb(145 162 184);
+  font-size: 11px;
+}
+
+.fbl-scan-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: rgb(112 132 158);
+  font-size: 11px;
+}
+
+.fbl-scan-meta span:first-child {
+  color: rgb(134 183 255);
+}
+
+.fbl-page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-block: 1px solid rgb(30 41 59);
+}
+
+.fbl-page-toolbar .ant-checkbox-wrapper {
+  flex-shrink: 0;
+  color: rgb(194 206 222);
+  font-size: 12px;
+}
+
+.fbl-page-toolbar .ant-input-affix-wrapper {
+  width: min(240px, 100%);
+}
+
+.fbl-refreshing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgb(49 82 123);
+  border-radius: 8px;
+  background: rgb(23 43 73 / .55);
+  color: rgb(160 198 245);
+  font-size: 11px;
+}
+
 .fbl-loading {
   padding-top: 1.5rem;
   padding-bottom: 1.5rem;
@@ -3190,6 +3271,35 @@
 
 .fbl-mr0 {
   margin-right: 0px;
+}
+
+@media (max-width: 640px) {
+  .fbl-audit-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .fbl-audit-summary > div {
+    border-right: 0;
+    border-bottom: 1px solid rgb(38 50 68);
+  }
+
+  .fbl-audit-summary > div:last-child {
+    border-bottom: 0;
+  }
+
+  .fbl-page-toolbar,
+  .fbl-scan-meta {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .fbl-page-toolbar .ant-input-affix-wrapper {
+    width: 100%;
+  }
+
+  .fbl-page-row {
+    flex-wrap: wrap;
+  }
 }
 
 /* ===== NewsCardModal (chưa kiểm tra trực quan) ===== */

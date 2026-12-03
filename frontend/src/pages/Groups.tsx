@@ -852,7 +852,7 @@ const Groups = () => {
                   <Button
                     size="small"
                     onClick={() => {
-                      const sample = `Cinema Sài Gòn | https://www.facebook.com/groups/247792223017151\nKiến Thức Kỳ Quái Đã Được Tiếp Thu | 352102219461769\nhttps://www.facebook.com/groups/964362037266166\nĐảo Mèo 1`;
+                      const sample = `Người Sài Gòn | https://www.facebook.com/groups/247792223017151\nNgười Hà Nội | https://www.facebook.com/groups/352102219461769\nhttps://www.facebook.com/groups/964362037266166\nĐảo Mèo 1`;
                       setBulkInputText(sample);
                     }}
                     className="!text-xs !h-7 px-2.5 text-slate-300"
@@ -879,7 +879,7 @@ const Groups = () => {
                 rows={6}
                 value={bulkInputText}
                 onChange={(e) => setBulkInputText(e.target.value)}
-                placeholder={`Cinema Sài Gòn | https://www.facebook.com/groups/247792223017151\nKiến Thức Kỳ Quái | 352102219461769\nhttps://www.facebook.com/groups/964362037266166\nĐảo Mèo 1`}
+                placeholder={`Người Sài Gòn | https://www.facebook.com/groups/247792223017151\nNgười Hà Nội | 352102219461769\nhttps://www.facebook.com/groups/964362037266166\nĐảo Mèo 1`}
                 className="rounded-xl font-mono text-[13px] bg-slate-900/90 border-slate-700/80"
               />
 

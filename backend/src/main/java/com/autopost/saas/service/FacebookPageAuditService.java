@@ -203,13 +203,16 @@ public class FacebookPageAuditService {
         int verifiedCount = (int) resultPages.stream()
                 .filter(page -> "VERIFIED".equals(page.getVerificationStatus()))
                 .count();
+        int workerTotalFound = workerResponse.get("totalFound") instanceof Number value
+                ? value.intValue()
+                : seenPageIds.size();
 
         log.info("Đã lưu kiểm kê Page cho via {}: {} mục, {} đã xác minh", personalProfileId, resultPages.size(), verifiedCount);
         return FacebookPageScanResponseDto.builder()
                 .success(true)
                 .personalProfileId(personalProfileId)
                 .profileName(profileName)
-                .totalFound(seenPageIds.size())
+                .totalFound(Math.max(workerTotalFound, seenPageIds.size()))
                 .verifiedCount(verifiedCount)
                 .scanComplete(scanComplete)
                 .scannedAt(scannedAt)

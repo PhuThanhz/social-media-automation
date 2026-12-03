@@ -32,9 +32,11 @@ public class DesktopDefaultGroups {
 
     /** Thêm group mặc định ở đây. Đổi danh sách → tăng MARKER để bản cài cũ được bổ sung lại một lần. */
     static final List<DefaultGroup> GROUPS = List.of(
-            new DefaultGroup("🐱 Đảo Mèo 1", "263510030791508")
+            new DefaultGroup("🐱 Đảo Mèo 1", "263510030791508"),
+            new DefaultGroup("Người Hà Nội", "352102219461769"),
+            new DefaultGroup("Người Sài Gòn", "247792223017151")
     );
-    private static final String MARKER = "default-groups-v1.done";
+    private static final String MARKER = "default-groups-v2.done";
     private static final String PLATFORM = "FACEBOOK_GROUP";
 
     private final SocialAccountRepository socialAccountRepository;

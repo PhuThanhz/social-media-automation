@@ -1,107 +1,83 @@
 import React from 'react';
-import { Button } from 'antd';
-import {
-  ArrowRightOutlined,
-  CalendarOutlined,
-  FireOutlined,
-  RobotOutlined,
-  SafetyCertificateOutlined,
-} from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import PublicLayout from '../components/layout/PublicLayout';
 
-const capabilities = [
-  {
-    icon: <CalendarOutlined className="text-sky-400 text-lg" />,
-    title: 'Lập lịch & Đăng tự động',
-    desc: 'Hẹn giờ đăng bài, giãn cách an toàn.',
-  },
-  {
-    icon: <RobotOutlined className="text-indigo-400 text-lg" />,
-    title: 'Studio Ảnh & Video',
-    desc: 'AI viết lại tiêu đề, ghép ảnh, dựng video.',
-  },
-  {
-    icon: <FireOutlined className="text-amber-400 text-lg" />,
-    title: 'Săn bài Viral',
-    desc: 'Quét bài nổi bật từ Group, Fanpage, Threads.',
-  },
-  {
-    icon: <SafetyCertificateOutlined className="text-emerald-400 text-lg" />,
-    title: 'Dữ liệu trên máy bạn',
-    desc: 'Cookie và dữ liệu lưu cục bộ, không qua máy chủ.',
-  },
+const queue = [
+  { time: '08:30', title: 'Bản tin buổi sáng', state: 'Đã đăng', done: true },
+  { time: '10:15', title: 'Mẹo chăm sóc thú cưng', state: 'Đang đăng', live: true },
+  { time: '13:40', title: 'Video ngắn · Bản nháp 07', state: 'Chờ' },
+  { time: '17:20', title: 'Điểm tin cuối ngày', state: 'Chờ' },
 ];
 
-const HomeContent: React.FC = () => {
-  return (
-    <div className="min-h-screen bg-[#060810] text-slate-100 relative overflow-hidden font-sans selection:bg-sky-500/30 selection:text-white">
-      {/* HERO */}
-      <section className="relative pt-24 pb-24 md:pt-32 md:pb-28 px-6 max-w-5xl mx-auto text-center z-10">
-        <h1 className="home-hero-title text-white">
-          Đăng bài đều đặn. <br />
-          <span className="text-sky-400">Phát triển nhẹ nhàng.</span>
-        </h1>
+const features = [
+  ['01', 'Xếp lịch', 'Chọn nội dung, kênh đăng và thời gian. PhuSocial xử lý phần còn lại.'],
+  ['02', 'Săn bài', 'Theo dõi nội dung đang được quan tâm từ nhóm, fanpage và Threads.'],
+  ['03', 'Làm media', 'Chuẩn bị ảnh, thẻ tin và video ngắn ngay trong cùng một ứng dụng.'],
+  ['04', 'Chạy cục bộ', 'Cookie và dữ liệu làm việc nằm trên máy của bạn.'],
+];
 
-        <p className="mt-6 text-base sm:text-[17px] text-slate-300 leading-relaxed">
-          Tự động đăng bài, săn bài viral — chạy ngay trên máy bạn.
-        </p>
+const Home: React.FC = () => (
+  <PublicLayout>
+    <div className="home-dark">
+      <section className="dark-home-hero" aria-labelledby="home-title">
+        <div className="public-container">
+          <div className="dark-home-hero-grid">
+            <div className="dark-home-copy">
+              <h1 id="home-title">Đăng bài đúng lịch.<br />Không cần ngồi canh.</h1>
+              <p>Gom lịch đăng, nguồn bài và công cụ media vào một nơi. Chạy trực tiếp trên máy của bạn.</p>
+              <div className="dark-home-actions">
+                <Link className="dark-home-primary" to="/login">Vào workspace <span>→</span></Link>
+                <a className="dark-home-secondary" href="#features">Xem tính năng</a>
+              </div>
+            </div>
 
-        <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-4">
-          <Link to="/login" className="w-full sm:w-auto">
-            <Button
-              type="primary"
-              size="large"
-              iconPlacement="end"
-              icon={<ArrowRightOutlined />}
-              className="w-full sm:w-auto !h-12 !px-8 !rounded-full !font-bold !text-[15px] !bg-blue-600 hover:!bg-blue-500 !text-white !border-none cursor-pointer"
-            >
-              Vào Workspace
-            </Button>
-          </Link>
+            <aside className="dark-home-queue" aria-label="Hàng đợi đăng bài hôm nay">
+              <header><span>Hàng đợi hôm nay</span><strong>04 bài</strong></header>
+              <div>
+                {queue.map((item) => (
+                  <div className="dark-home-queue-row" key={`${item.time}-${item.title}`}>
+                    <time>{item.time}</time>
+                    <span>{item.title}</span>
+                    <small className={item.live ? 'is-live' : item.done ? 'is-done' : ''}>{item.state}</small>
+                  </div>
+                ))}
+              </div>
+            </aside>
+          </div>
 
-          <a href="#features" className="w-full sm:w-auto">
-            <Button
-              size="large"
-              className="w-full sm:w-auto !h-12 !px-7 !rounded-full !bg-slate-800/80 hover:!bg-slate-700/80 !border-slate-700 hover:!border-slate-500 !text-slate-200 hover:!text-white !font-semibold !text-[14px] cursor-pointer"
-            >
-              Khám phá tính năng
-            </Button>
-          </a>
+          <div className="dark-home-meta">
+            <span>Chạy trên macOS & Windows</span>
+            <span>Dữ liệu lưu cục bộ</span>
+            <span>Giao diện tiếng Việt</span>
+          </div>
         </div>
       </section>
 
-      {/* FEATURES */}
-      <section id="features" className="py-20 px-6 max-w-5xl mx-auto relative z-10 border-t border-white/[0.06]">
-        <h2 className="text-center text-3xl sm:text-4xl font-extrabold text-white tracking-tight mb-8">
-          Mọi công cụ trong một ứng dụng
-        </h2>
+      <section id="features" className="dark-home-features">
+        <div className="public-container">
+          <header className="dark-home-section-head">
+            <span>Công cụ chính</span>
+            <h2>Mọi thứ cần dùng.<br />Không thêm phần thừa.</h2>
+          </header>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          {capabilities.map((item) => (
-            <div
-              key={item.title}
-              className="p-6 rounded-2xl bg-[#0a0f1d]/60 border border-white/[0.07] hover:border-blue-500/30 transition-colors flex items-start gap-4"
-            >
-              <div className="w-11 h-11 shrink-0 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center">
-                {item.icon}
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-base font-bold text-white tracking-tight">{item.title}</h3>
-                <p className="text-sm text-slate-300 leading-relaxed">{item.desc}</p>
-              </div>
-            </div>
-          ))}
+          <div className="dark-home-feature-list">
+            {features.map(([number, title, description]) => (
+              <article key={number}>
+                <span>{number}</span>
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </article>
+            ))}
+          </div>
+
+          <div className="dark-home-close">
+            <p>Bắt đầu với lịch đăng đầu tiên.</p>
+            <Link to="/login">Mở PhuSocial <span>→</span></Link>
+          </div>
         </div>
       </section>
     </div>
-  );
-};
+  </PublicLayout>
+);
 
-export default function Home() {
-  return (
-    <PublicLayout>
-      <HomeContent />
-    </PublicLayout>
-  );
-}
+export default Home;

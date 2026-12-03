@@ -259,8 +259,8 @@ const Connections = () => {
   const [personalViaModalOpen, setPersonalViaModalOpen] = useState(false);
   const [rawCookieVia, setRawCookieVia] = useState('');
   const [isManualViaMode, setIsManualViaMode] = useState(false);
-  // Đăng nhập Facebook bằng cửa sổ Chrome thật (null = đóng, { account } = đăng nhập lại đúng nick đó)
-  const [fbLoginModal, setFbLoginModal] = useState<{ account?: SocialAccount } | null>(null);
+  // login = mở Chrome đăng nhập; audit = dùng cookie hiện tại để kiểm kê Page ngay.
+  const [fbLoginModal, setFbLoginModal] = useState<{ account?: SocialAccount; mode?: 'login' | 'audit' } | null>(null);
   const [extensionModalOpen, setExtensionModalOpen] = useState(false);
 
   const [checkingHealthId, setCheckingHealthId] = useState<number | null>(null);
@@ -473,11 +473,12 @@ const Connections = () => {
       });
       return response.data as SocialAccount;
     },
-    onSuccess: () => {
-      message.success('Đã lưu Via cá nhân thành công!');
+    onSuccess: (via) => {
+      message.success('Đã lưu VIA. Đang mở kiểm kê Page.');
       personalViaForm.resetFields();
       setPersonalViaModalOpen(false);
       queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
+      setFbLoginModal({ account: via, mode: 'audit' });
     },
     onError: (error: any) => {
       const detail = error?.response?.data?.detail || error?.response?.data?.message || error?.message;
@@ -1086,6 +1087,14 @@ const Connections = () => {
 
                       {/* ACTIONS PER VIA */}
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <Button
+                          icon={<SyncOutlined />}
+                          size="small"
+                          onClick={() => setFbLoginModal({ account: viaAccount, mode: 'audit' })}
+                          className="text-xs text-blue-200 bg-blue-500/10 border-blue-500/30 hover:bg-blue-500/20 rounded-lg transition-all"
+                        >
+                          Kiểm kê Page
+                        </Button>
                         {isViaExpired ? (
                           <Button
                             type="primary"
@@ -2429,6 +2438,7 @@ const Connections = () => {
       <FacebookBrowserLoginModal
         open={!!fbLoginModal}
         reloginAccount={fbLoginModal?.account}
+        mode={fbLoginModal?.mode}
         accounts={accounts || []}
         onClose={() => setFbLoginModal(null)}
       />
