@@ -223,4 +223,10 @@ public interface PostQueueRepository extends JpaRepository<PostQueue, Long> {
             @org.springframework.data.repository.query.Param("status") String status,
             @org.springframework.data.repository.query.Param("search") String search,
             Pageable pageable);
+
+    /** Chỉ lấy các cặp (targetFanpageId, targetGroupNames) duy nhất đã đăng thành công — tránh tải toàn bộ cột content/media của hàng nghìn bài cũ. */
+    @Query("SELECT DISTINCT p.targetFanpageId, p.targetGroupNames FROM PostQueue p " +
+            "WHERE p.status = 'PUBLISHED' AND p.targetFanpageId IS NOT NULL " +
+            "AND p.targetGroupNames IS NOT NULL AND p.targetGroupNames NOT LIKE 'GROUP_ONLY_ANON:%'")
+    List<Object[]> findDistinctPublishedGroupPosters();
 }

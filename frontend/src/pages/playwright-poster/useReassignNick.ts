@@ -58,6 +58,43 @@ export function useReassignNick({ selectedRowKeys, setSelectedRowKeys, queryClie
     }
   };
 
+  // Tự động chia đều các bài PENDING giữa mọi Via đang hoạt động (chưa tạm dừng, còn hạn cookie)
+  const handleRebalanceVias = async (ids?: React.Key[]) => {
+    setIsReassigning(true);
+    try {
+      const numericIds = ids && ids.length > 0
+        ? ids.map((k) => Number(k)).filter((n) => !isNaN(n))
+        : undefined;
+      const res = await api.post('/queue/rebalance-vias', {
+        ...(numericIds && numericIds.length > 0 ? { ids: numericIds } : {}),
+        reschedule: true,
+      });
+      if (res.data?.success) {
+        const breakdown = res.data?.viaBreakdown as Record<string, number> | undefined;
+        const summaryText = breakdown
+          ? Object.entries(breakdown).map(([k, v]) => `${k}: ${v}`).join(' • ')
+          : '';
+        message.success(
+          `⚖️ Đã cân bằng ${res.data.updatedCount} bài qua ${res.data.viaCount} Via${summaryText ? ` (${summaryText})` : ''}!`,
+          6
+        );
+        if (numericIds && numericIds.length > 0) {
+          setSelectedRowKeys([]);
+        }
+        queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
+        queryClient.invalidateQueries({ queryKey: ['postTargets'] });
+        queryClient.invalidateQueries({ queryKey: POSTING_WINDOW_QUERY_KEY });
+      } else {
+        message.warning(res.data?.message || 'Không thể cân bằng giữa các Via');
+      }
+    } catch (e: any) {
+      console.error(e);
+      message.error('Lỗi khi cân bằng Via: ' + (e?.response?.data?.message || e.message || 'Lỗi mạng'));
+    } finally {
+      setIsReassigning(false);
+    }
+  };
+
   return {
     reassignModalVisible,
     setReassignModalVisible,
@@ -67,5 +104,6 @@ export function useReassignNick({ selectedRowKeys, setSelectedRowKeys, queryClie
     setReassignRescheduleToday,
     isReassigning,
     handleApplyReassignNicks,
+    handleRebalanceVias,
   };
 }

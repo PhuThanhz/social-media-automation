@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Button,
@@ -8,7 +8,9 @@ import {
   Tooltip,
   Alert,
   Popconfirm,
+  Input,
   InputNumber,
+  Modal,
   Switch,
   App,
   TimePicker,
@@ -45,6 +47,39 @@ import {
 } from '@ant-design/icons';
 import type { FormInstance } from 'antd';
 import type { SocialAccount, PostMode } from './types';
+import { stripAccentsLower, interleaveAccountsAcrossVias } from './shared';
+import api from '../../config/axios';
+
+interface GroupClusterPreset {
+  id: string;
+  name: string;
+  groupIds: string[];
+  staggerMinutes: number;
+}
+
+const GROUP_CLUSTERS_STORAGE_KEY = 'autopost_group_clusters';
+
+const DEFAULT_GROUP_CLUSTERS: GroupClusterPreset[] = [
+  {
+    id: 'econ-3',
+    name: '📊 3 Nhóm Kinh Tế',
+    groupIds: ['442952455895343', '414495725353336', '391775555405184'],
+    staggerMinutes: 5,
+  },
+  {
+    id: 'cat-island',
+    name: '🐱 Đảo Mèo',
+    groupIds: ['263510030791508'],
+    staggerMinutes: 20,
+  },
+];
+
+const filterOptionByLabel = (input: string, option: any): boolean => {
+  const label = String(option?.filterLabel || option?.label || '').toLowerCase();
+  const query = input.toLowerCase();
+  if (label.includes(query)) return true;
+  return stripAccentsLower(label).includes(stripAccentsLower(query));
+};
 
 interface ComposeTargetSectionProps {
   form: FormInstance<any>;
@@ -179,9 +214,125 @@ export default function ComposeTargetSection({
   const { message } = App.useApp();
   const queryClient = useQueryClient();
 
+  const [groupClusters, setGroupClusters] = useState<GroupClusterPreset[]>(() => {
+    try {
+      const raw = localStorage.getItem(GROUP_CLUSTERS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return DEFAULT_GROUP_CLUSTERS;
+  });
+  const [clusterModalOpen, setClusterModalOpen] = useState(false);
+  const [clusterNameInput, setClusterNameInput] = useState('');
+  const [clusterStaggerInput, setClusterStaggerInput] = useState<number>(20);
+
+  const persistGroupClusters = (next: GroupClusterPreset[]) => {
+    try {
+      localStorage.setItem(GROUP_CLUSTERS_STORAGE_KEY, JSON.stringify(next));
+    } catch {}
+    api.post(`/settings/${GROUP_CLUSTERS_STORAGE_KEY}`, { value: JSON.stringify(next) }).catch(() => {});
+  };
+
   useEffect(() => {
-    queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
-  }, [queryClient]);
+    let active = true;
+    (async () => {
+      try {
+        const res = await api.get(`/settings/${GROUP_CLUSTERS_STORAGE_KEY}`);
+        if (!active) return;
+        const rawVal = res.data?.value;
+        if (rawVal && typeof rawVal === 'string' && rawVal.trim()) {
+          const parsed = JSON.parse(rawVal);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setGroupClusters(parsed);
+            try { localStorage.setItem(GROUP_CLUSTERS_STORAGE_KEY, JSON.stringify(parsed)); } catch {}
+            return;
+          }
+        }
+        api.post(`/settings/${GROUP_CLUSTERS_STORAGE_KEY}`, { value: JSON.stringify(groupClusters) }).catch(() => {});
+      } catch {}
+    })();
+    return () => { active = false; };
+  }, []);
+
+  const handleSaveGroupCluster = () => {
+    const cleanName = clusterNameInput.trim();
+    if (!cleanName) {
+      message.warning('Vui lòng nhập tên cụm nhóm!');
+      return;
+    }
+    if (activeSelectedGroupIds.length === 0) {
+      message.warning('Chưa có nhóm nào được chọn!');
+      return;
+    }
+    const nextCluster: GroupClusterPreset = {
+      id: `cluster_${Date.now()}`,
+      name: cleanName,
+      groupIds: [...activeSelectedGroupIds],
+      staggerMinutes: Math.max(1, clusterStaggerInput || 20),
+    };
+    setGroupClusters((prev) => {
+      const next = [...prev, nextCluster];
+      persistGroupClusters(next);
+      return next;
+    });
+    setClusterModalOpen(false);
+    setClusterNameInput('');
+    message.success(`⭐ Đã lưu cụm "${cleanName}" (${activeSelectedGroupIds.length} nhóm, ${nextCluster.staggerMinutes}p/bài)!`);
+  };
+
+  const handleDeleteGroupCluster = (clusterId: string) => {
+    setGroupClusters((prev) => {
+      const next = prev.filter((c) => c.id !== clusterId);
+      persistGroupClusters(next);
+      return next;
+    });
+    message.success('Đã xóa cụm nhóm!');
+  };
+
+  const accountByTargetValue = useMemo(() => {
+    const map = new Map<string, SocialAccount>();
+    playwrightAccounts.forEach((a) => map.set(accountTargetValue(a), a));
+    personalAccountTargets.forEach((a) => map.set(accountTargetValue(a), a));
+    return map;
+  }, [playwrightAccounts, personalAccountTargets, accountTargetValue]);
+
+  const selectedViaBreakdown = useMemo(() => {
+    const counts = new Map<string, number>();
+    activeSelectedFanpageIds.forEach((val) => {
+      const acc = accountByTargetValue.get(val);
+      if (!acc) return;
+      const rawViaName = viaNameOf(acc) || acc.pageName || acc.platformAccountId;
+      const cleanViaName = rawViaName.replace(/^👤\s*Nick Cá Nhân\s*\((.*)\)$/, '$1').trim();
+      counts.set(cleanViaName, (counts.get(cleanViaName) || 0) + 1);
+    });
+    return Array.from(counts.entries()).map(([viaName, count]) => ({ viaName, count }));
+  }, [activeSelectedFanpageIds, accountByTargetValue, viaNameOf]);
+
+  const canBalancePagesAcrossVias = validPersonalVias.length >= 2 && playwrightAccounts.length >= 2;
+  const isSingleViaConcentrated =
+    canBalancePagesAcrossVias &&
+    selectedViaBreakdown.length === 1 &&
+    (activeSelectedFanpageIds.length >= 2 || activeSelectedGroupIds.length >= 2);
+
+  const handleBalancePagesAcrossVias = () => {
+    const targetCount = Math.max(activeSelectedFanpageIds.length, activeSelectedGroupIds.length, 2);
+    const balanced = interleaveAccountsAcrossVias(playwrightAccounts, targetCount);
+    if (balanced.length === 0) {
+      message.warning('Không tìm thấy Fanpage hợp lệ để cân bằng!');
+      return;
+    }
+    const vals = balanced.map((a) => accountTargetValue(a));
+    form.setFieldValue('targetFanpageId', vals);
+    setMultiSelectedTargets(vals);
+    setIsMultiDistributeActive(vals.length > 1);
+    setDistributionStrategy('ROUND_ROBIN');
+    if (activeSelectedGroupIds.length > 0) {
+      setGroupDistributionMode('PAGE_PER_GROUP');
+    }
+    message.success(`⚖️ Đã chọn ${vals.length} Page chia đều qua các Via để chạy song song!`);
+  };
   return (
     <section id="poster-step-2" className="poster-form-section">
       <div className="poster-section-heading">
@@ -396,35 +547,71 @@ export default function ComposeTargetSection({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap mb-2.5">
-                  <span className="text-[11px] font-medium text-slate-400">Chọn nhanh cụm nhóm:</span>
+                <div className="flex items-center gap-1.5 flex-wrap mb-2.5">
+                  <span className="text-[11px] font-medium text-slate-400">Cụm nhóm:</span>
+                  {groupClusters.map((preset) => {
+                    const isPresetActive =
+                      activeSelectedGroupIds.length === preset.groupIds.length &&
+                      preset.groupIds.every((id) => activeSelectedGroupIds.includes(id));
+                    return (
+                      <div
+                        key={preset.id}
+                        className={`inline-flex items-center rounded-lg text-xs font-semibold border transition-all ${
+                          isPresetActive
+                            ? 'bg-amber-500/25 text-amber-200 border-amber-400/60 ring-1 ring-amber-400/30 font-bold shadow-xs'
+                            : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fieldName = postMode === 'GROUP_ONLY' ? 'targetGroupId' : 'groupNames';
+                            form.setFieldsValue({ [fieldName]: [...preset.groupIds] });
+                            setGroupStaggerInterval(preset.staggerMinutes);
+                            message.success(`Đã chọn ${preset.name} (${preset.staggerMinutes}p/bài)!`);
+                          }}
+                          className="px-2.5 py-1 cursor-pointer bg-transparent border-0 text-inherit font-inherit"
+                          title={`${preset.groupIds.length} nhóm — giãn cách ${preset.staggerMinutes} phút/bài`}
+                        >
+                          {preset.name} ({preset.staggerMinutes}p)
+                        </button>
+                        <Popconfirm
+                          title={`Xóa cụm "${preset.name}"?`}
+                          onConfirm={() => handleDeleteGroupCluster(preset.id)}
+                          okText="Xóa"
+                          cancelText="Hủy"
+                          okButtonProps={{ danger: true, size: 'small' }}
+                          cancelButtonProps={{ size: 'small' }}
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => e.stopPropagation()}
+                            className="pr-2 pl-0.5 py-1 text-slate-400 hover:text-rose-400 cursor-pointer bg-transparent border-0"
+                            title="Xóa cụm nhóm"
+                            aria-label={`Xóa cụm ${preset.name}`}
+                          >
+                            <CloseOutlined className="text-[10px]" />
+                          </button>
+                        </Popconfirm>
+                      </div>
+                    );
+                  })}
                   <button
                     type="button"
                     onClick={() => {
-                      const econGroupIds = ['442952455895343', '414495725353336', '391775555405184'];
-                      const fieldName = postMode === 'GROUP_ONLY' ? 'targetGroupId' : 'groupNames';
-                      form.setFieldsValue({ [fieldName]: econGroupIds });
-                      setGroupStaggerInterval(5);
-                      message.success('📊 Đã chọn 3 Nhóm Kinh Tế và đặt giãn cách 5 phút/bài!');
+                      if (activeSelectedGroupIds.length === 0) {
+                        message.warning('Hãy chọn ít nhất 1 nhóm trước khi lưu cụm!');
+                        return;
+                      }
+                      setClusterNameInput(`Cụm ${activeSelectedGroupIds.length} nhóm`);
+                      setClusterStaggerInput(groupStaggerInterval || 20);
+                      setClusterModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 cursor-pointer transition-all shadow-xs"
-                    title="Vietnam Economy News, Hóng Hớt Kinh Tế, Vietnam Business News — giãn cách 5 phút/bài"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-dashed border-emerald-500/40 cursor-pointer transition-colors"
+                    title="Lưu danh sách nhóm đang chọn cùng giãn cách mặc định thành nút chọn nhanh"
                   >
-                    <span>📊 3 Nhóm Kinh Tế (5p/bài)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const catGroupIds = ['263510030791508'];
-                      const fieldName = postMode === 'GROUP_ONLY' ? 'targetGroupId' : 'groupNames';
-                      form.setFieldsValue({ [fieldName]: catGroupIds });
-                      setGroupStaggerInterval(20);
-                      message.success('🐱 Đã chọn nhóm Đảo Mèo và đặt giãn cách 20 phút/bài!');
-                    }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer transition-all"
-                    title="Đảo Mèo 1 — giãn cách an toàn 20 phút/bài"
-                  >
-                    <span>🐱 Đảo Mèo (20p/bài)</span>
+                    <PlusOutlined className="text-[10px]" />
+                    <span>Lưu cụm</span>
                   </button>
                 </div>
 
@@ -440,13 +627,7 @@ export default function ComposeTargetSection({
                     showSearch
                     allowClear
                     optionFilterProp="filterLabel"
-                    filterOption={(input, option: any) => {
-                      const label = String(option?.filterLabel || option?.label || '').toLowerCase();
-                      const query = input.toLowerCase();
-                      if (label.includes(query)) return true;
-                      const strip = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-                      return strip(label).includes(strip(query));
-                    }}
+                    filterOption={filterOptionByLabel}
                     className="w-full"
                     options={unifiedGroupOptions}
                   />
@@ -613,6 +794,16 @@ export default function ComposeTargetSection({
                     2 Via song song
                   </button>
                 )}
+                {canBalancePagesAcrossVias && (
+                  <button
+                    type="button"
+                    onClick={handleBalancePagesAcrossVias}
+                    className={chip(selectedViaBreakdown.length >= 2 && activeSelectedFanpageIds.length >= 2 && !isTwoViaActive)}
+                    title="Chọn Page chia đều luân phiên giữa các Via để không bị dồn hết vào 1 Via"
+                  >
+                    Cân bằng Page các Via
+                  </button>
+                )}
                 {hasCoAdminPages && (
                   <button
                     type="button"
@@ -641,17 +832,10 @@ export default function ComposeTargetSection({
                 showSearch
                 allowClear
                 optionFilterProp="filterLabel"
-                filterOption={(input, option: any) => {
-                  const label = String(option?.filterLabel || option?.label || '').toLowerCase();
-                  const query = input.toLowerCase();
-                  if (label.includes(query)) return true;
-                  const strip = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-                  return strip(label).includes(strip(query));
-                }}
+                filterOption={filterOptionByLabel}
                 tagRender={(tagProps) => {
                   const { value, closable, onClose } = tagProps;
-                  const acc = playwrightAccounts.find((a) => accountTargetValue(a) === value) ||
-                              personalAccountTargets.find((a) => accountTargetValue(a) === value);
+                  const acc = accountByTargetValue.get(String(value));
                   const name = acc ? (acc.pageName || acc.platformAccountId) : String(value);
                   const isPersonal = acc?.platform === 'FACEBOOK_PROFILE' || acc?.platform === 'FACEBOOK_PERSONAL';
                   const viaName = acc ? viaNameOf(acc) : '';
@@ -697,6 +881,33 @@ export default function ComposeTargetSection({
                 <Button size="small" type="primary" href="/connections" className="bg-blue-600 hover:bg-blue-500 rounded-lg text-xs font-semibold shrink-0">
                   Thêm kết nối ngay →
                 </Button>
+              </div>
+            )}
+
+            {selectedViaBreakdown.length > 0 && (
+              <div className={`mt-2.5 px-3 py-2 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                isSingleViaConcentrated
+                  ? 'bg-amber-950/30 border-amber-500/35 text-amber-200'
+                  : 'bg-slate-950/50 border-slate-800 text-slate-300'
+              }`}>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-slate-400">Phân bổ Via:</span>
+                  {selectedViaBreakdown.map((item, idx) => (
+                    <span key={item.viaName} className="font-semibold">
+                      {idx > 0 && <span className="text-slate-600 mr-1.5">•</span>}
+                      {item.viaName} ({item.count})
+                    </span>
+                  ))}
+                </div>
+                {isSingleViaConcentrated && (
+                  <button
+                    type="button"
+                    onClick={handleBalancePagesAcrossVias}
+                    className="text-amber-300 hover:text-amber-200 hover:underline font-semibold cursor-pointer shrink-0"
+                  >
+                    Chia đều sang {validPersonalVias.length} Via →
+                  </button>
+                )}
               </div>
             )}
 
@@ -794,7 +1005,7 @@ export default function ComposeTargetSection({
             </div>
 
             {/* Cấu hình phân bổ thời gian cho Nhóm: Rải đều cả ngày vs Cuốn chiếu nối đuôi */}
-            {hasMultipleGroupsSelected && (
+            {activeSelectedGroupIds.length > 0 && (
               <div className="pt-3 border-t border-slate-800 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2.5">
@@ -802,7 +1013,9 @@ export default function ComposeTargetSection({
                       <ClockCircleOutlined className="text-sm" />
                     </div>
                     <div>
-                      <div className="text-xs font-semibold text-slate-200">Giờ đăng giữa các nhóm</div>
+                      <div className="text-xs font-semibold text-slate-200">
+                        {hasMultipleGroupsSelected ? 'Giờ đăng giữa các nhóm' : 'Giờ đăng vào nhóm'}
+                      </div>
                     </div>
                   </div>
 
@@ -933,6 +1146,42 @@ export default function ComposeTargetSection({
           </div>
         )}
       </div>
+
+      <Modal
+        title="Lưu cụm nhóm chọn nhanh"
+        open={clusterModalOpen}
+        onCancel={() => setClusterModalOpen(false)}
+        onOk={handleSaveGroupCluster}
+        okText="Lưu cụm"
+        cancelText="Hủy"
+        width={420}
+      >
+        <div className="space-y-3 py-2 text-xs">
+          <div className="text-slate-300">
+            Đang chọn <b>{activeSelectedGroupIds.length} nhóm</b>. Sau khi lưu, bạn có thể bấm 1 lần để chọn lại cụm nhóm và giãn cách này.
+          </div>
+          <div>
+            <div className="font-semibold text-slate-200 mb-1">Tên cụm nhóm:</div>
+            <Input
+              value={clusterNameInput}
+              onChange={(e) => setClusterNameInput(e.target.value)}
+              placeholder="VD: 🐶 Đảo Chó, 📊 Nhóm Kinh Tế..."
+              onPressEnter={handleSaveGroupCluster}
+            />
+          </div>
+          <div>
+            <div className="font-semibold text-slate-200 mb-1">Giãn cách mặc định (phút/bài):</div>
+            <InputNumber
+              min={1}
+              max={1440}
+              value={clusterStaggerInput}
+              onChange={(val) => setClusterStaggerInput(val || 20)}
+              addonAfter="phút/bài"
+              className="w-full"
+            />
+          </div>
+        </div>
+      </Modal>
     </section>
   );
 }

@@ -536,6 +536,7 @@ function SwipeReviewModal({
                           key={curUrl}
                           // @ts-ignore
                           referrerPolicy="no-referrer"
+                          poster={activeSwipePreview?.posterUrl || undefined}
                           src={curUrl.includes('#t=') ? curUrl : `${curUrl}#t=0.001`}
                           controls
                           playsInline
@@ -551,13 +552,30 @@ function SwipeReviewModal({
                       );
                     })()
                   ) : (
-                    <img
-                      referrerPolicy="no-referrer"
-                      src={activeSwipeMediaUrls[swipeMediaIndex] || activeSwipeMediaUrls[0]}
-                      alt={`Media bài ${swipeReviewIndex + 1}`}
-                      loading="eager"
-                      decoding="async"
-                    />
+                    <>
+                      <img
+                        referrerPolicy="no-referrer"
+                        src={activeSwipeMediaUrls[swipeMediaIndex] || activeSwipeMediaUrls[0]}
+                        alt={`Media bài ${swipeReviewIndex + 1}`}
+                        loading="eager"
+                        decoding="async"
+                      />
+                      {activeSwipePreview?.isPlaceholderVideoThumb && (
+                        <div className="absolute bottom-3 left-3 z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-950/85 border border-blue-500/40 text-xs font-semibold text-blue-200 shadow-lg backdrop-blur-sm pointer-events-none">
+                          {activeSwipePreview.loading ? (
+                            <>
+                              <LoadingOutlined spin className="text-blue-400" />
+                              <span>Đang tải video gốc để phát...</span>
+                            </>
+                          ) : (
+                            <>
+                              <VideoCameraOutlined className="text-blue-400" />
+                              <span>Video Facebook (ảnh bìa · sẽ tải video gốc khi đăng)</span>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </>
                   )
                 ) : activeSwipePreview?.loading ? (
                   <div className="poster-swipe-empty"><LoadingOutlined spin /> Đang tải nội dung bài...</div>

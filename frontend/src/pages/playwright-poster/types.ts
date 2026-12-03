@@ -53,6 +53,10 @@ export interface ItemPreview {
   videoCount?: number;
   imageCount?: number;
   watermarkRemoved?: boolean;
+  /** true khi bài VIDEO từ Group Hunter mới chỉ có ảnh bìa (.jpg), chưa tải stream .mp4 thật */
+  isPlaceholderVideoThumb?: boolean;
+  /** Ảnh bìa (thumbnail) dùng làm poster cho video hoặc ảnh dự phòng khi đang tải */
+  posterUrl?: string;
 }
 
 export interface PostQueue {

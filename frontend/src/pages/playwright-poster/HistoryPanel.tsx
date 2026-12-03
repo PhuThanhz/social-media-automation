@@ -55,6 +55,7 @@ interface HistoryPanelProps {
   setReassignModalVisible: React.Dispatch<React.SetStateAction<boolean>>;
   setReassignSelectedNicks: React.Dispatch<React.SetStateAction<string[]>>;
   isReassigning: boolean;
+  onRebalanceVias?: (ids?: React.Key[]) => Promise<void>;
   setResetFailedModalVisible: React.Dispatch<React.SetStateAction<boolean>>;
   historyGroupFilter: string;
   setHistoryGroupFilter: React.Dispatch<React.SetStateAction<string>>;
@@ -95,6 +96,7 @@ export default function HistoryPanel({
   setReassignModalVisible,
   setReassignSelectedNicks,
   isReassigning,
+  onRebalanceVias,
   setResetFailedModalVisible,
   historyGroupFilter,
   setHistoryGroupFilter,
@@ -224,6 +226,26 @@ export default function HistoryPanel({
                 </Popconfirm>
               </>
             )}
+            {postCounts.pending > 1 && onRebalanceVias && (
+              <Popconfirm
+                title="Cân bằng tất cả bài đang chờ qua các Via?"
+                description="Hệ thống sẽ chia đều toàn bộ bài PENDING qua các Via đang hoạt động (bỏ qua Via tạm dừng/hết cookie) và sắp xếp lại lịch chạy song song."
+                okText="Cân bằng ngay"
+                cancelText="Hủy"
+                onConfirm={() => onRebalanceVias()}
+              >
+                <Button
+                  size="small"
+                  icon={<SwapOutlined />}
+                  loading={isReassigning}
+                  disabled={isBulkProcessing}
+                  className="bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 rounded-xl text-xs font-semibold h-8 px-3 transition-all"
+                  title="Tự động chia đều toàn bộ hàng đợi PENDING sang các Via đang rảnh"
+                >
+                  Cân bằng Via
+                </Button>
+              </Popconfirm>
+            )}
             {postCounts.pending > 0 && (
               <Button
                 size="small"
@@ -352,6 +374,26 @@ export default function HistoryPanel({
             >
               Đổi Nick / Chia tải
             </Button>
+
+            {onRebalanceVias && selectedRowKeys.length > 1 && (
+              <Popconfirm
+                title={`Cân bằng ${selectedRowKeys.length} bài đã chọn qua các Via?`}
+                description="Các bài PENDING được chọn sẽ chia đều sang các Via đang hoạt động và tự giãn lịch."
+                okText="Cân bằng"
+                cancelText="Hủy"
+                onConfirm={() => onRebalanceVias(selectedRowKeys)}
+              >
+                <Button
+                  size="small"
+                  icon={<ThunderboltFilled />}
+                  loading={isReassigning}
+                  disabled={isBulkProcessing}
+                  className="bg-violet-600/25 hover:bg-violet-600/35 text-violet-200 border border-violet-400/40 font-semibold text-xs rounded-xl h-8 px-3 transition-all"
+                >
+                  Cân bằng Via ({selectedRowKeys.length})
+                </Button>
+              </Popconfirm>
+            )}
 
             <Popconfirm
               title="Xác nhận xóa hàng loạt"
@@ -504,94 +546,79 @@ export default function HistoryPanel({
       </div>
 
       {/* THANH BỘ LỌC ĐỊNH DẠNG MEDIA: VIDEO / HÌNH ẢNH / CHỈ CHỮ */}
-      <div className="flex items-center gap-2 mb-3 px-3 py-2 rounded-2xl bg-slate-950/70 border border-slate-800/90 shadow-inner flex-wrap backdrop-blur-md">
-        <span className="text-xs text-slate-400 font-bold flex items-center gap-1.5 shrink-0">
-          <FilterOutlined className="text-sky-400 text-xs" />
+      <div className="flex items-center gap-2.5 mb-3 flex-wrap">
+        <span className="text-xs text-slate-400 font-semibold flex items-center gap-1.5 shrink-0">
+          <FilterOutlined className="text-slate-400 text-xs" />
           <span>Định dạng bài:</span>
         </span>
 
-        {/* 1. Tất cả */}
-        <button
-          type="button"
-          onClick={() => setHistoryMediaTypeFilter('ALL')}
-          className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
-            historyMediaTypeFilter === 'ALL'
-              ? 'bg-blue-600/30 border-blue-500 text-blue-100 shadow-sm ring-1 ring-blue-500/40'
-              : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
-          }`}
-        >
-          <span>Tất cả</span>
-          <span className="font-mono text-xs opacity-75">({mediaBreakdown.all})</span>
-        </button>
-
-        {/* 2. Video */}
-        <button
-          type="button"
-          onClick={() => setHistoryMediaTypeFilter(historyMediaTypeFilter === 'VIDEO' ? 'ALL' : 'VIDEO')}
-          className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
-            historyMediaTypeFilter === 'VIDEO'
-              ? 'bg-purple-600/35 border-purple-400 text-purple-100 shadow-md ring-2 ring-purple-500/50'
-              : 'bg-purple-950/25 border-purple-500/30 text-purple-300 hover:bg-purple-900/40 hover:text-white'
-          }`}
-        >
-          <VideoCameraOutlined className="text-purple-400 text-xs" />
-          <span>🎬 Video / Reels</span>
-          <span
-            className={`px-1.5 py-0.2 rounded-full font-mono text-xs font-bold ${
-              historyMediaTypeFilter === 'VIDEO'
-                ? 'bg-purple-500/40 text-purple-100 border border-purple-300/40'
-                : 'bg-purple-900/50 text-purple-300 border border-purple-500/30'
-            }`}
-          >
-            {mediaBreakdown.video}
-          </span>
-        </button>
-
-        {/* 3. Hình ảnh */}
-        <button
-          type="button"
-          onClick={() => setHistoryMediaTypeFilter(historyMediaTypeFilter === 'IMAGE' ? 'ALL' : 'IMAGE')}
-          className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
-            historyMediaTypeFilter === 'IMAGE'
-              ? 'bg-cyan-600/35 border-cyan-400 text-cyan-100 shadow-md ring-2 ring-cyan-500/50'
-              : 'bg-cyan-950/25 border-cyan-500/30 text-cyan-300 hover:bg-cyan-900/40 hover:text-white'
-          }`}
-        >
-          <PictureOutlined className="text-cyan-400 text-xs" />
-          <span>🖼️ Hình ảnh</span>
-          <span
-            className={`px-1.5 py-0.2 rounded-full font-mono text-xs font-bold ${
-              historyMediaTypeFilter === 'IMAGE'
-                ? 'bg-cyan-500/40 text-cyan-100 border border-cyan-300/40'
-                : 'bg-cyan-900/50 text-cyan-300 border border-cyan-500/30'
-            }`}
-          >
-            {mediaBreakdown.image}
-          </span>
-        </button>
-
-        {/* 4. Chỉ chữ / Nền màu */}
-        <button
-          type="button"
-          onClick={() => setHistoryMediaTypeFilter(historyMediaTypeFilter === 'TEXT' ? 'ALL' : 'TEXT')}
-          className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
-            historyMediaTypeFilter === 'TEXT'
-              ? 'bg-slate-600/40 border-slate-400 text-slate-100 shadow-md ring-2 ring-slate-400/50'
-              : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:bg-slate-800 hover:text-white'
-          }`}
-        >
-          <FileTextOutlined className="text-slate-400 text-xs" />
-          <span>📝 Chỉ chữ / Nền màu</span>
-          <span
-            className={`px-1.5 py-0.2 rounded-full font-mono text-xs font-bold ${
-              historyMediaTypeFilter === 'TEXT'
-                ? 'bg-slate-700 text-slate-100 border border-slate-400/40'
-                : 'bg-slate-800 text-slate-300 border border-slate-700'
-            }`}
-          >
-            {mediaBreakdown.text + mediaBreakdown.colorBg}
-          </span>
-        </button>
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-950/80 border border-slate-800/90 flex-wrap">
+          {([
+            {
+              key: 'ALL' as PostMediaType,
+              label: 'Tất cả',
+              count: mediaBreakdown.all,
+              icon: null,
+              activeClass: 'bg-blue-500/20 text-blue-100 border-blue-500/40 shadow-xs',
+              badgeActiveClass: 'bg-blue-500/30 text-blue-100',
+              iconClass: 'text-blue-400',
+            },
+            {
+              key: 'VIDEO' as PostMediaType,
+              label: 'Video / Reels',
+              count: mediaBreakdown.video,
+              icon: VideoCameraOutlined,
+              activeClass: 'bg-purple-500/20 text-purple-100 border-purple-400/45 shadow-xs',
+              badgeActiveClass: 'bg-purple-500/30 text-purple-100',
+              iconClass: 'text-purple-400',
+            },
+            {
+              key: 'IMAGE' as PostMediaType,
+              label: 'Hình ảnh',
+              count: mediaBreakdown.image,
+              icon: PictureOutlined,
+              activeClass: 'bg-cyan-500/20 text-cyan-100 border-cyan-400/45 shadow-xs',
+              badgeActiveClass: 'bg-cyan-500/30 text-cyan-100',
+              iconClass: 'text-cyan-400',
+            },
+            {
+              key: 'TEXT' as PostMediaType,
+              label: 'Chỉ chữ / Nền màu',
+              count: mediaBreakdown.text + mediaBreakdown.colorBg,
+              icon: FileTextOutlined,
+              activeClass: 'bg-slate-700/70 text-slate-100 border-slate-500/60 shadow-xs',
+              badgeActiveClass: 'bg-slate-600/80 text-slate-100',
+              iconClass: 'text-slate-400',
+            },
+          ]).map((tab) => {
+            const active = historyMediaTypeFilter === tab.key;
+            const IconComp = tab.icon;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() =>
+                  setHistoryMediaTypeFilter(tab.key === 'ALL' ? 'ALL' : active ? 'ALL' : tab.key)
+                }
+                className={`h-7 px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border flex items-center gap-1.5 ${
+                  active
+                    ? tab.activeClass
+                    : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/70'
+                }`}
+              >
+                {IconComp && <IconComp className={`text-xs ${active ? tab.iconClass : 'opacity-75'}`} />}
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-md font-mono text-[11px] leading-none tabular-nums ${
+                    active ? tab.badgeActiveClass : 'bg-slate-800/90 text-slate-400'
+                  }`}
+                >
+                  {tab.count.toLocaleString()}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
         {historyMediaTypeFilter !== 'ALL' && (
           <Button
@@ -599,9 +626,9 @@ export default function HistoryPanel({
             type="text"
             icon={<ClearOutlined />}
             onClick={() => setHistoryMediaTypeFilter('ALL')}
-            className="text-xs text-blue-400 hover:text-blue-300 ml-auto shrink-0"
+            className="text-xs text-slate-400 hover:text-blue-300 shrink-0"
           >
-            Bỏ lọc định dạng
+            Bỏ lọc
           </Button>
         )}
       </div>

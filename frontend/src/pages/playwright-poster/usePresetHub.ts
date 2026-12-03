@@ -2,7 +2,7 @@ import type React from 'react';
 import { useState, useEffect, useCallback } from 'react';
 import { type FormInstance, App } from 'antd';
 import type { SocialAccount, PostMode } from './types';
-import { stripEmojiPrefix } from './shared';
+import { stripEmojiPrefix, interleaveAccountsAcrossVias } from './shared';
 import api from '../../config/axios';
 
 interface PresetHubParams {
@@ -250,18 +250,18 @@ export function usePresetHub({ DEFAULT_HUYNH_THANH_PHU_PRESET, setPostMode, setG
       return;
     }
     const n = Math.max(1, activeSelectedGroupIds.length);
-    const available = playwrightAccounts.map((a) => accountTargetValue(a));
-    if (available.length === 0) {
+    const selectedAccounts = interleaveAccountsAcrossVias(playwrightAccounts, n);
+    if (selectedAccounts.length === 0) {
       message.warning('Chưa có Fanpage nào được kết nối!');
       return;
     }
-    const picked = available.slice(0, n);
+    const picked = selectedAccounts.map((a) => accountTargetValue(a));
     form.setFieldValue('targetFanpageId', picked);
     setMultiSelectedTargets(picked);
     setIsMultiDistributeActive(picked.length > 1);
     setGroupDistributionMode('PAGE_PER_GROUP');
-    message.success(`⚡ Đã tự động rải đều ${picked.length} Page cho ${activeSelectedGroupIds.length} Nhóm!`);
-  }, [activeSelectedGroupIds, playwrightAccounts, form, message]);
+    message.success(`⚡ Đã tự động rải đều ${picked.length} Page (cân bằng qua các Via) cho ${activeSelectedGroupIds.length} Nhóm!`);
+  }, [activeSelectedGroupIds, playwrightAccounts, accountTargetValue, form, message]);
 
   return {
     savePresetModalOpen,

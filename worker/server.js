@@ -198,9 +198,14 @@ async function assertNoFacebookSpamBlock(page, postQueueId, stage) {
 // Định nghĩa DUY NHẤT ở đây — đổi Fanpage mặc định thì chỉ cần sửa 1 chỗ này thay vì rải rác nhiều nơi.
 const DEFAULT_FANPAGE_PLATFORM_ACCOUNT_ID = process.env.DEFAULT_FANPAGE_PLATFORM_ACCOUNT_ID || '61584834510803';
 
-// Debug tạm để giám sát Browser Pool trong lúc rollout — chỉ dùng nội bộ, có thể xoá sau khi ổn định.
+// Debug tạm để giám sát Browser Pool & tải đăng bài hiện tại.
 app.get('/api/pool-stats', (req, res) => {
-  res.json(browserPool.stats());
+  res.json({
+    ...browserPool.stats(),
+    activePosting: globalPostingLock.active,
+    queuedPosting: globalPostingLock.waiters.length,
+    maxParallelPosting: globalPostingLock.maxParallel,
+  });
 });
 
 // Endpoint Đăng hàng loạt thước phim (Bulk Upload Reels) trên Meta Business Suite
@@ -911,8 +916,17 @@ function extractBestHdVideoUrl(pageHtml, fallbackVideoUrl = null) {
           .replace(/\\/g, '');
       }).filter(u => !u.includes('bytestart=') && !u.includes('byteend=') && !isAudioOnlyMp4(u));
       if (progUrls.length > 0) {
-        // Ưu tiên bản HD (720p, 1080p) nếu có, fallback về URL đầu tiên (bài viết chính)
-        const bestProg = progUrls.find(u => /720p|1080p|dash_h264/i.test(u)) || progUrls[0];
+        // Ưu tiên độ phân giải cao nhất (1080p > 720p > SD) và bitrate cao nhất, tránh lấy nhầm bản 268-300kbps bị mờ
+        const scoreProgUrl = (u) => {
+          let score = 0;
+          if (/1080p/i.test(u)) score += 10_000_000;
+          else if (/720p/i.test(u)) score += 5_000_000;
+          else if (/540p|480p/i.test(u)) score += 2_000_000;
+          const br = u.match(/[?&]bitrate=(\d+)/i);
+          if (br) score += parseInt(br[1], 10) || 0;
+          return score;
+        };
+        const bestProg = [...progUrls].sort((a, b) => scoreProgUrl(b) - scoreProgUrl(a))[0];
         console.log(`[HD Video Extractor] 🎬 Tìm thấy Facebook progressive MP4 Video: ${bestProg.slice(0, 80)}...`);
         return upgradeMediaUrlToHd(bestProg);
       }
@@ -1090,17 +1104,53 @@ function pruneExpiredScrapeCache() {
   }
 }
 
-function saveScrapeCache() {
-  // Tự động dọn dẹp các mục đã hết hạn (> 6 giờ) trước khi lưu để file không bị phình to
-  pruneExpiredScrapeCache();
-  const tmpFile = `${SCRAPE_CACHE_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+let scrapeCacheDirty = false;
+let scrapeCacheSaveTimer = null;
+let scrapeCacheWriting = false;
+
+async function writeScrapeCacheAsync() {
+  if (scrapeCacheWriting) return;
+  scrapeCacheWriting = true;
   try {
-    fs.writeFileSync(tmpFile, JSON.stringify(scrapeCache, null, 2));
+    while (scrapeCacheDirty) {
+      scrapeCacheDirty = false;
+      pruneExpiredScrapeCache();
+      const tmpFile = `${SCRAPE_CACHE_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+      try {
+        await fs.promises.writeFile(tmpFile, JSON.stringify(scrapeCache));
+        await fs.promises.rename(tmpFile, SCRAPE_CACHE_FILE);
+      } catch (err) {
+        await fs.promises.unlink(tmpFile).catch(() => {});
+      }
+    }
+  } finally {
+    scrapeCacheWriting = false;
+  }
+}
+
+function saveScrapeCache() {
+  // Gom và ghi bất đồng bộ để không chặn event loop của Playwright/HTTP; dùng JSON gọn thay vì pretty-print
+  scrapeCacheDirty = true;
+  clearTimeout(scrapeCacheSaveTimer);
+  scrapeCacheSaveTimer = setTimeout(() => {
+    void writeScrapeCacheAsync();
+  }, 400);
+}
+
+function flushScrapeCacheSync() {
+  if (!scrapeCacheDirty) return;
+  scrapeCacheDirty = false;
+  clearTimeout(scrapeCacheSaveTimer);
+  pruneExpiredScrapeCache();
+  const tmpFile = `${SCRAPE_CACHE_FILE}.${process.pid}.flush.tmp`;
+  try {
+    fs.writeFileSync(tmpFile, JSON.stringify(scrapeCache));
     fs.renameSync(tmpFile, SCRAPE_CACHE_FILE);
   } catch (err) {
     try { fs.unlinkSync(tmpFile); } catch (_) {}
   }
 }
+process.on('beforeExit', flushScrapeCacheSync);
 // Khóa cache PHẢI phân biệt theo tài khoản/cookie dùng để cào — nếu không, 2 tài khoản khác nhau
 // (VD account Graph API và account Playwright cùng trỏ 1 Fanpage) cùng cào 1 sourceUrl trong vòng
 // TTL sẽ nhận lại kết quả đã cào bởi tài khoản kia, gây hiện tượng "lấy lộn/nhầm nội dung".
@@ -2065,6 +2115,34 @@ async function dismissFacebookPopupsAndOverlays(page) {
       }
     }
   } catch (e) { }
+}
+
+// Khi nhóm không cho phép Fanpage xem/đăng, Facebook chuyển hướng tới forced_account_switch;
+// xóa i_user và chuyển về Nick cá nhân (c_user) rồi mở lại groupUrl.
+async function handleForcedAccountSwitch(page, context, cookies, groupUrl, logPrefix = '[Playwright][Group]') {
+  if (!page.url().includes('forced_account_switch')) return false;
+  console.log(`${logPrefix} 🔄 Nhóm không cho phép Fanpage xem/đăng (bị forced_account_switch). Đang bấm nút Chuyển sang Nick cá nhân...`);
+  await context.clearCookies({ name: 'i_user' }).catch(() => {});
+  const switchBtn = page.locator(
+    'div[role="button"]:has-text("Chuyển"), div[role="button"]:has-text("Switch"), ' +
+    'div[role="button"]:has-text("Chuyển trang cá nhân"), div[role="button"]:has-text("Switch profile"), ' +
+    'div[role="button"][aria-label*="Chuyển"], div[role="button"][aria-label*="Switch"]'
+  ).first();
+  if (await switchBtn.isVisible().catch(() => false)) {
+    await switchBtn.click().catch(() => {});
+    await page.waitForTimeout(4000);
+  }
+  if (page.url().includes('forced_account_switch')) {
+    const cUserCookie = cookies.find((c) => c.name === 'c_user');
+    if (cUserCookie?.value) {
+      console.log(`${logPrefix} 🔄 Điều hướng profile/switch về c_user=${cUserCookie.value}...`);
+      await page.goto(`https://www.facebook.com/profile/switch/?target_id=${cUserCookie.value}`).catch(() => {});
+      await page.waitForTimeout(3000);
+      await navigateFacebookSurface(page, groupUrl, logPrefix).catch(() => {});
+      await page.waitForTimeout(3000);
+    }
+  }
+  return true;
 }
 
 
@@ -4308,6 +4386,69 @@ async function extractPostUrlFromCommentBox(commentBoxLocator) {
   }
 }
 
+// Bóc tách trực tiếp link permalink bài viết mới nhất trong Group từ URL hiện tại hoặc feed DOM
+// (không phụ thuộc vào việc ô bình luận đã mở hay chưa, giúp lấy link cả khi chỉ lưu lịch sử).
+async function extractGroupPostUrlFromPage(page, targetGroupId, cleanPageId = '') {
+  if (!page || !targetGroupId) return null;
+  try {
+    const currentUrl = page.url();
+    if (
+      currentUrl.includes(`/groups/${targetGroupId}/posts/`) ||
+      currentUrl.includes(`/groups/${targetGroupId}/permalink/`) ||
+      (currentUrl.includes(`/groups/${targetGroupId}`) && currentUrl.includes('multi_permalinks='))
+    ) {
+      return cleanFacebookPostUrl(currentUrl);
+    }
+
+    const rawHref = await page.evaluate(({ groupId, authorId }) => {
+      const articles = Array.from(document.querySelectorAll('div[role="feed"] div[role="article"], div[role="main"] div[role="article"]')).slice(0, 8);
+      let bestHref = null;
+      let bestScore = -1;
+
+      for (const art of articles) {
+        const links = Array.from(art.querySelectorAll('a[href]'));
+        let candidateHref = null;
+        for (const a of links) {
+          const href = a.href || '';
+          if (href.includes('/user/') || href.includes('/profile.php') || href.includes('/hashtag/') || href.includes('comment_id=')) {
+            continue;
+          }
+          if (
+            href.includes(`/groups/${groupId}/posts/`) ||
+            href.includes(`/groups/${groupId}/permalink/`) ||
+            (href.includes(`/groups/${groupId}`) && href.includes('multi_permalinks='))
+          ) {
+            candidateHref = href;
+            break;
+          }
+        }
+        if (!candidateHref) continue;
+
+        let score = 1;
+        if (authorId && links.some((a) => (a.href || '').includes(authorId))) {
+          score += 100;
+        }
+        const hasFreshTime = links.some((a) =>
+          /vừa xong|vài giây|1 phút|2 phút|just now|a few seconds|1 min|2 min/i.test(
+            `${a.getAttribute('aria-label') || ''} ${a.textContent || ''}`
+          )
+        );
+        if (hasFreshTime) score += 50;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestHref = candidateHref;
+        }
+      }
+      return bestHref;
+    }, { groupId: String(targetGroupId), authorId: String(cleanPageId || '') }).catch(() => null);
+
+    return cleanFacebookPostUrl(rawHref);
+  } catch (e) {
+    return null;
+  }
+}
+
 // Xác thực 3 lớp sau khi gửi bình luận: gõ text + kiểm tra text rỗng trước khi gửi + check DOM (loại trừ ô nhập)
 async function verifyAndSendComment(page, commentBoxLocator, linkToComment) {
   console.log('[Playwright][Comment] 💬 Đang nhập nội dung bình luận...');
@@ -4627,6 +4768,12 @@ async function commentLinkOnGroupPost(page, groupId, pageId, linkToComment = nul
     await page.evaluate(() => window.scrollBy(0, 400)).catch(() => { });
     await page.waitForTimeout(500);
 
+    const directPostUrl = await extractGroupPostUrlFromPage(page, groupId, cleanPageId);
+    if (directPostUrl && !linkToComment) {
+      console.log(`[Playwright][Group][PostUrl] 🔗 Link bài viết Group: ${directPostUrl}`);
+      return { success: true, postUrl: directPostUrl };
+    }
+
     // Nếu ô nhập chưa mở, bấm vào nút "Bình luận" ở dưới bài viết trong Group
     const commentActionBtn = page.locator(
       'div[role="button"][aria-label*="Bình luận"], div[role="button"][aria-label*="Comment"], ' +
@@ -4644,7 +4791,7 @@ async function commentLinkOnGroupPost(page, groupId, pageId, linkToComment = nul
     ).first();
 
     if (await commentBox.isVisible().catch(() => false)) {
-      const postUrl = await extractPostUrlFromCommentBox(commentBox);
+      const postUrl = (await extractPostUrlFromCommentBox(commentBox)) || directPostUrl;
       if (postUrl) {
         console.log(`[Playwright][Group][Comment] 🔗 Link bài viết Group: ${postUrl}`);
       }
@@ -4708,30 +4855,7 @@ app.post('/api/check-group-health', async (req, res) => {
     await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`);
     await page.waitForTimeout(3000);
 
-    // XỬ LÝ FORCED_ACCOUNT_SWITCH: Nhóm không cho phép Fanpage xem/đăng, Facebook ép chuyển về Nick cá nhân
-    if (page.url().includes('forced_account_switch')) {
-      console.log(`[Playwright][GroupHealth] 🔄 Nhóm ${targetGroupId} không cho phép Fanpage xem/đăng (bị forced_account_switch). Đang bấm nút Chuyển sang Nick cá nhân...`);
-      await context.clearCookies({ name: 'i_user' }).catch(() => {});
-      const switchBtn = page.locator(
-        'div[role="button"]:has-text("Chuyển"), div[role="button"]:has-text("Switch"), ' +
-        'div[role="button"]:has-text("Chuyển trang cá nhân"), div[role="button"]:has-text("Switch profile"), ' +
-        'div[role="button"][aria-label*="Chuyển"], div[role="button"][aria-label*="Switch"]'
-      ).first();
-      if (await switchBtn.isVisible().catch(() => false)) {
-        await switchBtn.click().catch(() => {});
-        await page.waitForTimeout(4000);
-      }
-      if (page.url().includes('forced_account_switch')) {
-        const cUserCookie = cookies.find(c => c.name === 'c_user');
-        if (cUserCookie?.value) {
-          console.log(`[Playwright][GroupHealth] 🔄 Điều hướng profile/switch về c_user=${cUserCookie.value}...`);
-          await page.goto(`https://www.facebook.com/profile/switch/?target_id=${cUserCookie.value}`).catch(() => {});
-          await page.waitForTimeout(3000);
-          await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`).catch(() => {});
-          await page.waitForTimeout(3000);
-        }
-      }
-    }
+    await handleForcedAccountSwitch(page, context, cookies, groupUrl, `[Playwright][GroupHealth][${targetGroupId}]`);
 
     const isBlocked = await page.locator('text="Bạn hiện không xem được nội dung này", text="Content Not Found", text="Trang này không hiển thị"').first().isVisible().catch(() => false);
 
@@ -4860,30 +4984,7 @@ app.post('/api/join-group', async (req, res) => {
     await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`);
     await page.waitForTimeout(3000);
 
-    // XỬ LÝ FORCED_ACCOUNT_SWITCH: Nhóm không cho phép Fanpage xem/đăng, Facebook ép chuyển về Nick cá nhân
-    if (page.url().includes('forced_account_switch')) {
-      console.log(`[Playwright][GroupHealth] 🔄 Nhóm ${targetGroupId} không cho phép Fanpage xem/đăng (bị forced_account_switch). Đang bấm nút Chuyển sang Nick cá nhân...`);
-      await context.clearCookies({ name: 'i_user' }).catch(() => {});
-      const switchBtn = page.locator(
-        'div[role="button"]:has-text("Chuyển"), div[role="button"]:has-text("Switch"), ' +
-        'div[role="button"]:has-text("Chuyển trang cá nhân"), div[role="button"]:has-text("Switch profile"), ' +
-        'div[role="button"][aria-label*="Chuyển"], div[role="button"][aria-label*="Switch"]'
-      ).first();
-      if (await switchBtn.isVisible().catch(() => false)) {
-        await switchBtn.click().catch(() => {});
-        await page.waitForTimeout(4000);
-      }
-      if (page.url().includes('forced_account_switch')) {
-        const cUserCookie = cookies.find(c => c.name === 'c_user');
-        if (cUserCookie?.value) {
-          console.log(`[Playwright][GroupHealth] 🔄 Điều hướng profile/switch về c_user=${cUserCookie.value}...`);
-          await page.goto(`https://www.facebook.com/profile/switch/?target_id=${cUserCookie.value}`).catch(() => {});
-          await page.waitForTimeout(3000);
-          await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`).catch(() => {});
-          await page.waitForTimeout(3000);
-        }
-      }
-    }
+    await handleForcedAccountSwitch(page, context, cookies, groupUrl, `[Playwright][JoinGroup][${targetGroupId}]`);
 
     // Nếu tham gia bằng Fanpage, thử chuyển danh tính sang Trang trước
     if (!isPersonal && effectivePageName && !effectivePageName.toLowerCase().includes('cá nhân')) {
@@ -5206,29 +5307,7 @@ app.post('/api/post-facebook-group', async (req, res) => {
     await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`);
     await page.waitForTimeout(2000);
 
-    // XỬ LÝ FORCED_ACCOUNT_SWITCH: Nhóm không cho phép Fanpage xem/đăng, Facebook ép chuyển về Nick cá nhân
-    if (page.url().includes('forced_account_switch')) {
-      console.log(`[Playwright][Group] 🔄 Nhóm ${targetGroupId} không cho phép Fanpage xem/đăng (bị forced_account_switch). Đang bấm nút Chuyển sang Nick cá nhân...`);
-      const switchBtn = page.locator(
-        'div[role="button"]:has-text("Chuyển"), div[role="button"]:has-text("Switch"), ' +
-        'div[role="button"]:has-text("Chuyển trang cá nhân"), div[role="button"]:has-text("Switch profile"), ' +
-        'div[role="button"][aria-label*="Chuyển"], div[role="button"][aria-label*="Switch"]'
-      ).first();
-      if (await switchBtn.isVisible().catch(() => false)) {
-        await switchBtn.click().catch(() => {});
-        await page.waitForTimeout(4000);
-      }
-      if (page.url().includes('forced_account_switch')) {
-        const cUserCookie = cookies.find(c => c.name === 'c_user');
-        if (cUserCookie?.value) {
-          console.log(`[Playwright][Group] 🔄 Điều hướng profile/switch về c_user=${cUserCookie.value}...`);
-          await page.goto(`https://www.facebook.com/profile/switch/?target_id=${cUserCookie.value}`).catch(() => {});
-          await page.waitForTimeout(3000);
-          await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`).catch(() => {});
-          await page.waitForTimeout(3000);
-        }
-      }
-    }
+    await handleForcedAccountSwitch(page, context, cookies, groupUrl, `[Playwright][Group][${targetGroupId}]`);
     await assertFacebookSession(page, socialAccountId);
 
     // Chỉ nhận phần tử có semantics button thật. Trước đây selector có cả
@@ -6000,7 +6079,11 @@ app.post('/api/post-facebook-group', async (req, res) => {
       console.log(`[Playwright][Group] ℹ️ Bỏ qua bình luận link cho bài này (${skipReason}).`);
     }
     const effectiveSearchId = (isPersonal && cUserId) ? cUserId : (pageId || cUserId);
-    if (!effectiveSearchId) {
+    const immediatePostUrl = !hasAffiliateLink ? await extractGroupPostUrlFromPage(page, targetGroupId, effectiveSearchId) : null;
+    if (immediatePostUrl) {
+      groupPostUrl = immediatePostUrl;
+      console.log(`[Playwright][Group][PostUrl] ⚡ Bắt được link bài vừa đăng ngay sau submit: ${groupPostUrl}`);
+    } else if (!effectiveSearchId) {
       if (hasAffiliateLink) {
         commentWarning = 'Đã đăng bài nhưng KHÔNG bình luận được link: thiếu pageId/cUserId để tìm lại bài vừa đăng.';
         console.log(`[Playwright][Group] ⚠️ ${commentWarning}`);
@@ -6009,7 +6092,7 @@ app.post('/api/post-facebook-group', async (req, res) => {
       console.log(`[Playwright][Group] 🔎 Đang tìm lại bài vừa đăng (ID: ${effectiveSearchId})${hasAffiliateLink ? ' để bình luận link' : ' để lấy link lưu Lịch sử'}...`);
       const commentResult = await commentLinkOnGroupPost(
         page, targetGroupId, effectiveSearchId, hasAffiliateLink ? affiliateLink.trim() : null,
-        hasAffiliateLink ? 60000 : 10000
+        hasAffiliateLink ? 60000 : 18000
       ).catch((e) => {
         console.log('[Playwright][Group][Comment] ⚠️ Lỗi khi tìm/bình luận bài:', e.message);
         return { success: false, postUrl: null };

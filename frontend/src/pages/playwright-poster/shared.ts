@@ -303,3 +303,48 @@ export const detectPostMedia = (post: {
   };
 };
 
+export const stripAccentsLower = (text: string): string =>
+  text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+export const getAccountViaKey = (account: SocialAccount): string => {
+  if (account.postingIdentityAccountId) {
+    return `id:${account.postingIdentityAccountId}`;
+  }
+  const cUser = account.accessToken?.match(/c_user=(\d+)/)?.[1];
+  return cUser ? `cuser:${cUser}` : `self:${account.id}`;
+};
+
+export const interleaveAccountsAcrossVias = (
+  accounts: SocialAccount[],
+  limit: number
+): SocialAccount[] => {
+  if (limit <= 0 || accounts.length === 0) return [];
+  const valid = accounts.filter((a) => a.tokenStatus !== 'EXPIRED');
+  const pool = valid.length > 0 ? valid : accounts;
+
+  const buckets = new Map<string, SocialAccount[]>();
+  for (const acc of pool) {
+    const key = getAccountViaKey(acc);
+    const list = buckets.get(key);
+    if (list) list.push(acc);
+    else buckets.set(key, [acc]);
+  }
+
+  const queues = Array.from(buckets.values());
+  const picked: SocialAccount[] = [];
+  let idx = 0;
+  while (picked.length < limit) {
+    let addedInRound = false;
+    for (const queue of queues) {
+      if (idx < queue.length) {
+        picked.push(queue[idx]);
+        addedInRound = true;
+        if (picked.length >= limit) break;
+      }
+    }
+    if (!addedInRound) break;
+    idx++;
+  }
+  return picked;
+};
+

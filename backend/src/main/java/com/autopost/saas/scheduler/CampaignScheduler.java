@@ -906,7 +906,7 @@ public class CampaignScheduler {
                 .count();
         if (groupCount > 1) {
             log.info("🎯 [packContinuous] Phát hiện {} nhóm đích, tự động kích hoạt thuật toán rải đều theo Nhóm (gap: {}s)", groupCount, gapSeconds);
-            Integer minGapMins = gapSeconds > 0 ? Math.max(1, gapSeconds / 60) : null;
+            Integer minGapMins = gapSeconds > 0 ? Math.max(1, (gapSeconds + 59) / 60) : null;
             return spreadEvenlyByGroups(postIds, from, null, minGapMins);
         }
 
@@ -1060,7 +1060,7 @@ public class CampaignScheduler {
                 ? (minGroupGapMinutes * 60L)
                 : 1200L; // Mặc định 20 phút (1200s) cho cùng 1 Group nếu không truyền
         // Giữa các nhóm khác nhau trên cùng 1 nick: tối thiểu 60s để Chromium đóng và nick nghỉ ngơi
-        long minNickGapSeconds = Math.max(60L, Math.min(minGroupGapSeconds, 60L));
+        final long minNickGapSeconds = 60L;
 
         Map<String, LocalDateTime> lastNickAssigned = new HashMap<>();
         Map<String, LocalDateTime> lastGroupAssigned = new HashMap<>();
@@ -1242,11 +1242,12 @@ public class CampaignScheduler {
         boolean needGroupHistory = deferredByLane.values().stream().flatMap(List::stream)
                 .anyMatch(p -> !com.autopost.saas.util.FacebookPostIds.targetGroupKeys(p.getTargetGroupNames()).isEmpty());
         if (needGroupHistory) {
-            for (PostQueue done : postQueueRepository.findByStatusOrderByIdAsc("PUBLISHED")) {
-                if (done.getTargetFanpageId() == null || done.getTargetGroupNames() == null) continue;
-                if (done.getTargetGroupNames().startsWith("GROUP_ONLY_ANON:")) continue;
-                for (String g : com.autopost.saas.util.FacebookPostIds.targetGroupKeys(done.getTargetGroupNames())) {
-                    groupPosters.computeIfAbsent(g, k -> new java.util.LinkedHashSet<>()).add(done.getTargetFanpageId());
+            for (Object[] row : postQueueRepository.findDistinctPublishedGroupPosters()) {
+                String targetFanpageId = row[0] != null ? row[0].toString() : null;
+                String targetGroupNames = row[1] != null ? row[1].toString() : null;
+                if (targetFanpageId == null || targetGroupNames == null) continue;
+                for (String g : com.autopost.saas.util.FacebookPostIds.targetGroupKeys(targetGroupNames)) {
+                    groupPosters.computeIfAbsent(g, k -> new java.util.LinkedHashSet<>()).add(targetFanpageId);
                 }
             }
         }
@@ -1605,5 +1606,191 @@ public class CampaignScheduler {
             if (isSpilled(moving.get(i), slots.get(i), laneStart, keepOriginalTime, window)) n++;
         }
         return n;
+    }
+
+    /**
+     * Cân bằng đều các bài PENDING giữa tất cả Via đang hoạt động (chưa hết hạn cookie, chưa tạm dừng).
+     * Hữu ích khi một batch bài bị dồn toàn bộ vào các Page của 1 Via (VD: Huỳnh Hồng Phước) trong khi Via khác đang rảnh.
+     */
+    @Transactional
+    public Map<String, Object> rebalancePendingAcrossVias(Long userId, Collection<Long> scopedIds, boolean reschedule) {
+        List<SocialAccount> allAccounts = userId != null
+                ? socialAccountRepository.findByUserId(userId)
+                : socialAccountRepository.findAll();
+
+        List<PostQueue> rawPending = (scopedIds != null && !scopedIds.isEmpty())
+                ? postQueueRepository.findAllById(scopedIds)
+                : postQueueRepository.findByStatusOrderByIdAsc("PENDING");
+
+        List<PostQueue> pendingPosts = rawPending.stream()
+                .filter(p -> "PENDING".equals(p.getStatus()))
+                .filter(p -> !"STORY".equalsIgnoreCase(p.getPostType()))
+                .filter(p -> userId == null || (p.getCampaign() != null && p.getCampaign().getUser() != null
+                        && userId.equals(p.getCampaign().getUser().getId())))
+                .sorted(Comparator.comparing(PostQueue::getScheduledAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(PostQueue::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+
+        if (pendingPosts.isEmpty()) {
+            Map<String, Object> empty = new LinkedHashMap<>();
+            empty.put("success", false);
+            empty.put("message", "Không có bài viết PENDING nào phù hợp để cân bằng.");
+            return empty;
+        }
+
+        ViaRebalanceResult balance = assignBalancedViaTargets(pendingPosts, allAccounts);
+        if (!balance.success()) {
+            Map<String, Object> err = new LinkedHashMap<>();
+            err.put("success", false);
+            err.put("message", balance.message());
+            return err;
+        }
+
+        postQueueRepository.saveAll(balance.updated());
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("updatedCount", balance.updated().size());
+        result.put("viaCount", balance.viaBreakdown().size());
+        result.put("viaBreakdown", balance.viaBreakdown());
+
+        if (reschedule && !balance.updated().isEmpty()) {
+            int gapSeconds = postingWindowService.defaultGapSeconds();
+            Map<String, Object> packed = packContinuous(
+                    balance.updated().stream().map(PostQueue::getId).toList(), gapSeconds);
+            result.putAll(packed);
+        }
+
+        log.info("⚖️ [RebalanceVias] Đã cân bằng {} bài PENDING qua {} Via: {}",
+                balance.updated().size(), balance.viaBreakdown().size(), balance.viaBreakdown());
+        return result;
+    }
+
+    public record ViaRebalanceResult(boolean success, String message, List<PostQueue> updated, Map<String, Integer> viaBreakdown) {}
+
+    /**
+     * Thuật toán thuần phân bổ danh sách bài PENDING đều qua các Via khả dụng (theo thứ tự round-robin từng Via,
+     * đồng thời xoay vòng các Page thuộc cùng Via để tránh dồn vào 1 Page duy nhất).
+     */
+    static ViaRebalanceResult assignBalancedViaTargets(List<PostQueue> pendingPosts, List<SocialAccount> allAccounts) {
+        if (allAccounts == null || allAccounts.isEmpty()) {
+            return new ViaRebalanceResult(false, "Chưa có tài khoản kết nối nào.", List.of(), Map.of());
+        }
+
+        Map<Long, SocialAccount> byId = new HashMap<>();
+        for (SocialAccount a : allAccounts) {
+            if (a.getId() != null) byId.put(a.getId(), a);
+        }
+
+        List<SocialAccount> activeAccounts = allAccounts.stream()
+                .filter(a -> !"FACEBOOK_GROUP".equalsIgnoreCase(a.getPlatform()))
+                .filter(a -> !"EXPIRED".equalsIgnoreCase(a.getTokenStatus()))
+                .filter(a -> !Boolean.TRUE.equals(a.getPaused()))
+                .filter(a -> a.getAccessToken() != null && !a.getAccessToken().isBlank())
+                .sorted(Comparator.comparing(SocialAccount::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+
+        // Gom tên hiển thị của Via (ưu tiên profile cá nhân)
+        Map<String, String> viaNames = new LinkedHashMap<>();
+        List<SocialAccount> personalProfiles = new ArrayList<>();
+        Map<String, List<SocialAccount>> pagesByVia = new LinkedHashMap<>();
+        Map<String, Set<String>> seenPagesByVia = new LinkedHashMap<>();
+
+        Function<SocialAccount, String> resolveViaKey = acc -> {
+            if (acc.getPostingIdentityAccountId() != null && byId.containsKey(acc.getPostingIdentityAccountId())) {
+                return com.autopost.saas.service.NickThrottleService.nickKey(byId.get(acc.getPostingIdentityAccountId()));
+            }
+            return com.autopost.saas.service.NickThrottleService.nickKey(acc);
+        };
+
+        for (SocialAccount acc : activeAccounts) {
+            boolean isPersonal = "FACEBOOK_PROFILE".equalsIgnoreCase(acc.getPlatform())
+                    || "FACEBOOK_PERSONAL".equalsIgnoreCase(acc.getPlatform())
+                    || "PERSONAL_PROFILE_COOKIE".equalsIgnoreCase(acc.getAccountType());
+            String viaKey = resolveViaKey.apply(acc);
+            if (isPersonal) {
+                personalProfiles.add(acc);
+                if (acc.getPageName() != null && !acc.getPageName().isBlank()) {
+                    viaNames.put(viaKey, acc.getPageName().replaceFirst("^👤\\s*Nick Cá Nhân\\s*\\((.*)\\)$", "$1").trim());
+                }
+            }
+        }
+
+        for (SocialAccount acc : activeAccounts) {
+            if (!"FACEBOOK_PAGE".equalsIgnoreCase(acc.getPlatform())) continue;
+            if (acc.getAccountType() != null && !"PERSONAL_COOKIE".equalsIgnoreCase(acc.getAccountType())) continue;
+            String viaKey = resolveViaKey.apply(acc);
+            String pageKey = acc.getPlatformAccountId() != null ? acc.getPlatformAccountId() : String.valueOf(acc.getId());
+            if (seenPagesByVia.computeIfAbsent(viaKey, k -> new HashSet<>()).add(pageKey)) {
+                pagesByVia.computeIfAbsent(viaKey, k -> new ArrayList<>()).add(acc);
+            }
+            viaNames.putIfAbsent(viaKey, acc.getPageName() != null ? acc.getPageName() : viaKey);
+        }
+
+        // Xây danh sách bucket theo từng Via (ưu tiên Page của Via; chỉ dùng profile cá nhân khi Via không có Page nào)
+        Map<String, List<SocialAccount>> bucketsByVia = new LinkedHashMap<>();
+        for (Map.Entry<String, List<SocialAccount>> e : pagesByVia.entrySet()) {
+            bucketsByVia.put(e.getKey(), new ArrayList<>(e.getValue()));
+        }
+        for (SocialAccount prof : personalProfiles) {
+            String viaKey = resolveViaKey.apply(prof);
+            if (!bucketsByVia.containsKey(viaKey)) {
+                bucketsByVia.put(viaKey, List.of(prof));
+            }
+        }
+
+        if (bucketsByVia.size() < 2) {
+            return new ViaRebalanceResult(false,
+                    "Cần ít nhất 2 Via đang hoạt động (còn hạn cookie, chưa tạm dừng) để cân bằng.",
+                    List.of(), Map.of());
+        }
+
+        List<String> viaKeys = new ArrayList<>(bucketsByVia.keySet());
+        int[] viaPageCursors = new int[viaKeys.size()];
+        int profileCursor = 0;
+        int pagePostIdx = 0;
+
+        List<PostQueue> updated = new ArrayList<>();
+        Map<String, Integer> viaBreakdown = new LinkedHashMap<>();
+
+        for (PostQueue post : pendingPosts) {
+            boolean isAnon = post.getTargetGroupNames() != null && post.getTargetGroupNames().startsWith("GROUP_ONLY_ANON:");
+            boolean isPersonalTarget = post.getTargetFanpageId() != null && post.getTargetFanpageId().startsWith("PERSONAL_PROFILE:");
+
+            SocialAccount chosen;
+            String chosenViaKey;
+            if (isAnon || isPersonalTarget) {
+                if (personalProfiles.size() < 2) {
+                    continue;
+                }
+                chosen = personalProfiles.get(profileCursor++ % personalProfiles.size());
+                chosenViaKey = resolveViaKey.apply(chosen);
+            } else {
+                int vIdx = pagePostIdx++ % viaKeys.size();
+                chosenViaKey = viaKeys.get(vIdx);
+                List<SocialAccount> pool = bucketsByVia.get(chosenViaKey);
+                chosen = pool.get(viaPageCursors[vIdx]++ % pool.size());
+            }
+
+            boolean chosenIsPersonal = "FACEBOOK_PROFILE".equalsIgnoreCase(chosen.getPlatform())
+                    || "FACEBOOK_PERSONAL".equalsIgnoreCase(chosen.getPlatform())
+                    || "PERSONAL_PROFILE_COOKIE".equalsIgnoreCase(chosen.getAccountType());
+            String targetValue = chosenIsPersonal
+                    ? ("PERSONAL_PROFILE:PERSONAL_PROFILE_COOKIE:" + chosen.getId())
+                    : ((chosen.getPlatformAccountId() != null ? chosen.getPlatformAccountId() : "")
+                            + ":" + (chosen.getAccountType() != null ? chosen.getAccountType() : "PERSONAL_COOKIE")
+                            + ":" + chosen.getId());
+
+            post.setTargetFanpageId(targetValue);
+            post.setWindowDeferred(null);
+            updated.add(post);
+
+            String viaLabel = viaNames.getOrDefault(chosenViaKey, chosenViaKey);
+            viaBreakdown.merge(viaLabel, 1, Integer::sum);
+        }
+
+        if (updated.isEmpty()) {
+            return new ViaRebalanceResult(false, "Không có bài viết nào phù hợp để cân bằng giữa các Via.", List.of(), Map.of());
+        }
+        return new ViaRebalanceResult(true, null, updated, viaBreakdown);
     }
 }

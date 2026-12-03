@@ -10,7 +10,7 @@ import type { PostLinkItem, SocialAccount, ItemPreview } from './types';
 
 interface GroupHunterParams {
   setBulkText: React.Dispatch<React.SetStateAction<string>>;
-  setBulkDrawerPreviews: React.Dispatch<React.SetStateAction<Record<string, { loading: boolean; error?: string; caption?: string; author?: string; mediaUrls?: string[]; mediaKinds?: ("video" | "image")[]; originalMediaUrls?: string[]; originalMediaKinds?: ("video" | "image")[]; videoCount?: number; imageCount?: number; affiliateComment?: string; skipComment?: boolean; includeCredit?: boolean; watermarkRemoved?: boolean; }>>>;
+  setBulkDrawerPreviews: React.Dispatch<React.SetStateAction<Record<string, { loading: boolean; error?: string; caption?: string; author?: string; mediaUrls?: string[]; mediaKinds?: ("video" | "image")[]; originalMediaUrls?: string[]; originalMediaKinds?: ("video" | "image")[]; videoCount?: number; imageCount?: number; affiliateComment?: string; skipComment?: boolean; includeCredit?: boolean; watermarkRemoved?: boolean; isPlaceholderVideoThumb?: boolean; posterUrl?: string; }>>>;
   formatMultiLineCaption: (text: string) => string;
   setScheduleChoice: (v: ScheduleValue) => void;
   form: FormInstance<any>;
@@ -469,6 +469,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
 
     // Nạp sẵn toàn bộ hình ảnh, video & caption đã cào được từ Group Hunter vào cache
     // để Drawer "Dán link hàng loạt" hiển thị ngay lập tức 0 giây, KHÔNG CẦN cào lại lần 2!
+    const isDirectVideoUrl = (u: string) => /\.mp4|\.mov|\.webm|\/video\/|\/v\/t16\/|\/m84\/|\/m86\/|\/o1\/v\//i.test(u);
     setBulkDrawerPreviews((prev) => {
       const next = { ...prev };
       for (const item of selected) {
@@ -477,9 +478,9 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
           : item.previewCover
             ? [item.previewCover]
             : [];
-        const mediaKinds: Array<'video' | 'image'> = item.mediaType === 'VIDEO'
-          ? ['video']
-          : rawMedia.map(() => 'image');
+        const hasRealVideo = rawMedia.some(isDirectVideoUrl);
+        const mediaKinds: Array<'video' | 'image'> = rawMedia.map((u) => (isDirectVideoUrl(u) ? 'video' : 'image'));
+        const isPlaceholderVideoThumb = item.mediaType === 'VIDEO' && !hasRealVideo;
 
         next[item.url] = {
           loading: false,
@@ -492,6 +493,8 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
           videoCount: item.mediaType === 'VIDEO' ? 1 : 0,
           imageCount: item.mediaType === 'IMAGE' ? (item.mediaCount || rawMedia.length) : 0,
           watermarkRemoved: true,
+          isPlaceholderVideoThumb,
+          posterUrl: item.previewCover || rawMedia[0] || undefined,
         };
       }
       return next;
@@ -552,18 +555,8 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
     }));
 
     // Tạo previews đầy đủ cho Tinder modal xem ảnh / video
-    const newPreviews: Record<string, {
-      loading: boolean;
-      caption?: string;
-      author?: string;
-      mediaUrls?: string[];
-      mediaKinds?: Array<'video' | 'image'>;
-      originalMediaUrls?: string[];
-      originalMediaKinds?: Array<'video' | 'image'>;
-      videoCount?: number;
-      imageCount?: number;
-      watermarkRemoved?: boolean;
-    }> = {};
+    const isDirectVideoUrl = (u: string) => /\.mp4|\.mov|\.webm|\/video\/|\/v\/t16\/|\/m84\/|\/m86\/|\/o1\/v\//i.test(u);
+    const newPreviews: Record<string, ItemPreview> = {};
 
     newItems.forEach((item, idx) => {
       const post = selected[idx];
@@ -572,9 +565,9 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
         : post.previewCover
           ? [post.previewCover]
           : [];
-      const mediaKinds: Array<'video' | 'image'> = post.mediaType === 'VIDEO'
-        ? ['video']
-        : rawMedia.map(() => 'image');
+      const hasRealVideo = rawMedia.some(isDirectVideoUrl);
+      const mediaKinds: Array<'video' | 'image'> = rawMedia.map((u) => (isDirectVideoUrl(u) ? 'video' : 'image'));
+      const isPlaceholderVideoThumb = post.mediaType === 'VIDEO' && !hasRealVideo;
 
       newPreviews[item.id] = {
         loading: false,
@@ -587,6 +580,8 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
         videoCount: post.mediaType === 'VIDEO' ? 1 : 0,
         imageCount: post.mediaType === 'IMAGE' ? (post.mediaCount || rawMedia.length) : 0,
         watermarkRemoved: true,
+        isPlaceholderVideoThumb,
+        posterUrl: post.previewCover || rawMedia[0] || undefined,
       };
     });
 

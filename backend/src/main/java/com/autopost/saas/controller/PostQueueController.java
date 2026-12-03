@@ -1130,6 +1130,29 @@ public class PostQueueController {
         }
     }
 
+    /**
+     * Cân bằng tự động các bài PENDING giữa mọi Via đang hoạt động (chưa tạm dừng, còn hạn cookie).
+     * Body (tùy chọn): { ids?: Long[], reschedule?: boolean }
+     */
+    @PostMapping("/rebalance-vias")
+    public ResponseEntity<Map<String, Object>> rebalanceVias(
+            @RequestBody(required = false) Map<String, Object> body,
+            Authentication authentication) {
+        try {
+            User user = resolveUser(authentication);
+            List<Long> ids = (body != null && body.get("ids") instanceof List<?> rawIds && !rawIds.isEmpty())
+                    ? rawIds.stream().map(o -> Long.valueOf(o.toString())).toList()
+                    : null;
+            boolean reschedule = body == null || body.get("reschedule") == null
+                    || Boolean.parseBoolean(body.get("reschedule").toString());
+            Map<String, Object> result = campaignScheduler.rebalancePendingAcrossVias(user.getId(), ids, reschedule);
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            log.error("❌ Lỗi rebalance-vias: {}", e.getMessage(), e);
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
     /** Giãn cách: mặc định lấy từ cài đặt lịch đăng chung, chỉ ghi đè khi request gửi rõ gapSeconds. */
     private int parseGapSeconds(Object raw) {
         int fallback = postingWindowService.defaultGapSeconds();

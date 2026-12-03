@@ -133,6 +133,9 @@ public class PublishingControlCenterService {
                         node.put("freeMemMb", poolStats.get("freeMemMb"));
                         node.put("heapUsedMb", poolStats.get("heapUsedMb"));
                         node.put("rssMb", poolStats.get("rssMb"));
+                        node.put("activePosting", poolStats.get("activePosting"));
+                        node.put("queuedPosting", poolStats.get("queuedPosting"));
+                        node.put("maxParallelPosting", poolStats.get("maxParallelPosting"));
                     }
                 } catch (Exception ignored) {}
             } catch (Exception e) {

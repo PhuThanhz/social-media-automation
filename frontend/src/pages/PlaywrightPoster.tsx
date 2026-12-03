@@ -367,6 +367,8 @@ const PlaywrightPoster = () => {
     skipComment?: boolean;
     includeCredit?: boolean;
     watermarkRemoved?: boolean;
+    isPlaceholderVideoThumb?: boolean;
+    posterUrl?: string;
   }>>({});
 
   // Lưu trữ giờ hẹn tuỳ chỉnh riêng cho từng link trong Drawer nếu người dùng tự chỉnh
@@ -399,7 +401,7 @@ const PlaywrightPoster = () => {
       const itemUrl = linkItems.find((it) => it.id === itemId)?.url?.trim() || '';
       setPreviews((prev) => {
         const cur = prev[itemId] || bulkDrawerPreviews[itemUrl] || { loading: false };
-        return { ...prev, [itemId]: { ...cur, mediaUrls: [cardUrl], mediaKinds: ['image'], imageCount: 1, videoCount: 0 } };
+        return { ...prev, [itemId]: { ...cur, mediaUrls: [cardUrl], mediaKinds: ['image'], imageCount: 1, videoCount: 0, isPlaceholderVideoThumb: false } };
       });
     }
   };
@@ -610,13 +612,13 @@ const PlaywrightPoster = () => {
     );
   };
 
-  const handlePreviewLink = async (item: PostLinkItem) => {
+  const handlePreviewLink = async (item: PostLinkItem, forceFetch = false) => {
     if (!item.url.trim()) return;
     const trimmedUrl = item.url.trim();
 
-    // 1. Kiểm tra cache bulkDrawerPreviews trước: nếu đã có dữ liệu từ trước hoặc từ Group Hunter, DÙNG LUÔN KHÔNG CÀO LẠI
+    // 1. Kiểm tra cache bulkDrawerPreviews trước: nếu đã có dữ liệu thật (không phải ảnh bìa tạm của video), DÙNG LUÔN KHÔNG CÀO LẠI
     const cached = bulkDrawerPreviews[trimmedUrl];
-    if (cached && !cached.loading && (cached.caption || (cached.mediaUrls && cached.mediaUrls.length > 0) || cached.watermarkRemoved)) {
+    if (!forceFetch && cached && !cached.loading && !cached.isPlaceholderVideoThumb && (cached.caption || (cached.mediaUrls && cached.mediaUrls.length > 0) || cached.watermarkRemoved)) {
       setPreviews((prev) => ({
         ...prev,
         [item.id]: {
@@ -630,6 +632,8 @@ const PlaywrightPoster = () => {
           videoCount: cached.videoCount || 0,
           imageCount: cached.imageCount || 0,
           watermarkRemoved: cached.watermarkRemoved,
+          isPlaceholderVideoThumb: cached.isPlaceholderVideoThumb,
+          posterUrl: cached.posterUrl,
         },
       }));
       if (cached.caption && (!item.customCaption || item.customCaption.trim() === '')) {
@@ -640,7 +644,15 @@ const PlaywrightPoster = () => {
       return;
     }
 
-    setPreviews((prev) => ({ ...prev, [item.id]: { loading: true } }));
+    // Giữ nguyên ảnh bìa & caption hiện có trong lúc đang tải video gốc (tránh màn hình giật trống)
+    setPreviews((prev) => ({
+      ...prev,
+      [item.id]: {
+        ...(prev[item.id] || {}),
+        loading: true,
+        error: undefined,
+      },
+    }));
     try {
       const res = await api.post('/queue/preview-url', { url: trimmedUrl });
       if (res.data?.success && res.data?.item) {
@@ -653,6 +665,7 @@ const PlaywrightPoster = () => {
             return {
               ...prev,
               [item.id]: {
+                ...existing,
                 loading: false,
                 caption: existing?.caption || item.customCaption || '',
                 author: existing?.author || '',
@@ -674,21 +687,29 @@ const PlaywrightPoster = () => {
         const kinds = (res.data.item.mediaKinds || []) as Array<'video' | 'image'>;
         const threadsAuthorMatch = item.url.match(/threads\.(?:net|com)\/@([^/?#]+)/i);
         const fetchedAuthor = res.data.item.author || (threadsAuthorMatch ? `@${threadsAuthorMatch[1]}` : '');
-        setPreviews((prev) => ({
-          ...prev,
-          [item.id]: {
-            loading: false,
-            caption: fetchedCaption,
-            author: fetchedAuthor,
-            mediaUrls: urls,
-            mediaKinds: kinds,
-            originalMediaUrls: [...urls],
-            originalMediaKinds: [...kinds],
-            videoCount: Number(res.data.item.videoCount || 0),
-            imageCount: Number(res.data.item.imageCount || 0),
-            watermarkRemoved: Boolean(res.data.item.watermarkRemoved),
-          },
-        }));
+        setPreviews((prev) => {
+          const existing = prev[item.id];
+          const gotMedia = urls.length > 0;
+          const finalUrls = gotMedia ? urls : (existing?.mediaUrls || []);
+          const finalKinds = gotMedia ? kinds : (existing?.mediaKinds || []);
+          return {
+            ...prev,
+            [item.id]: {
+              loading: false,
+              caption: fetchedCaption || existing?.caption || item.customCaption || '',
+              author: fetchedAuthor || existing?.author || '',
+              mediaUrls: finalUrls,
+              mediaKinds: finalKinds,
+              originalMediaUrls: [...finalUrls],
+              originalMediaKinds: [...finalKinds],
+              videoCount: gotMedia ? Number(res.data.item.videoCount || 0) : (existing?.videoCount || 0),
+              imageCount: gotMedia ? Number(res.data.item.imageCount || 0) : (existing?.imageCount || 0),
+              watermarkRemoved: Boolean(res.data.item.watermarkRemoved || existing?.watermarkRemoved),
+              isPlaceholderVideoThumb: gotMedia ? false : existing?.isPlaceholderVideoThumb,
+              posterUrl: existing?.posterUrl,
+            },
+          };
+        });
         // Tự động điền vào ô chỉnh sửa Caption nếu người dùng chưa tự nhập
         setLinkItems((prev) =>
           prev.map((it) =>
@@ -698,10 +719,22 @@ const PlaywrightPoster = () => {
           )
         );
       } else {
-        setPreviews((prev) => ({ ...prev, [item.id]: { loading: false, error: res.data?.message || 'Không cào được nội dung' } }));
+        setPreviews((prev) => {
+          const existing = prev[item.id];
+          if (existing?.isPlaceholderVideoThumb && existing.mediaUrls?.length) {
+            return { ...prev, [item.id]: { ...existing, loading: false } };
+          }
+          return { ...prev, [item.id]: { ...existing, loading: false, error: res.data?.message || 'Không cào được nội dung' } };
+        });
       }
     } catch (err: any) {
-      setPreviews((prev) => ({ ...prev, [item.id]: { loading: false, error: err?.response?.data?.message || err?.message || 'Lỗi khi xem trước' } }));
+      setPreviews((prev) => {
+        const existing = prev[item.id];
+        if (existing?.isPlaceholderVideoThumb && existing.mediaUrls?.length) {
+          return { ...prev, [item.id]: { ...existing, loading: false } };
+        }
+        return { ...prev, [item.id]: { ...existing, loading: false, error: err?.response?.data?.message || err?.message || 'Lỗi khi xem trước' } };
+      });
     }
   };
 
@@ -792,6 +825,8 @@ const PlaywrightPoster = () => {
               videoCount: cached.videoCount || 0,
               imageCount: cached.imageCount || 0,
               watermarkRemoved: cached.watermarkRemoved,
+              isPlaceholderVideoThumb: cached.isPlaceholderVideoThumb,
+              posterUrl: cached.posterUrl,
             };
           }
         }
@@ -856,11 +891,16 @@ const PlaywrightPoster = () => {
     message.success(`Còn ${swipeReviewItems.length} bài · đã bỏ ${rejectedIds.size} bài`);
   };
 
+  const autoFetchedVideoIdsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (!swipeReviewOpen || !activeSwipeItem || activeSwipeItem.inputType === 'MANUAL') return;
-    if (activeSwipeItem.url.trim() && !previews[activeSwipeItem.id]) {
-      const cached = bulkDrawerPreviews[activeSwipeItem.url.trim()];
-      if (cached) {
+    const trimmed = activeSwipeItem.url.trim();
+    if (!trimmed) return;
+    const curPreview = previews[activeSwipeItem.id];
+    if (!curPreview) {
+      const cached = bulkDrawerPreviews[trimmed];
+      if (cached && !cached.isPlaceholderVideoThumb) {
         setPreviews((prev) => ({
           ...prev,
           [activeSwipeItem.id]: {
@@ -874,11 +914,19 @@ const PlaywrightPoster = () => {
             videoCount: cached.videoCount || 0,
             imageCount: cached.imageCount || 0,
             watermarkRemoved: cached.watermarkRemoved,
+            isPlaceholderVideoThumb: cached.isPlaceholderVideoThumb,
+            posterUrl: cached.posterUrl,
           },
         }));
         return;
       }
       handlePreviewLink(activeSwipeItem);
+      return;
+    }
+    // Bài VIDEO cào từ Group/Page mới chỉ có ảnh bìa tạm (.jpg) → tự tải video gốc để phát luôn trong cửa sổ Duyệt
+    if (curPreview.isPlaceholderVideoThumb && !curPreview.loading && !autoFetchedVideoIdsRef.current.has(activeSwipeItem.id)) {
+      autoFetchedVideoIdsRef.current.add(activeSwipeItem.id);
+      handlePreviewLink(activeSwipeItem, true);
     }
   }, [swipeReviewOpen, activeSwipeItem?.id]);
 
@@ -1144,7 +1192,16 @@ const PlaywrightPoster = () => {
       }, new Map<string, SocialAccount>())
       .values()
   );
-  const kpiGroupAccounts = (socialAccounts || []).filter((a) => a.platform === 'FACEBOOK_GROUP');
+  const accountByIdMap = useMemo(() => {
+    const map = new Map<number, SocialAccount>();
+    (socialAccounts || []).forEach((a) => map.set(a.id, a));
+    return map;
+  }, [socialAccounts]);
+
+  const kpiGroupAccounts = useMemo(
+    () => (socialAccounts || []).filter((a) => a.platform === 'FACEBOOK_GROUP'),
+    [socialAccounts]
+  );
 
   // KPI hôm nay cho từng Fanpage/Group (đặt ở trang Lịch đăng bài) — hiển thị nhanh ngay tại đây vì
   // đây là trang thao tác đăng bài chính, không cần chuyển trang mới xem được tiến độ.
@@ -1155,13 +1212,19 @@ const PlaywrightPoster = () => {
     refetchInterval: 60000,
   });
 
+  const todayTargetByAccountIdMap = useMemo(() => {
+    const map = new Map<number, PostTargetItem>();
+    todayTargets.forEach((t) => map.set(t.socialAccountId, t));
+    return map;
+  }, [todayTargets]);
+
   // Fanpage mặc định để đăng vào từng Group (dùng khi bài không chỉ định rõ Fanpage) — lấy trực tiếp
   // từ danh sách kết nối đã tải sẵn, không cần gọi API riêng.
-  const groupIdentityMap = new Map(
+  const groupIdentityMap = useMemo(() => new Map(
     kpiGroupAccounts
       .filter((g) => g.postingIdentityAccountId)
-      .map((g) => [g.id, (socialAccounts || []).find((a) => a.id === g.postingIdentityAccountId) || null])
-  );
+      .map((g) => [g.id, accountByIdMap.get(g.postingIdentityAccountId!) || null])
+  ), [kpiGroupAccounts, accountByIdMap]);
 
   // Chọn Fanpage mặc định để đăng vào 1 Group cụ thể — lưu thành thuộc tính của Group (áp dụng mọi ngày)
   const setGroupIdentityMutation = useMutation({
@@ -1298,19 +1361,21 @@ const PlaywrightPoster = () => {
     return [...playwrightAccounts, ...personalAccountTargets];
   }, [playwrightAccounts, personalAccountTargets]);
 
-  const accountTargetValue = (account: SocialAccount) =>
-    `${account.platformAccountId}:${account.accountType || 'PERSONAL_COOKIE'}:${account.id}`;
+  const accountTargetValue = useCallback(
+    (account: SocialAccount) => `${account.platformAccountId}:${account.accountType || 'PERSONAL_COOKIE'}:${account.id}`,
+    []
+  );
 
   // Tên via (nick cá nhân) quản lý Fanpage — để phân biệt các page trùng tên (vd. 2 page "Làm Gì Mà Gấp" ở 2 via khác nhau)
   const viaNameByCUser = useMemo(() => {
     const map = new Map<string, string>();
     personalAccountTargets.forEach((acc) => {
       const cUser = acc.accessToken?.match(/c_user=(\d+)/)?.[1];
-      const name = (socialAccounts || []).find((a) => a.id === acc.id)?.pageName;
+      const name = accountByIdMap.get(acc.id)?.pageName;
       if (cUser && name && !map.has(cUser)) map.set(cUser, name);
     });
     return map;
-  }, [personalAccountTargets, socialAccounts]);
+  }, [personalAccountTargets, accountByIdMap]);
 
   // Đếm số lượng Fanpage mà mỗi Via (theo c_user) đang quản trị
   const pageCountByCUser = useMemo(() => {
@@ -1326,18 +1391,19 @@ const PlaywrightPoster = () => {
     return counts;
   }, [socialAccounts]);
 
-  const viaNameOf = (account: SocialAccount): string | undefined => {
+  const viaNameOf = useCallback((account: SocialAccount): string | undefined => {
     if (account.platform !== 'FACEBOOK_PAGE') return undefined;
     if (account.postingIdentityAccountId) {
-      const via = (socialAccounts || []).find((a) => a.id === account.postingIdentityAccountId);
+      const via = accountByIdMap.get(account.postingIdentityAccountId);
       if (via?.pageName) return via.pageName;
     }
     const cUser = account.accessToken?.match(/c_user=(\d+)/)?.[1];
     return cUser ? viaNameByCUser.get(cUser) : undefined;
-  };
+  }, [accountByIdMap, viaNameByCUser]);
 
-  const accountSearchLabel = (account: SocialAccount) =>
-    [account.pageName || account.platformAccountId, viaNameOf(account)].filter(Boolean).join(' ');
+  const accountSearchLabel = useCallback((account: SocialAccount) =>
+    [account.pageName || account.platformAccountId, viaNameOf(account)].filter(Boolean).join(' '),
+  [viaNameOf]);
 
   // Bản đồ các Via cùng quản lý một Fanpage (Co-admin Multi-Via)
   const coAdminViasByPageName = useMemo(() => {
@@ -1354,16 +1420,53 @@ const PlaywrightPoster = () => {
         }
       });
     return map;
-  }, [socialAccounts, viaNameByCUser]);
+  }, [socialAccounts, viaNameOf]);
 
-  const groupAccounts = (socialAccounts || []).filter(
-    (a) => a.platform === 'FACEBOOK_GROUP' && a.accountType !== 'CRAWL_SOURCE' && !a.pageName?.includes('[🎬 Phim]')
+  const groupAccounts = useMemo(
+    () => (socialAccounts || []).filter(
+      (a) => a.platform === 'FACEBOOK_GROUP' && a.accountType !== 'CRAWL_SOURCE' && !a.pageName?.includes('[🎬 Phim]')
+    ),
+    [socialAccounts]
   );
-  const groupAccountsWithId = groupAccounts.filter((g) => g.platformAccountId && g.platformAccountId.trim().length > 0);
+  const groupAccountsWithId = useMemo(
+    () => groupAccounts.filter((g) => g.platformAccountId && g.platformAccountId.trim().length > 0),
+    [groupAccounts]
+  );
+
+  const accountByPlatformIdMap = useMemo(() => {
+    const map = new Map<string, SocialAccount>();
+    (socialAccounts || []).forEach((a) => {
+      if (a.platformAccountId && !map.has(a.platformAccountId)) {
+        map.set(a.platformAccountId, a);
+      }
+    });
+    return map;
+  }, [socialAccounts]);
+
+  const groupByPlatformIdMap = useMemo(() => {
+    const map = new Map<string, SocialAccount>();
+    groupAccountsWithId.forEach((g) => map.set(g.platformAccountId, g));
+    return map;
+  }, [groupAccountsWithId]);
+
+  const groupLookupMap = useMemo(() => {
+    const map = new Map<string, SocialAccount>();
+    kpiGroupAccounts.forEach((g) => {
+      if (g.platformAccountId) map.set(g.platformAccountId, g);
+      if (g.pageName) map.set(g.pageName.toLowerCase(), g);
+      map.set(String(g.id), g);
+    });
+    return map;
+  }, [kpiGroupAccounts]);
+
+  const defaultPageAccount = useMemo(
+    () => (socialAccounts || []).find((a) => a.platform === 'FACEBOOK_PAGE') || null,
+    [socialAccounts]
+  );
 
   // targetGroupNames lưu ID Nhóm (đôi khi là tên cũ cho bản ghi cũ) cách nhau bởi dấu phẩy — quy đổi
   // ngược lại thành tên Nhóm dễ đọc dựa trên danh sách kết nối, để lịch sử biết đăng vào Nhóm nào.
-  const resolveGroupNames = (rawGroupNames?: string | string[]) => {
+  const resolveGroupNames = useCallback((rawGroupNames?: string | string[]) => {
     let ids: string[] = [];
     if (Array.isArray(rawGroupNames)) {
       ids = rawGroupNames.map((v) => String(v).trim()).filter(Boolean);
@@ -1371,10 +1474,10 @@ const PlaywrightPoster = () => {
       ids = String(rawGroupNames).split(',').map((v) => v.trim()).filter(Boolean);
     }
     return ids.map((id) => {
-      const matched = groupAccountsWithId.find((g) => g.platformAccountId === id);
+      const matched = groupByPlatformIdMap.get(id);
       return matched ? (stripEmojiPrefix(matched.pageName) || id) : id;
     });
-  };
+  }, [groupByPlatformIdMap]);
 
   const resolvePosterIdentityName = useCallback((record: PostQueue): string | null => {
     const isAnon = record.targetGroupNames?.startsWith('GROUP_ONLY_ANON:') || record.targetFanpageId === 'PERSONAL_PROFILE';
@@ -1384,11 +1487,9 @@ const PlaywrightPoster = () => {
       const parts = raw.split(':');
 
       if (parts.length >= 3) {
-        const dbId = parts[2].trim();
+        const dbId = Number(parts[2].trim());
         const platformId = parts[0].trim();
-        const matched = (socialAccounts || []).find(
-          (a) => String(a.id) === dbId || a.platformAccountId === platformId
-        );
+        const matched = (!Number.isNaN(dbId) ? accountByIdMap.get(dbId) : undefined) || accountByPlatformIdMap.get(platformId);
         if (matched?.pageName) {
           return isAnon ? `${matched.pageName} (Ẩn danh)` : matched.pageName;
         }
@@ -1400,17 +1501,17 @@ const PlaywrightPoster = () => {
           return isAnon ? `${part1} (Ẩn danh)` : part1;
         }
         const platformId = parts[0].trim();
-        const matched = (socialAccounts || []).find(
-          (a) => a.platformAccountId === platformId || String(a.id) === platformId
-        );
+        const pidNum = Number(platformId);
+        const matched = accountByPlatformIdMap.get(platformId) || (!Number.isNaN(pidNum) ? accountByIdMap.get(pidNum) : undefined);
         if (matched?.pageName) {
           return isAnon ? `${matched.pageName} (Ẩn danh)` : matched.pageName;
         }
       }
 
-      const matched = (socialAccounts || []).find(
-        (a) => String(a.id) === raw || a.platformAccountId === raw || a.platformAccountId === parts[0]
-      );
+      const rawNum = Number(raw);
+      const matched = (!Number.isNaN(rawNum) ? accountByIdMap.get(rawNum) : undefined)
+        || accountByPlatformIdMap.get(raw)
+        || accountByPlatformIdMap.get(parts[0]);
       if (matched?.pageName) {
         return isAnon ? `${matched.pageName} (Ẩn danh)` : matched.pageName;
       }
@@ -1420,29 +1521,21 @@ const PlaywrightPoster = () => {
       return 'Nick cá nhân (Ẩn danh)';
     }
 
-    if (record.targetGroupNames && (socialAccounts || []).length > 0) {
+    if (record.targetGroupNames && groupLookupMap.size > 0) {
       const rawGroupNames = record.targetGroupNames.replace(/^GROUP_ONLY_ANON:|^GROUP_ONLY:/, '');
       const firstGroupIdOrName = rawGroupNames.split(',')[0]?.trim();
 
       if (firstGroupIdOrName) {
-        const groupAccount = (socialAccounts || []).find(
-          (a) => a.platform === 'FACEBOOK_GROUP' &&
-            (a.platformAccountId === firstGroupIdOrName ||
-              a.pageName?.toLowerCase() === firstGroupIdOrName.toLowerCase() ||
-              String(a.id) === firstGroupIdOrName)
-        );
+        const groupAccount = groupLookupMap.get(firstGroupIdOrName) || groupLookupMap.get(firstGroupIdOrName.toLowerCase());
         if (groupAccount?.postingIdentityAccountId) {
-          const identityAccount = (socialAccounts || []).find((a) => a.id === groupAccount.postingIdentityAccountId);
+          const identityAccount = accountByIdMap.get(groupAccount.postingIdentityAccountId);
           if (identityAccount?.pageName) return identityAccount.pageName;
         }
       }
     }
 
-    const defaultPage = (socialAccounts || []).find((a) => a.platform === 'FACEBOOK_PAGE');
-    if (defaultPage?.pageName) return defaultPage.pageName;
-
-    return null;
-  }, [socialAccounts]);
+    return defaultPageAccount?.pageName || null;
+  }, [accountByIdMap, accountByPlatformIdMap, groupLookupMap, defaultPageAccount]);
 
   // Theo dõi Nhóm đang được chọn trong Form để hiển thị RÕ RÀNG trước khi đăng — tránh lặp lại lỗi
   // "set đăng nhóm A nhưng hệ thống đăng nhầm nhóm B" do Select giữ nguyên giá trị của lần đăng
@@ -1721,7 +1814,7 @@ const PlaywrightPoster = () => {
     const pageOptions = playwrightAccounts.map((acc) => {
       const val = accountTargetValue(acc);
       const isExp = acc.tokenStatus === 'EXPIRED';
-      const targetObj = todayTargets.find((t) => t.socialAccountId === acc.id);
+      const targetObj = todayTargetByAccountIdMap.get(acc.id);
       const targetCount = targetObj?.targetCount || acc.maxPostsPerDay || 5;
       const currentCount = (targetObj?.actualCount || 0) + (targetObj?.pendingCount || 0);
       const needed = Math.max(0, targetCount - currentCount);
@@ -1760,7 +1853,7 @@ const PlaywrightPoster = () => {
     const personalOptions = personalAccountTargets.map((acc) => {
       const val = accountTargetValue(acc);
       const isExp = acc.tokenStatus === 'EXPIRED';
-      const targetObj = todayTargets.find((t) => t.socialAccountId === acc.id);
+      const targetObj = todayTargetByAccountIdMap.get(acc.id);
       const targetCount = targetObj?.targetCount || acc.maxPostsPerDay || 5;
       const currentCount = (targetObj?.actualCount || 0) + (targetObj?.pendingCount || 0);
       const needed = Math.max(0, targetCount - currentCount);
@@ -1805,7 +1898,7 @@ const PlaywrightPoster = () => {
       });
     }
     return groups;
-  }, [playwrightAccounts, personalAccountTargets, todayTargets, viaNameOf, coAdminViasByPageName]);
+  }, [playwrightAccounts, personalAccountTargets, todayTargetByAccountIdMap, accountTargetValue, viaNameOf, accountSearchLabel, pageCountByCUser, coAdminViasByPageName]);
 
   const unifiedGroupOptions = useMemo(() => {
     return groupAccountsWithId.map((group) => {
@@ -2069,7 +2162,7 @@ const PlaywrightPoster = () => {
     } else if (distributionStrategy === 'DAILY_QUOTA') {
       const targetShortages = effectiveMultiTargets.map((targetVal) => {
         const acc = postingIdentities.find((a) => accountTargetValue(a) === targetVal || a.platformAccountId === targetVal || String(a.id) === targetVal);
-        const targetObj = todayTargets.find((t) => t.socialAccountId === acc?.id);
+        const targetObj = acc ? todayTargetByAccountIdMap.get(acc.id) : undefined;
         const targetCount = targetObj?.targetCount || acc?.maxPostsPerDay || 5;
         const currentCount = (targetObj?.actualCount || 0) + (targetObj?.pendingCount || 0);
         const needed = Math.max(0, targetCount - currentCount);
@@ -2113,7 +2206,8 @@ const PlaywrightPoster = () => {
     batchInterval,
     customItemTargets,
     postingIdentities,
-    todayTargets,
+    todayTargetByAccountIdMap,
+    accountTargetValue,
     postMode,
   ]);
 
@@ -2493,36 +2587,52 @@ const PlaywrightPoster = () => {
   const drawerUrlsKey = bulkPasteSummary.finalUrls.join('\n');
 
   // Tự động tải trước hình ảnh, video & caption cho TẤT CẢ các link vừa dán vào Drawer
+  // Xếp hàng tối đa 4 luồng đồng thời thay vì bắn ồ ạt 30+ request cùng lúc gây quá tải Worker / timeout
   useEffect(() => {
     if (!bulkModalVisible) {
       drawerQueuedUrlsRef.current.clear();
       return;
     }
     if (!drawerUrlsKey) return;
+    let cancelled = false;
     const queued = drawerQueuedUrlsRef.current;
-    // Timer con chưa chạy: url -> timer id (để clear + bỏ đánh dấu khi cleanup)
-    const pending = new Map<string, ReturnType<typeof setTimeout>>();
+    const toFetch: string[] = [];
     const timer = setTimeout(() => {
-      let slot = 0;
+      if (cancelled) return;
       drawerUrlsKey.split('\n').forEach((url) => {
         const trimmed = url.trim();
-        if (queued.has(trimmed)) return;
+        if (!trimmed || queued.has(trimmed)) return;
         const p = bulkDrawerPreviewsRef.current[trimmed];
         // CHỈ cào nếu bài THẬT SỰ chưa có thông tin — BỎ QUA nếu đã cào từ Group Hunter hoặc đã có caption/media
         if (!p || (!p.loading && !p.caption && (!p.mediaUrls || p.mediaUrls.length === 0) && !p.watermarkRemoved && !p.error)) {
           queued.add(trimmed);
-          pending.set(trimmed, setTimeout(() => {
-            pending.delete(trimmed);
-            fetchOneDrawerPreviewRef.current(url);
-          }, slot++ * 180));
+          toFetch.push(trimmed);
         }
       });
+      if (toFetch.length === 0) return;
+      const MAX_CONCURRENT = 4;
+      let cursor = 0;
+      const runWorker = async () => {
+        while (!cancelled && cursor < toFetch.length) {
+          const nextUrl = toFetch[cursor++];
+          if (!nextUrl) break;
+          await fetchOneDrawerPreviewRef.current(nextUrl);
+        }
+      };
+      const workerCount = Math.min(MAX_CONCURRENT, toFetch.length);
+      for (let i = 0; i < workerCount; i++) {
+        void runWorker();
+      }
     }, 300);
     return () => {
+      cancelled = true;
       clearTimeout(timer);
-      pending.forEach((id, trimmed) => {
-        clearTimeout(id);
-        queued.delete(trimmed);
+      // Bỏ đánh dấu những URL chưa kịp chạy để lần mở sau vẫn cào lại được
+      toFetch.forEach((u) => {
+        const p = bulkDrawerPreviewsRef.current[u];
+        if (!p || (!p.loading && !p.caption && (!p.mediaUrls || p.mediaUrls.length === 0) && !p.error)) {
+          queued.delete(u);
+        }
       });
     };
   }, [bulkModalVisible, drawerUrlsKey]);
@@ -2619,6 +2729,12 @@ const PlaywrightPoster = () => {
   // 5. Danh sách phân bổ chi tiết các Page đang nhận bài chờ đăng (pendingPagesList)
   const groupStatsMap = useMemo(() => {
     const today = dayjs();
+    const dayStartMs = today.startOf('day').valueOf();
+    const dayEndMs = today.endOf('day').valueOf();
+    const weekStartMs = today.startOf('week').valueOf();
+    const weekEndMs = today.endOf('week').valueOf();
+    const monthStartMs = today.startOf('month').valueOf();
+    const monthEndMs = today.endOf('month').valueOf();
     const map = new Map<string, GroupStatItem>();
 
     (groupAccountsWithId || []).forEach((g) => {
@@ -2648,6 +2764,10 @@ const PlaywrightPoster = () => {
       const isPending = post.status === 'PENDING' || post.status === 'PROCESSING';
       const posterName = resolvePosterIdentityName(post) || 'Chưa gán Page';
       const isAnon = !!(post.targetGroupNames?.startsWith('GROUP_ONLY_ANON:') || post.targetFanpageId === 'PERSONAL_PROFILE');
+      const publishedMs = post.status === 'PUBLISHED' && post.publishedAt ? Date.parse(post.publishedAt) : NaN;
+      const inToday = !Number.isNaN(publishedMs) && publishedMs >= dayStartMs && publishedMs <= dayEndMs;
+      const inWeek = !Number.isNaN(publishedMs) && publishedMs >= weekStartMs && publishedMs <= weekEndMs;
+      const inMonth = !Number.isNaN(publishedMs) && publishedMs >= monthStartMs && publishedMs <= monthEndMs;
 
       groupIds.forEach((id) => {
         let stat = map.get(id);
@@ -2665,15 +2785,9 @@ const PlaywrightPoster = () => {
         }
 
         if (post.status === 'PUBLISHED') {
-          if (post.publishedAt && dayjs(post.publishedAt).isSame(today, 'day')) {
-            stat.publishedToday += 1;
-          }
-          if (post.publishedAt && dayjs(post.publishedAt).isSame(today, 'week')) {
-            stat.publishedThisWeek += 1;
-          }
-          if (post.publishedAt && dayjs(post.publishedAt).isSame(today, 'month')) {
-            stat.publishedThisMonth += 1;
-          }
+          if (inToday) stat.publishedToday += 1;
+          if (inWeek) stat.publishedThisWeek += 1;
+          if (inMonth) stat.publishedThisMonth += 1;
         } else if (isPending) {
           stat.pendingCount += 1;
           if (post.scheduledAt) {
@@ -2746,7 +2860,7 @@ const PlaywrightPoster = () => {
     // 1. Nếu đang chọn một Nhóm cụ thể
     if (historyGroupFilter !== 'ALL') {
       const stat = groupStatsMap.get(historyGroupFilter);
-      const matchedGroup = groupAccountsWithId.find((g) => g.platformAccountId === historyGroupFilter);
+      const matchedGroup = groupByPlatformIdMap.get(historyGroupFilter);
       const groupName = matchedGroup ? stripEmojiPrefix(matchedGroup.pageName) || matchedGroup.platformAccountId : historyGroupFilter;
       return {
         scopeTitle: groupName,
@@ -2758,6 +2872,8 @@ const PlaywrightPoster = () => {
 
     // 2. Nếu đang chọn "Tất cả nhóm" (ALL)
     const today = dayjs();
+    const dayStartMs = today.startOf('day').valueOf();
+    const dayEndMs = today.endOf('day').valueOf();
     const allMap = new Map<string, { count: number; isAnon?: boolean; publishedToday: number; failedCount: number }>();
     let totalPending = 0;
     (posts || []).forEach((post) => {
@@ -2767,8 +2883,9 @@ const PlaywrightPoster = () => {
       if (post.status === 'PENDING' || post.status === 'PROCESSING') {
         totalPending += 1;
         cur.count += 1;
-      } else if (post.status === 'PUBLISHED') {
-        if (post.publishedAt && dayjs(post.publishedAt).isSame(today, 'day')) {
+      } else if (post.status === 'PUBLISHED' && post.publishedAt) {
+        const publishedMs = Date.parse(post.publishedAt);
+        if (!Number.isNaN(publishedMs) && publishedMs >= dayStartMs && publishedMs <= dayEndMs) {
           cur.publishedToday += 1;
         }
       } else if (post.status === 'FAILED' || post.status === 'CANCELLED') {
@@ -2797,7 +2914,7 @@ const PlaywrightPoster = () => {
       totalPending,
       pagesList,
     };
-  }, [historyGroupFilter, groupStatsMap, groupAccountsWithId, posts, resolvePosterIdentityName]);
+  }, [historyGroupFilter, groupStatsMap, groupByPlatformIdMap, posts, resolvePosterIdentityName]);
 
   // Xử lý Đăng ngay tất cả các bài được chọn trong hàng đợi
   const handleBulkPublishNow = async () => {
@@ -2911,6 +3028,7 @@ const PlaywrightPoster = () => {
   const {
     reassignModalVisible, setReassignModalVisible, setReassignSelectedNicks, reassignSelectedNicks,
     reassignRescheduleToday, setReassignRescheduleToday, isReassigning, handleApplyReassignNicks,
+    handleRebalanceVias,
   } = useReassignNick({
     selectedRowKeys,
     setSelectedRowKeys,
@@ -3594,6 +3712,10 @@ const PlaywrightPoster = () => {
             : (i.customCaption !== undefined ? i.customCaption : (previews[i.id]?.caption || ''))
         );
         const customMediaUrls = validItems.map((i) => {
+          // Nếu bài VIDEO từ Group/Page mới chỉ có ảnh bìa tạm (.jpg), để rỗng để backend tải & đăng video gốc thật
+          if (!(i.manualMediaUrls && i.manualMediaUrls.length > 0) && previews[i.id]?.isPlaceholderVideoThumb) {
+            return '';
+          }
           let mediaStr = (i.manualMediaUrls && i.manualMediaUrls.length > 0)
             ? i.manualMediaUrls.join(',')
             : (previews[i.id]?.mediaUrls && previews[i.id].mediaUrls!.length > 0 ? previews[i.id].mediaUrls!.join(',') : '');
@@ -5646,6 +5768,7 @@ const PlaywrightPoster = () => {
           setReassignModalVisible={setReassignModalVisible}
           setReassignSelectedNicks={setReassignSelectedNicks}
           isReassigning={isReassigning}
+          onRebalanceVias={handleRebalanceVias}
           setResetFailedModalVisible={setResetFailedModalVisible}
           historyGroupFilter={historyGroupFilter}
           setHistoryGroupFilter={setHistoryGroupFilter}

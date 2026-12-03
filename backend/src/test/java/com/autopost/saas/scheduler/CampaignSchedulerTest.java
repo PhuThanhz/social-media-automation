@@ -242,6 +242,60 @@ class CampaignSchedulerTest {
         assertThat(lanes.get(1).get("finishAt")).isEqualTo(LocalDateTime.of(2026, 10, 16, 22, 57).toString());
     }
 
+    @Test
+    void rebalanceAcrossViasSplitsPendingEvenlyAndSkipsPausedOrExpiredVias() {
+        SocialAccount via1 = SocialAccount.builder()
+                .id(1L).platform("FACEBOOK_PROFILE").accountType("PERSONAL_PROFILE_COOKIE")
+                .pageName("Huỳnh Hồng Phước").accessToken("c_user=111; xs=a").tokenStatus("OK").build();
+        SocialAccount via2 = SocialAccount.builder()
+                .id(2L).platform("FACEBOOK_PROFILE").accountType("PERSONAL_PROFILE_COOKIE")
+                .pageName("Thành An").accessToken("c_user=222; xs=b").tokenStatus("OK").build();
+        SocialAccount pausedVia = SocialAccount.builder()
+                .id(3L).platform("FACEBOOK_PROFILE").accountType("PERSONAL_PROFILE_COOKIE")
+                .pageName("Nick Tạm Dừng").accessToken("c_user=333; xs=c").tokenStatus("OK").paused(true).build();
+        SocialAccount page1 = SocialAccount.builder()
+                .id(101L).platform("FACEBOOK_PAGE").platformAccountId("615101").accountType("PERSONAL_COOKIE")
+                .pageName("Page Phước 1").accessToken("c_user=111; xs=a").postingIdentityAccountId(1L).tokenStatus("OK").build();
+        SocialAccount page2 = SocialAccount.builder()
+                .id(102L).platform("FACEBOOK_PAGE").platformAccountId("615102").accountType("PERSONAL_COOKIE")
+                .pageName("Page An 1").accessToken("c_user=222; xs=b").postingIdentityAccountId(2L).tokenStatus("OK").build();
+        SocialAccount expiredPage = SocialAccount.builder()
+                .id(103L).platform("FACEBOOK_PAGE").platformAccountId("615103").accountType("PERSONAL_COOKIE")
+                .pageName("Page Hết Hạn").accessToken("c_user=444; xs=d").tokenStatus("EXPIRED").build();
+
+        LocalDateTime now = LocalDateTime.of(2026, 11, 28, 15, 0);
+        List<PostQueue> pending = new ArrayList<>();
+        for (long i = 1; i <= 6; i++) {
+            pending.add(post(i, now.plusMinutes(i * 10), "615101:PERSONAL_COOKIE:101"));
+        }
+
+        CampaignScheduler.ViaRebalanceResult res = CampaignScheduler.assignBalancedViaTargets(
+                pending, List.of(via1, via2, pausedVia, page1, page2, expiredPage));
+
+        assertThat(res.success()).isTrue();
+        assertThat(res.updated()).hasSize(6);
+        assertThat(res.viaBreakdown()).containsEntry("Huỳnh Hồng Phước", 3).containsEntry("Thành An", 3);
+        assertThat(res.viaBreakdown()).doesNotContainKey("Nick Tạm Dừng");
+        long via1Count = res.updated().stream().filter(p -> p.getTargetFanpageId().endsWith(":101")).count();
+        long via2Count = res.updated().stream().filter(p -> p.getTargetFanpageId().endsWith(":102")).count();
+        assertThat(via1Count).isEqualTo(3);
+        assertThat(via2Count).isEqualTo(3);
+    }
+
+    @Test
+    void rebalanceAcrossViasRequiresAtLeastTwoActiveVias() {
+        SocialAccount via1 = SocialAccount.builder()
+                .id(1L).platform("FACEBOOK_PROFILE").accountType("PERSONAL_PROFILE_COOKIE")
+                .pageName("Huỳnh Hồng Phước").accessToken("c_user=111; xs=a").tokenStatus("OK").build();
+        LocalDateTime now = LocalDateTime.of(2026, 11, 28, 15, 0);
+        CampaignScheduler.ViaRebalanceResult res = CampaignScheduler.assignBalancedViaTargets(
+                List.of(post(1L, now, "PERSONAL_PROFILE:PERSONAL_PROFILE_COOKIE:1")),
+                List.of(via1));
+
+        assertThat(res.success()).isFalse();
+        assertThat(res.message()).contains("2 Via");
+    }
+
     private SocialAccount cookieAccount(Long id, String pageId, String cookie) {
         return SocialAccount.builder()
                 .id(id)
