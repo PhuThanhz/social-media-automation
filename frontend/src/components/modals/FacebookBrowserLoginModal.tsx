@@ -10,6 +10,8 @@ interface Props {
   onClose: () => void;
   /** Có thì là đăng nhập lại đúng nick (c_user) của kết nối này. */
   reloginAccount?: SocialAccount | null;
+  /** Có thì bỏ qua bước đăng nhập, quét ngay danh sách Page mà Via này đang quản trị. */
+  scanOnlyAccount?: SocialAccount | null;
   /** Toàn bộ kết nối hiện có — để đánh dấu Page đã kết nối. */
   accounts: SocialAccount[];
   /** audit = dùng cookie hiện tại để quét thẳng, không bắt đăng nhập lại. */
@@ -25,7 +27,7 @@ type LoginState = {
   updatedCount?: number;
 };
 
-const INVALID_PAGE_NAMES = /^(?:thông báo|tin nhắn|bảng feed|trang chủ|home|notifications|inbox|messages|bảng tin|reels|stories|quản lý trang|xem tất cả|cài đặt|chọn trang|menu)$/i;
+const INVALID_PAGE_NAMES = /^(?:thông báo|tin nhắn|bảng feed|trang chủ|home|notifications|inbox|messages|bảng tin|reels|stories|quản lý trang|xem tất cả|cài đặt|chọn trang|menu|promote|quảng cáo|tạo quảng cáo|meta business suite|business suite)$/i;
 
 const errMsg = (err: any, fallback: string) =>
   err?.response?.data?.message || err?.response?.data?.detail || err?.message || fallback;
@@ -34,13 +36,13 @@ const validPagesForVia = (rawPages: FacebookPageAccess[], via: SocialAccount) =>
   const id = (p.pageId || '').trim();
   if (!/^\d+$/.test(id) || id === via.platformAccountId) return false;
   if (INVALID_PAGE_NAMES.test((p.pageName || '').trim())) return false;
-  if (p.pageUrl && (p.pageUrl.includes('/latest/inbox') || p.pageUrl.includes('/reel/'))) return false;
+  if (p.pageUrl && (p.pageUrl.includes('/latest/inbox') || p.pageUrl.includes('/reel/') || p.pageUrl.includes('/ad_center/'))) return false;
   return p.verificationStatus !== 'NO_ACCESS'
     && p.verificationStatus !== 'SESSION_INVALID'
     && p.verificationStatus !== 'NOT_SEEN';
 });
 
-const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts, mode = 'login' }: Props) => {
+const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAccount, accounts, mode = 'login' }: Props) => {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const pollRef = useRef<number | null>(null);
@@ -105,7 +107,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts, mo
     setScanError(null);
     setLastScanMode(verifyEachPage ? 'deep' : 'fast');
     try {
-      const res = await api.post(`/connections/${via.id}/scan-managed-pages`, { verifyEachPage });
+      const res = await api.post(`/connections/${via.id}/scan-managed-pages`, { verifyEachPage }, { timeout: 600000 });
       const result = res.data as FacebookPageScanResult;
       const list = validPagesForVia(result.pages || [], via);
       setScanResult(result);
@@ -137,17 +139,18 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts, mo
       auditStartedRef.current = null;
       return;
     }
-    if (mode !== 'audit' || !reloginAccount || auditStartedRef.current === reloginAccount.id) return;
+    const targetVia = scanOnlyAccount || (mode === 'audit' ? reloginAccount : null);
+    if (!targetVia || auditStartedRef.current === targetVia.id) return;
 
-    auditStartedRef.current = reloginAccount.id;
+    auditStartedRef.current = targetVia.id;
     setLogin({
-      id: `audit-${reloginAccount.id}`,
+      id: `audit-${targetVia.id}`,
       status: 'SUCCESS',
       message: 'Đang dùng cookie hiện tại để kiểm kê Page',
-      account: reloginAccount,
+      account: targetVia,
     });
-    void loadCachedPages(reloginAccount).finally(() => scanPages(reloginAccount, false));
-  }, [open, mode, reloginAccount?.id]);
+    void loadCachedPages(targetVia).finally(() => scanPages(targetVia, false));
+  }, [open, mode, reloginAccount?.id, scanOnlyAccount?.id]);
 
   const startLogin = async () => {
     reset();
@@ -178,7 +181,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts, mo
   };
 
   const createConnections = async () => {
-    const via = login?.account;
+    const via = scanOnlyAccount || login?.account;
     if (!via || selected.length === 0) return;
     setCreating(true);
     try {
@@ -196,12 +199,15 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts, mo
     }
   };
 
-  const via = login?.status === 'SUCCESS' ? login.account : undefined;
-  const title = mode === 'audit' && reloginAccount
-    ? `Kiểm kê Page · ${reloginAccount.pageName || reloginAccount.platformAccountId}`
-    : reloginAccount
-    ? `Đăng nhập lại ${reloginAccount.pageName || reloginAccount.platformAccountId}`
-    : 'Đăng nhập Facebook';
+  const isDirectAudit = Boolean(scanOnlyAccount || mode === 'audit');
+  const via = scanOnlyAccount || (login?.status === 'SUCCESS' ? login.account : undefined);
+  const title = scanOnlyAccount
+    ? `Quét & Thêm Page từ ${scanOnlyAccount.pageName || scanOnlyAccount.platformAccountId}`
+    : mode === 'audit' && reloginAccount
+      ? `Kiểm kê Page · ${reloginAccount.pageName || reloginAccount.platformAccountId}`
+      : reloginAccount
+        ? `Đăng nhập lại ${reloginAccount.pageName || reloginAccount.platformAccountId}`
+        : 'Đăng nhập Facebook (Không cần F12)';
 
   return (
     <Modal open={open} onCancel={close} footer={null} width={720} title={title} destroyOnHidden>
@@ -209,9 +215,9 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts, mo
         {!via && (
           <>
             <ol className="fbl-steps">
-              <li>Bấm nút bên dưới — một cửa sổ Chrome sẽ mở trên máy tính đang chạy hệ thống.</li>
-              <li>Tự đăng nhập Facebook trong cửa sổ đó (gõ tài khoản, mật khẩu, mã 2FA nếu có).</li>
-              <li>Đăng nhập xong, hệ thống tự lấy cookie và lưu nick — không cần copy gì cả.</li>
+              <li>Bấm nút bên dưới — một cửa sổ Chrome sẽ mở ra ngay trên máy tính.</li>
+              <li>Đăng nhập Facebook bình thường (gõ SĐT/Email, mật khẩu, mã 2FA nếu có). <b>Không cần mở F12 hay tìm c_user / i_user!</b></li>
+              <li>Đăng nhập xong, hệ thống tự lấy cookie và <b>quét sẵn toàn bộ Fanpage</b> để bạn tick chọn thêm vào luôn.</li>
             </ol>
             {login ? (
               <Alert
@@ -239,8 +245,8 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts, mo
             <Alert
               showIcon
               type="success"
-              message={login?.message}
-              description={mode === 'audit'
+              message={login?.message || 'Đang dùng cookie hiện tại để kiểm kê Page'}
+              description={isDirectAudit
                 ? `UID ${via.platformAccountId} · Quét trực tiếp bằng phiên hiện tại, không cần đăng nhập lại.`
                 : login?.created
                 ? `Đã thêm nick ${via.pageName || via.platformAccountId} (UID ${via.platformAccountId}).`
@@ -284,9 +290,9 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, accounts, mo
             )}
 
             <Card variant="borderless" className="fbl-pages">
-              <Flex align="center" justify="space-between" className="fbl-pages-head">
+              <Flex align="center" justify="space-between" className="fbl-pages-head" gap={8} wrap="wrap">
                 <div>
-                  <div className="fbl-pages-title">Danh sách Page của VIA</div>
+                  <div className="fbl-pages-title">Danh sách Page của VIA (tự nhận ID &amp; i_user)</div>
                   <div className="fbl-pages-subtitle">Chọn các Page cần đưa vào danh sách xuất bản.</div>
                 </div>
                 <Flex gap={6}>

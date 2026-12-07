@@ -2110,6 +2110,7 @@ const PlaywrightPoster = () => {
   const {
     groupCheckModalVisible, setGroupCheckModalVisible, groupCheckingMap, groupJoiningMap,
     checkSingleGroupMutation, checkAllGroupsMutation, joinGroupMutation,
+    batchJoinStatus, startBatchJoinMutation, stopBatchJoinMutation,
   } = useGroupMembership({
     queryClient,
   });
@@ -5946,6 +5947,11 @@ const PlaywrightPoster = () => {
             checkSingleGroupMutation={checkSingleGroupMutation}
             checkAllGroupsMutation={checkAllGroupsMutation}
             joinGroupMutation={joinGroupMutation}
+            activeSelectedFanpageIds={activeSelectedFanpageIds}
+            activeSelectedGroupIds={activeSelectedGroupIds}
+            batchJoinStatus={batchJoinStatus}
+            startBatchJoinMutation={startBatchJoinMutation}
+            stopBatchJoinMutation={stopBatchJoinMutation}
           />
         </Suspense>
       )}

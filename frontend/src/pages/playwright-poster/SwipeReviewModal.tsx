@@ -33,6 +33,28 @@ import type { PostLinkItem, ItemPreview, SocialAccount } from './types';
 import { cleanMarkdownAsterisks, buildExtraGroupOptions, filterSelectByLabel } from './shared';
 import ColorPostPreview from '../../components/common/ColorPostPreview';
 import ColorBackgroundPicker from '../../components/common/ColorBackgroundPicker';
+import { runtime, withSessionToken } from '../../config/runtime';
+
+const SOCIAL_CDN_VIDEO_HOST_RE = /^https?:\/\/[^/]*(?:fbcdn\.net|cdninstagram\.com|tiktokcdn(?:-us)?\.com|tiktokv\.com|douyinvod\.com|byteoversea\.com)\//i;
+
+function resolvePlayableVideoSrc(rawUrl: string): string {
+  if (!rawUrl) return rawUrl;
+  const cleanUrl = rawUrl.split('#')[0];
+  const proxied = SOCIAL_CDN_VIDEO_HOST_RE.test(cleanUrl)
+    ? withSessionToken(`${runtime.workerBase}/api/proxy-media?url=${encodeURIComponent(cleanUrl)}`)
+    : cleanUrl;
+  return proxied.includes('#t=') ? proxied : `${proxied}#t=0.001`;
+}
+
+function browserSupportsH264(): boolean {
+  if (typeof document === 'undefined') return true;
+  try {
+    const v = document.createElement('video');
+    return v.canPlayType('video/mp4; codecs="avc1.42E01E"') !== '';
+  } catch {
+    return true;
+  }
+}
 
 interface SwipeReviewModalProps {
   onRemoveMedia?: (itemId: string, mediaIndex: number) => void;
@@ -105,7 +127,7 @@ function SwipeReviewModal({
 
   // Local state cho caption để gõ phím cực nhạy, cách ly re-render khỏi trang cha
   const [localCaption, setLocalCaption] = useState(activeSwipeCaption || '');
-  const [videoErrors, setVideoErrors] = useState<Record<string, boolean>>({});
+  const [videoErrors, setVideoErrors] = useState<Record<string, { code?: number; noCodec?: boolean }>>({});
   const activeItemIdRef = useRef(activeSwipeItem?.id);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -424,11 +446,14 @@ function SwipeReviewModal({
                               <video
                                 // @ts-ignore
                                 referrerPolicy="no-referrer"
-                                src={mediaUrl.includes('#t=') ? mediaUrl : `${mediaUrl}#t=0.001`}
+                                src={resolvePlayableVideoSrc(mediaUrl)}
                                 controls
                                 playsInline
                                 preload="auto"
-                                onError={() => setVideoErrors((prev) => ({ ...prev, [mediaUrl]: true }))}
+                                onError={(e) => {
+                                  const code = e.currentTarget.error?.code;
+                                  setVideoErrors((prev) => ({ ...prev, [mediaUrl]: { code, noCodec: !browserSupportsH264() } }));
+                                }}
                                 onClick={(e) => e.stopPropagation()}
                                 onPointerDown={(e) => e.stopPropagation()}
                               />
@@ -500,7 +525,9 @@ function SwipeReviewModal({
                   isMediaVideo(activeSwipeMediaUrls[swipeMediaIndex] || activeSwipeMediaUrls[0], activeSwipeMediaKinds[swipeMediaIndex]) ? (
                     (() => {
                       const curUrl = activeSwipeMediaUrls[swipeMediaIndex] || activeSwipeMediaUrls[0];
-                      if (videoErrors[curUrl]) {
+                      const vidErr = videoErrors[curUrl];
+                      if (vidErr) {
+                        const isNoCodec = Boolean(vidErr.noCodec);
                         return (
                           <div
                             className="flex flex-col items-center justify-center p-6 text-center bg-slate-900/95 rounded-2xl border border-slate-700/60 max-w-sm mx-auto my-auto shadow-2xl select-none"
@@ -510,24 +537,50 @@ function SwipeReviewModal({
                             <div className="w-14 h-14 rounded-2xl bg-blue-500/15 border border-blue-500/30 text-blue-400 flex items-center justify-center text-2xl mb-3 shadow-inner">
                               <VideoCameraOutlined />
                             </div>
-                            <h4 className="text-slate-100 font-bold text-base mb-1.5">Video được bảo vệ bởi Facebook</h4>
+                            <h4 className="text-slate-100 font-bold text-base mb-1.5">
+                              {isNoCodec ? 'Trình duyệt này không hỗ trợ phát MP4 (H.264)' : 'Không phát được video trực tiếp'}
+                            </h4>
                             <p className="text-slate-300 text-xs leading-relaxed mb-4">
-                              Facebook chặn phát video trực tiếp trên trình duyệt (chống hotlink).<br />
+                              {isNoCodec ? (
+                                <>
+                                  Trình duyệt tích hợp đang mở không kèm bộ giải mã H.264. Hãy mở <b className="text-sky-300">http://localhost:3000/</b> bằng <b>Chrome</b> hoặc <b>Edge</b> để xem video trực tiếp.<br />
+                                </>
+                              ) : (
+                                <>
+                                  Video gốc bị hạn chế phát trực tiếp hoặc link CDN tạm hết hạn (mã lỗi: {vidErr.code ?? 'N/A'}).<br />
+                                </>
+                              )}
                               <span className="text-emerald-400 font-medium block mt-2 p-2 bg-emerald-500/10 rounded-lg border border-emerald-500/20">
-                                ✓ Yên tâm: Khi bấm <b>"Giữ (D)"</b>, hệ thống sẽ tự động tải video gốc về máy để đăng bài bình thường.
+                                ✓ Yên tâm: Khi bấm <b>"Giữ (D)"</b>, hệ thống vẫn tự tải video gốc về máy để đăng bài bình thường.
                               </span>
                             </p>
-                            {activeSwipeItem?.url && (
-                              <a
-                                href={activeSwipeItem.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-all shadow-md hover:shadow-blue-500/20"
-                                onClick={(e) => e.stopPropagation()}
+                            <div className="flex items-center gap-2 flex-wrap justify-center">
+                              <Button
+                                size="small"
+                                icon={<RedoOutlined />}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setVideoErrors((prev) => {
+                                    const next = { ...prev };
+                                    delete next[curUrl];
+                                    return next;
+                                  });
+                                }}
                               >
-                                <LinkOutlined /> Mở bài gốc trên Facebook
-                              </a>
-                            )}
+                                Thử phát lại
+                              </Button>
+                              {activeSwipeItem?.url && (
+                                <a
+                                  href={activeSwipeItem.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-all shadow-md hover:shadow-blue-500/20"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <LinkOutlined /> Mở bài gốc trên Facebook
+                                </a>
+                              )}
+                            </div>
                           </div>
                         );
                       }
@@ -537,13 +590,14 @@ function SwipeReviewModal({
                           // @ts-ignore
                           referrerPolicy="no-referrer"
                           poster={activeSwipePreview?.posterUrl || undefined}
-                          src={curUrl.includes('#t=') ? curUrl : `${curUrl}#t=0.001`}
+                          src={resolvePlayableVideoSrc(curUrl)}
                           controls
                           playsInline
                           preload="auto"
-                          onError={() => {
+                          onError={(e) => {
                             if (curUrl) {
-                              setVideoErrors((prev) => ({ ...prev, [curUrl]: true }));
+                              const code = e.currentTarget.error?.code;
+                              setVideoErrors((prev) => ({ ...prev, [curUrl]: { code, noCodec: !browserSupportsH264() } }));
                             }
                           }}
                           onClick={(e) => e.stopPropagation()}

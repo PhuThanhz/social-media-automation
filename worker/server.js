@@ -82,7 +82,26 @@ const WORKER_PORT = Number(process.env.PORT || 3001);
 const POST_RESULTS_FILE = require('path').join(__dirname, process.env.POST_RESULTS_FILE || (WORKER_PORT !== 3001 ? `post_results_${WORKER_PORT}.json` : 'post_results.json'));
 const POST_RESULTS_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 const postResults = (() => {
-  try { return new Map(Object.entries(JSON.parse(require('fs').readFileSync(POST_RESULTS_FILE, 'utf8')))); } catch (_) { return new Map(); }
+  try {
+    const map = new Map(Object.entries(JSON.parse(require('fs').readFileSync(POST_RESULTS_FILE, 'utf8'))));
+    let cleaned = false;
+    const now = Date.now();
+    for (const [, legs] of map) {
+      if (!Array.isArray(legs)) continue;
+      for (const leg of legs) {
+        if (leg && leg.status === 'IN_PROGRESS') {
+          leg.status = 'ABORTED';
+          leg.updatedAt = now;
+          leg.error = leg.error || 'Worker restarted while in progress';
+          cleaned = true;
+        }
+      }
+    }
+    if (cleaned) {
+      try { require('fs').writeFileSync(POST_RESULTS_FILE, JSON.stringify(Object.fromEntries(map))); } catch (_) { }
+    }
+    return map;
+  } catch (_) { return new Map(); }
 })();
 let postResultsSaveTimer = null;
 function savePostResults() {
@@ -132,11 +151,25 @@ app.get('/api/post-results/:id', (req, res) => {
 // "Tạo bài viết" mở ra nhưng kẹt mãi ở khung xám. Theo dõi để báo đúng nguyên nhân thay vì "không mở được Modal".
 function watchFacebookRateLimit(page) {
   page.on('response', async (resp) => {
-    if (page.__fbRateLimited || !resp.url().includes('/api/graphql')) return;
+    if (!resp.url().includes('/api/graphql')) return;
     const text = await resp.text().catch(() => '');
-    if (text.includes('1675004') || text.includes('Rate limit exceeded')) {
+    if (!text) return;
+    if (!page.__fbRateLimited && (
+      text.includes('1675004') ||
+      text.includes('Rate limit exceeded') ||
+      /we limit how often|giới hạn tần suất|để bảo vệ cộng đồng|temporarily blocked|tạm thời bị chặn/i.test(text)
+    )) {
       page.__fbRateLimited = true;
-      console.warn('[Playwright] 🚦 Facebook trả "Rate limit exceeded" (1675004) — nick đang bị giới hạn tốc độ.');
+      console.warn('[Playwright] 🚦 Facebook trả GraphQL rate-limit/spam block — nick đang bị giới hạn tốc độ.');
+    }
+    if (!page.__fbGraphqlError && (text.includes('"errors"') || text.includes('"errorSummary"') || text.includes('"errorDescription"'))) {
+      const m = text.match(/"errorDescription"\s*:\s*"([^"]{3,300})"/)
+        || text.match(/"errorSummary"\s*:\s*"([^"]{3,200})"/)
+        || text.match(/"message"\s*:\s*"([^"]{3,300})"/);
+      if (m && m[1]) {
+        page.__fbGraphqlError = m[1].replace(/\\u[\da-fA-F]{4}/g, (u) => String.fromCharCode(parseInt(u.slice(2), 16)));
+        console.warn(`[Playwright] ⚠️ Facebook GraphQL error: ${page.__fbGraphqlError}`);
+      }
     }
   });
 }
@@ -683,6 +716,85 @@ if (!fs.existsSync(CLIP_MEO_DIR)) {
 }
 app.use('/downloads/clip_meo', express.static(CLIP_MEO_DIR));
 
+// Proxy streaming video/media từ CDN MXH (Facebook/Instagram/TikTok) qua Worker cục bộ có hỗ trợ Range (206)
+// để trình duyệt phát video trực tiếp trong khung Duyệt bài không bị chặn hotlink/CORS/Referer hay cookie chéo.
+const ALLOWED_PROXY_MEDIA_HOSTS = [
+  /(^|\.)fbcdn\.net$/i,
+  /(^|\.)cdninstagram\.com$/i,
+  /(^|\.)tiktokcdn\.com$/i,
+  /(^|\.)tiktokcdn-us\.com$/i,
+  /(^|\.)tiktokv\.com$/i,
+  /(^|\.)douyinvod\.com$/i,
+  /(^|\.)byteoversea\.com$/i,
+];
+app.get('/api/proxy-media', async (req, res) => {
+  const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  if (!rawUrl) return res.status(400).json({ error: 'Thiếu tham số url' });
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch (_) {
+    return res.status(400).json({ error: 'URL không hợp lệ' });
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return res.status(400).json({ error: 'Chỉ hỗ trợ HTTP/HTTPS' });
+  }
+  if (!ALLOWED_PROXY_MEDIA_HOSTS.some((re) => re.test(parsed.hostname))) {
+    return res.status(403).json({ error: 'Tên miền không nằm trong danh sách CDN được phép proxy' });
+  }
+
+  const controller = new AbortController();
+  req.on('close', () => controller.abort());
+
+  try {
+    const upstreamHeaders = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Accept': '*/*',
+    };
+    if (req.headers.range) upstreamHeaders['Range'] = req.headers.range;
+
+    const upstream = await fetch(parsed.toString(), {
+      method: 'GET',
+      headers: upstreamHeaders,
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+
+    if (!upstream.ok && upstream.status !== 206) {
+      return res.status(upstream.status).end();
+    }
+
+    const outHeaders = {
+      'Access-Control-Allow-Origin': '*',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'Accept-Ranges': upstream.headers.get('accept-ranges') || 'bytes',
+      'Content-Type': upstream.headers.get('content-type') || 'video/mp4',
+      'Cache-Control': 'private, max-age=600',
+    };
+    const contentLength = upstream.headers.get('content-length');
+    const contentRange = upstream.headers.get('content-range');
+    if (contentLength) outHeaders['Content-Length'] = contentLength;
+    if (contentRange) outHeaders['Content-Range'] = contentRange;
+
+    res.writeHead(upstream.status, outHeaders);
+    if (!upstream.body) return res.end();
+
+    const { Readable } = require('stream');
+    const nodeStream = Readable.fromWeb(upstream.body);
+    nodeStream.on('error', () => {
+      if (!res.writableEnded) res.end();
+    });
+    nodeStream.pipe(res);
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    if (!res.headersSent) {
+      res.status(502).json({ error: `Proxy media lỗi: ${err?.message || 'unknown'}` });
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
 // Thư mục chứa ảnh/HTML debug sinh ra khi các luồng Playwright thất bại,
 // tách khỏi root worker/ để không lẫn với code nguồn (xem .gitignore).
 const DEBUG_OUTPUT_DIR = path.join(__dirname, 'debug_output');
@@ -916,7 +1028,25 @@ function extractBestHdVideoUrl(pageHtml, fallbackVideoUrl = null) {
           .replace(/\\/g, '');
       }).filter(u => !u.includes('bytestart=') && !u.includes('byteend=') && !isAudioOnlyMp4(u));
       if (progUrls.length > 0) {
-        // Ưu tiên độ phân giải cao nhất (1080p > 720p > SD) và bitrate cao nhất, tránh lấy nhầm bản 268-300kbps bị mờ
+        // CHỈ so sánh các bản chất lượng thuộc CÙNG video chính (asset đầu tiên trong HTML),
+        // tuyệt đối không lẫn sang video gợi ý/liên quan nằm bên dưới trang!
+        const getAssetId = (u) => {
+          try {
+            const m = u.match(/[?&]efg=([^&]+)/);
+            if (m) {
+              const decoded = Buffer.from(decodeURIComponent(m[1]), 'base64').toString('utf8');
+              const idMatch = decoded.match(/"xpv_asset_id"\s*:\s*(\d+)/);
+              if (idMatch) return idMatch[1];
+            }
+          } catch (_) { }
+          return null;
+        };
+        const firstAssetId = getAssetId(progUrls[0]);
+        const mainVideoUrls = firstAssetId
+          ? progUrls.filter((u) => getAssetId(u) === firstAssetId)
+          : [progUrls[0]];
+
+        // Trong các phiên bản của CÙNG video chính: ưu tiên độ phân giải cao nhất (1080p > 720p > SD) & bitrate cao nhất
         const scoreProgUrl = (u) => {
           let score = 0;
           if (/1080p/i.test(u)) score += 10_000_000;
@@ -926,7 +1056,7 @@ function extractBestHdVideoUrl(pageHtml, fallbackVideoUrl = null) {
           if (br) score += parseInt(br[1], 10) || 0;
           return score;
         };
-        const bestProg = [...progUrls].sort((a, b) => scoreProgUrl(b) - scoreProgUrl(a))[0];
+        const bestProg = [...mainVideoUrls].sort((a, b) => scoreProgUrl(b) - scoreProgUrl(a))[0];
         console.log(`[HD Video Extractor] 🎬 Tìm thấy Facebook progressive MP4 Video: ${bestProg.slice(0, 80)}...`);
         return upgradeMediaUrlToHd(bestProg);
       }
@@ -1510,10 +1640,10 @@ function mergeFacebookPageCandidate(candidateMap, rawCandidate) {
   const href = String(rawCandidate?.url || '').trim();
   const name = String(rawCandidate?.name || '').replace(/\s+/g, ' ').trim();
   if (!href || !name || name.length > 180) return;
-  if (!/facebook\.com/i.test(href)) return;
-  if (/\/(groups|events|friends|marketplace|watch|gaming|help|settings|notifications|messages|reel|reels|stories|latest\/inbox|ads|business|privacy|policies)(?:\/|\?|$)/i.test(href)) return;
+  if (!/facebook\.com/i.test(href) || /\/\/business\.facebook\.com/i.test(href)) return;
+  if (/\/(groups|events|friends|marketplace|watch|gaming|help|settings|notifications|messages|reel|reels|stories|latest\/inbox|ads|ad_center|adsmanager|business|privacy|policies|saved|memories|boost)(?:\/|\?|$)/i.test(href)) return;
 
-  const isSystemName = /^(?:thông báo|tin nhắn|bảng feed|trang chủ|home|notifications|inbox|messages|bảng tin|reels|stories|quản lý trang|xem tất cả|cài đặt|chọn trang|menu)$/i.test(name);
+  const isSystemName = /^(?:thông báo|tin nhắn|bảng feed|trang chủ|home|notifications|inbox|messages|bảng tin|reels|stories|quản lý trang|xem tất cả(?: các trang)?|see all pages|cài đặt|chọn trang|menu|promote|quảng cáo|tạo quảng cáo|quảng bá|create ad|boost|boost post|meta business suite|business suite|chuyển ngay|switch|switch now|xem trang|view page)$/i.test(name);
   if (isSystemName) return;
 
   const pageId = facebookIdFromUrl(href);
@@ -1521,10 +1651,11 @@ function mergeFacebookPageCandidate(candidateMap, rawCandidate) {
   if (!pageId && !vanity) return;
   const key = pageId ? `id:${pageId}` : `vanity:${vanity.toLowerCase()}`;
   const current = candidateMap.get(key);
+  const hasRealCurrentName = current?.name && !/^Facebook Page(?:\s+\d+)?$/i.test(current.name);
   candidateMap.set(key, {
     pageId: pageId || current?.pageId || null,
     vanity: vanity || current?.vanity || null,
-    name: name || current?.name || 'Facebook Page',
+    name: hasRealCurrentName ? current.name : (name || current?.name || 'Facebook Page'),
     url: href || current?.url,
     avatarUrl: rawCandidate?.avatarUrl || current?.avatarUrl || null,
     sources: Array.from(new Set([...(current?.sources || []), rawCandidate?.source || 'UNKNOWN'])),
@@ -1560,7 +1691,10 @@ async function scrollFacebookListToEnd(page, candidateMap, source, scopeSelector
     previousSize = candidateMap.size;
 
     await page.evaluate((selector) => {
-      const root = document.querySelector(selector) || document.scrollingElement || document.body;
+      const candidates = Array.from(document.querySelectorAll(selector))
+        .filter((el) => el.getClientRects && el.getClientRects().length > 0);
+      const root = candidates.sort((a, b) => b.scrollHeight - a.scrollHeight)[0]
+        || document.querySelector(selector) || document.scrollingElement || document.body;
       const scrollables = [root, ...Array.from(root.querySelectorAll('*'))]
         .filter((element) => element.scrollHeight > element.clientHeight + 80);
       const target = scrollables.sort((a, b) => b.scrollHeight - a.scrollHeight)[0]
@@ -5037,6 +5171,18 @@ app.post('/api/check-group-health', async (req, res) => {
   }
 });
 
+// Tìm phần tử đầu tiên thực sự hiển thị trong DOM (tránh trúng các nút ẩn trong menu thông báo của Facebook)
+async function findVisibleLocator(locator) {
+  const count = await locator.count().catch(() => 0);
+  for (let i = 0; i < count; i++) {
+    const candidate = locator.nth(i);
+    if (!(await candidate.isVisible().catch(() => false))) continue;
+    const box = await candidate.boundingBox().catch(() => null);
+    if (box && box.width > 10 && box.height > 10) return candidate;
+  }
+  return null;
+}
+
 // Endpoint tự động bấm xin vào nhóm Facebook qua Playwright
 app.post('/api/join-group', async (req, res) => {
   const { cookieString, targetGroupId, pageName, pageId } = req.body;
@@ -5046,7 +5192,7 @@ app.post('/api/join-group', async (req, res) => {
   }
 
   let cookies = parseCookies(cookieString);
-  const targetPageId = pageId || (req.body.targetFanpageId ? req.body.targetFanpageId.split(':')[0] : null);
+  const targetPageId = pageId || (req.body.targetFanpageId ? String(req.body.targetFanpageId).split(':')[0] : null);
   const effectivePageName = pageName || req.body.fanpageName || null;
   const isPersonal = !targetPageId || targetPageId === 'PERSONAL_PROFILE' || String(targetPageId).startsWith('PERSONAL_') || (effectivePageName && effectivePageName.toLowerCase().includes('cá nhân'));
 
@@ -5058,8 +5204,14 @@ app.post('/api/join-group', async (req, res) => {
       domain: '.facebook.com',
       path: '/'
     });
+  } else {
+    cookies = cookies.filter(c => c.name !== 'i_user');
   }
 
+  const releaseLock = await globalPostingLock.acquire(
+    `JoinGroup ${targetGroupId} ("${effectivePageName || targetPageId || 'Personal'}")`,
+    postingIdentityKey(cookieString)
+  );
   let release = null;
   try {
     console.log(`[Playwright][JoinGroup] 🤝 Đang gửi yêu cầu tham gia Group ID ${targetGroupId} dưới danh nghĩa ${effectivePageName || targetPageId || 'Tài khoản'}...`);
@@ -5069,65 +5221,116 @@ app.post('/api/join-group', async (req, res) => {
     await context.addCookies(cookies);
     const page = await context.newPage();
 
-    const groupUrl = `https://www.facebook.com/groups/${targetGroupId}`;
-    await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`);
-    await page.waitForTimeout(3000);
-
-    await handleForcedAccountSwitch(page, context, cookies, groupUrl, `[Playwright][JoinGroup][${targetGroupId}]`);
-
-    // Nếu tham gia bằng Fanpage, thử chuyển danh tính sang Trang trước
-    if (!isPersonal && effectivePageName && !effectivePageName.toLowerCase().includes('cá nhân')) {
-      const cleanTargetName = effectivePageName.replace(/^[^\w\s\u00C0-\u024F\u1E00-\u1EFF]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
-      console.log(`[Playwright][JoinGroup] 🔄 Đang chuyển đổi danh tính sang Trang "${cleanTargetName}"...`);
-
-      const accountSwitcherBtn = page.locator(
-        'div[role="button"][aria-label="Trang cá nhân của bạn"], ' +
-        'div[role="button"][aria-label*="Trang cá nhân"], ' +
-        'div[role="button"][aria-label*="Tài khoản"], ' +
-        'div[role="button"][aria-label*="Account"], ' +
-        'div[role="button"][aria-label*="Your profile"], ' +
-        'svg[aria-label*="Trang cá nhân"]'
-      ).first();
-
-      if (await accountSwitcherBtn.isVisible().catch(() => false)) {
-        await accountSwitcherBtn.click({ force: true }).catch(async () => {
-          await accountSwitcherBtn.dispatchEvent('click').catch(() => { });
-        });
-        await page.waitForTimeout(2000);
-
-        const seeAllProfilesBtn = page.locator(
-          'div[role="button"]:has-text("Xem tất cả trang cá nhân"), ' +
-          'div[role="button"]:has-text("Xem tất cả các Trang"), ' +
-          'div[role="button"]:has-text("Chuyển sang trang cá nhân khác"), ' +
-          'div[role="button"]:has-text("See all profiles")'
-        ).first();
-
-        if (await seeAllProfilesBtn.isVisible().catch(() => false)) {
-          await seeAllProfilesBtn.click({ force: true }).catch(() => { });
-          await page.waitForTimeout(1500);
-        }
-
-        const pageIdentityOption = page.locator(`div[role="button"]:has-text("${cleanTargetName}"), div[role="option"]:has-text("${cleanTargetName}"), span:has-text("${cleanTargetName}")`).first();
-        if (await pageIdentityOption.isVisible().catch(() => false)) {
-          console.log(`[Playwright][JoinGroup] 🎯 Bấm chuyển danh tính sang Trang "${cleanTargetName}"...`);
-          await pageIdentityOption.click({ force: true }).catch(() => { });
-          await page.waitForTimeout(3500);
-
-          if (!page.url().includes(`/groups/${targetGroupId}`)) {
-            await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`).catch(() => { });
-            await page.waitForTimeout(3000);
-          }
-        } else {
-          await page.keyboard.press('Escape').catch(() => { });
-        }
+    if (!isPersonal && targetPageId && /^\d+$/.test(String(targetPageId))) {
+      const switchUrl = `https://www.facebook.com/profile/switch/?target_id=${targetPageId}`;
+      await page.goto(switchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+      await page.waitForTimeout(1800);
+      const switchConfirmBtn = page.locator('div[role="button"]:has-text("Chuyển"), div[role="button"]:has-text("Switch"), button:has-text("Chuyển")').first();
+      if (await switchConfirmBtn.isVisible().catch(() => false)) {
+        await switchConfirmBtn.click({ force: true }).catch(() => {});
+        await page.waitForTimeout(2500);
       }
     }
 
-    // 1. Thử bấm nút "Tham gia nhóm"
-    const joinBtn = page.locator('div[role="button"]:has-text("Tham gia nhóm"), div[role="button"]:has-text("Join group"), div[role="button"][aria-label*="Tham gia"]').first();
-    if (await joinBtn.isVisible().catch(() => false)) {
+    const groupUrl = `https://www.facebook.com/groups/${targetGroupId}`;
+    await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`);
+    await page.waitForTimeout(2500);
+
+    await handleForcedAccountSwitch(page, context, cookies, groupUrl, `[Playwright][JoinGroup][${targetGroupId}]`);
+
+    // Nếu tham gia bằng Fanpage, chỉ chuyển danh tính nếu Group Switcher chưa phải Trang mục tiêu
+    // (TUYỆT ĐỐI không bấm nhầm vào tên Trang đang active ở đầu menu Header vì sẽ điều hướng rời khỏi Group).
+    if (!isPersonal && effectivePageName && !effectivePageName.toLowerCase().includes('cá nhân')) {
+      const cleanTargetName = effectivePageName.replace(/^[^\w\s\u00C0-\u024F\u1E00-\u1EFF]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const groupSwitcherBtn = page.locator('div[role="button"][aria-label*="Đang tương tác"], div[role="button"][aria-label*="tương tác"], div[role="button"][aria-label*="Interacting as"], div[role="button"][aria-label*="Chuyển sang trang cá nhân"]').first();
+      let identityReady = false;
+      if (await groupSwitcherBtn.isVisible().catch(() => false)) {
+        const swText = (await groupSwitcherBtn.innerText().catch(() => '')) + ' ' + (await groupSwitcherBtn.getAttribute('aria-label').catch(() => ''));
+        if (swText.toLowerCase().includes(cleanTargetName.toLowerCase())) {
+          identityReady = true;
+        } else {
+          console.log(`[Playwright][JoinGroup] 🎯 Đổi danh tính trong Group sang "${cleanTargetName}"...`);
+          await groupSwitcherBtn.click({ force: true }).catch(() => {});
+          await page.waitForTimeout(1200);
+          const groupOption = page.locator(`div[role="button"]:has-text("${cleanTargetName}"), div[role="option"]:has-text("${cleanTargetName}")`).first();
+          if (await groupOption.isVisible().catch(() => false)) {
+            await groupOption.click({ force: true }).catch(() => {});
+            await page.waitForTimeout(2500);
+            identityReady = true;
+          } else {
+            await page.keyboard.press('Escape').catch(() => {});
+          }
+        }
+      }
+
+      // Kiểm tra xem comment box / header đã mang tên Trang chưa; nếu chưa mới mở menu "Xem tất cả trang cá nhân"
+      if (!identityReady) {
+        const alreadyCommentingAsPage = await page.locator(`[aria-label*="Bình luận dưới tên ${cleanTargetName}"], [aria-label*="Comment as ${cleanTargetName}"]`).first().isVisible().catch(() => false);
+        if (alreadyCommentingAsPage) {
+          identityReady = true;
+        }
+      }
+
+      if (!identityReady) {
+        const accountSwitcherBtn = page.locator(
+          'div[role="button"][aria-label="Trang cá nhân của bạn"], ' +
+          'div[role="button"][aria-label*="Trang cá nhân"], ' +
+          'div[role="button"][aria-label*="Tài khoản"], ' +
+          'div[role="button"][aria-label*="Account"], ' +
+          'div[role="button"][aria-label*="Your profile"]'
+        ).first();
+
+        if (await accountSwitcherBtn.isVisible().catch(() => false)) {
+          await accountSwitcherBtn.click({ force: true }).catch(() => {});
+          await page.waitForTimeout(1500);
+
+          const seeAllProfilesBtn = page.locator(
+            'div[role="button"]:has-text("Xem tất cả trang cá nhân"), ' +
+            'div[role="button"]:has-text("Xem tất cả các Trang"), ' +
+            'div[role="button"]:has-text("Chuyển sang trang cá nhân khác"), ' +
+            'div[role="button"]:has-text("See all profiles")'
+          ).first();
+
+          if (await seeAllProfilesBtn.isVisible().catch(() => false)) {
+            await seeAllProfilesBtn.click({ force: true }).catch(() => {});
+            await page.waitForTimeout(1500);
+            const pageIdentityOption = page.locator(`div[role="dialog"] div[role="button"]:has-text("${cleanTargetName}"), div[role="list"] div[role="button"]:has-text("${cleanTargetName}")`).first();
+            if (await pageIdentityOption.isVisible().catch(() => false)) {
+              console.log(`[Playwright][JoinGroup] 🎯 Bấm chuyển danh tính sang Trang "${cleanTargetName}"...`);
+              await pageIdentityOption.click({ force: true }).catch(() => {});
+              await page.waitForTimeout(3500);
+            }
+          }
+          await page.keyboard.press('Escape').catch(() => {});
+        }
+      }
+
+      if (!page.url().includes(`/groups/${targetGroupId}`)) {
+        await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`).catch(() => {});
+        await page.waitForTimeout(2500);
+      }
+    }
+
+    const joinedBtnLocator = page.locator(
+      'div[role="button"][aria-label="Đã tham gia"], div[role="button"][aria-label="Joined"], ' +
+      'div[role="button"]:has-text("Đã tham gia"), div[role="button"]:has-text("Joined")'
+    );
+    const joinBtnLocator = page.locator(
+      'div[role="button"][aria-label="Tham gia nhóm"], div[role="button"][aria-label="Join group"], ' +
+      'div[role="button"]:has-text("Tham gia nhóm"), div[role="button"]:has-text("Join group"), ' +
+      'div[role="button"][aria-label*="Tham gia nhóm"], div[role="button"][aria-label*="Join group"]'
+    );
+    const requestedBtnLocator = page.locator(
+      'div[role="button"]:has-text("Đã gửi yêu cầu"), div[role="button"]:has-text("Requested"), ' +
+      'div[role="button"]:has-text("Hủy yêu cầu"), div[role="button"]:has-text("Cancel request"), ' +
+      'div[role="button"]:has-text("Đang chờ")'
+    );
+
+    // 1. Thử bấm nút "Tham gia nhóm" hiển thị thật trên trang Group
+    const visibleJoinBtn = await findVisibleLocator(joinBtnLocator);
+    if (visibleJoinBtn) {
       console.log(`[Playwright][JoinGroup] 👉 Phát hiện nút "Tham gia nhóm", đang bấm...`);
-      await joinBtn.click().catch(() => { });
+      await visibleJoinBtn.click({ force: true }).catch(() => { });
       await page.waitForTimeout(2000);
 
       // Nếu có dialog chọn Profile/Page để tham gia
@@ -5151,19 +5354,21 @@ app.post('/api/join-group', async (req, res) => {
 
       const submitBtn = page.locator('div[role="dialog"] div[role="button"]:has-text("Gửi"), div[role="dialog"] div[role="button"]:has-text("Submit"), div[role="dialog"] div[role="button"]:has-text("Tham gia nhóm"), div[role="dialog"] div[role="button"]:has-text("Đồng ý"), div[role="dialog"] div[role="button"]:has-text("Hoàn tất")').first();
       if (await submitBtn.isVisible().catch(() => false)) {
-        await submitBtn.click().catch(() => { });
-        await page.waitForTimeout(1500);
+        await submitBtn.click({ force: true }).catch(() => { });
+        await page.waitForTimeout(2500);
+      }
+
+      if (await findVisibleLocator(joinedBtnLocator)) {
+        return res.json({ success: true, status: 'JOINED', message: `Trang ${effectivePageName || ''} đã vào nhóm ngay lập tức` });
       }
       return res.json({ success: true, status: 'REQUEST_SENT', message: `Đã gửi yêu cầu tham gia nhóm cho Trang ${effectivePageName || ''} thành công` });
     }
 
-    const requestedBtn = page.locator('div[role="button"]:has-text("Đã gửi yêu cầu"), div[role="button"]:has-text("Requested"), div[role="button"]:has-text("Đang chờ")').first();
-    if (await requestedBtn.isVisible().catch(() => false)) {
+    if (await findVisibleLocator(requestedBtnLocator)) {
       return res.json({ success: true, status: 'ALREADY_REQUESTED', message: 'Yêu cầu tham gia nhóm đã được gửi trước đó, đang chờ duyệt' });
     }
 
-    const createPostBtn = page.locator('div[role="button"][aria-label*="Viết gì đó"], div[role="button"][aria-label*="Tạo bài viết"], span:has-text("Viết gì đó cho nhóm")').first();
-    if (await createPostBtn.isVisible().catch(() => false)) {
+    if (await findVisibleLocator(joinedBtnLocator)) {
       return res.json({ success: true, status: 'ALREADY_MEMBER', message: 'Tài khoản/Trang này đã là thành viên của nhóm rồi' });
     }
 
@@ -5173,6 +5378,7 @@ app.post('/api/join-group', async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   } finally {
     if (release) await release();
+    releaseLock();
   }
 });
 
@@ -5439,11 +5645,23 @@ app.post('/api/post-facebook-group', async (req, res) => {
       return null;
     };
 
+    const findJoinGroupButton = async () => findVisibleLocator(page.locator(
+      'div[role="button"][aria-label="Tham gia nhóm"], div[role="button"][aria-label="Join group"], ' +
+      'div[role="button"]:has-text("Tham gia nhóm"), div[role="button"]:has-text("Join group"), ' +
+      'div[role="button"][aria-label*="Tham gia nhóm"], div[role="button"][aria-label*="Join group"]'
+    ));
+
+    const findPendingApprovalButton = async () => findVisibleLocator(page.locator(
+      'div[role="button"]:has-text("Đã gửi yêu cầu"), div[role="button"]:has-text("Requested"), ' +
+      'div[role="button"]:has-text("Hủy yêu cầu"), div[role="button"]:has-text("Cancel request"), ' +
+      'div[role="button"]:has-text("Đang chờ")'
+    ));
+
     const handleJoinGroupFlow = async () => {
-      const joinGroupBtn = page.locator('div[role="button"]:has-text("Tham gia nhóm"), div[role="button"]:has-text("Join group"), div[role="button"][aria-label*="Tham gia"]').first();
-      if (await joinGroupBtn.isVisible().catch(() => false)) {
+      const joinGroupBtn = await findJoinGroupButton();
+      if (joinGroupBtn) {
         console.log(`[Playwright][Group] 👉 Phát hiện nút "Tham gia nhóm" cho Group ${targetGroupId}, đang tự động bấm Tham gia nhóm...`);
-        await joinGroupBtn.click().catch(() => { });
+        await joinGroupBtn.click({ force: true }).catch(() => { });
         await page.waitForTimeout(2000);
 
         // Tích đồng ý quy tắc nhóm nếu có
@@ -5594,27 +5812,34 @@ app.post('/api/post-facebook-group', async (req, res) => {
 
     let isComposerVisible = (await findVisibleCreatePostButton()) !== null;
     let isContentBlocked = await page.locator('text="Bạn hiện không xem được nội dung này", text="Content Not Found"').first().isVisible().catch(() => false);
+    let isJoinVisible = (await findJoinGroupButton()) !== null;
+    let isPendingJoin = (await findPendingApprovalButton()) !== null;
     let fellBackToPersonal = false;
 
-    // Nếu danh tính chưa thể xem/đăng bài trong Group (Group riêng tư hoặc chưa gia nhập Group):
-    if (!isComposerVisible || isContentBlocked) {
-      console.log(`[Playwright][Group] ⚠️ Danh tính "${effectivePageName}" chưa thấy ô đăng bài trong Group ${targetGroupId}. Đang tự động xử lý...`);
+    // Nếu danh tính chưa thể xem/đăng bài trong Group HOẶC vẫn còn nút "Tham gia nhóm"
+    // (nhóm Công khai vẫn hiển thị ô "Bạn viết gì đi..." dù tài khoản chưa tham gia nhóm, bấm vào sẽ không mở modal):
+    if (!isComposerVisible || isContentBlocked || isJoinVisible) {
+      console.log(`[Playwright][Group] ⚠️ Danh tính "${effectivePageName}" ${isJoinVisible ? 'chưa tham gia Group (còn nút Tham gia nhóm)' : 'chưa thấy ô đăng bài'} trong Group ${targetGroupId}. Đang tự động xử lý...`);
 
       // 1. Thử bấm nút "Tham gia nhóm" nếu có
-      await handleJoinGroupFlow();
+      if (!isPendingJoin) {
+        await handleJoinGroupFlow();
+      }
 
       // Cuộn nhẹ để kích hoạt tải feed nếu bị lazy-load
       await page.evaluate(() => window.scrollBy(0, 350)).catch(() => {});
       await page.waitForTimeout(1000);
       await page.evaluate(() => window.scrollBy(0, -350)).catch(() => {});
 
-      // Re-check composer
+      // Re-check composer & join state
       isComposerVisible = (await findVisibleCreatePostButton()) !== null;
       isContentBlocked = await page.locator('text="Bạn hiện không xem được nội dung này", text="Content Not Found"').first().isVisible().catch(() => false);
+      isJoinVisible = (await findJoinGroupButton()) !== null;
+      isPendingJoin = (await findPendingApprovalButton()) !== null;
 
-      // 2. Tự động chuyển sang Nick cá nhân nếu đang dùng Page mà không thấy ô đăng bài (mặc định allowPersonalFallback: true)
+      // 2. Tự động chuyển sang Nick cá nhân nếu đang dùng Page mà không thấy ô đăng bài hoặc vẫn chưa vào được nhóm (mặc định allowPersonalFallback: true)
       const allowPersonalFallback = req.body.allowPersonalFallback !== false;
-      if (!isComposerVisible && !isPersonal && allowPersonalFallback) {
+      if ((!isComposerVisible || isJoinVisible || isPendingJoin) && !isPersonal && allowPersonalFallback) {
         console.log(`[Playwright][Group] 🔄 Trang "${effectivePageName}" chưa được phép đăng vào Group ${targetGroupId}. Đang tự động chuyển sang danh tính Nick Cá Nhân (c_user) để đăng bài...`);
         const currentCookies = await context.cookies();
         const nonIUserCookies = currentCookies.filter(c => c.name !== 'i_user');
@@ -5630,15 +5855,17 @@ app.post('/api/post-facebook-group', async (req, res) => {
         await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`).catch(() => { });
         await page.waitForTimeout(3500);
 
-        // Kiểm tra xem Nick cá nhân có thấy ô đăng bài không
+        // Kiểm tra xem Nick cá nhân có thấy ô đăng bài / nút tham gia không
         isComposerVisible = (await findVisibleCreatePostButton()) !== null;
+        isJoinVisible = (await findJoinGroupButton()) !== null;
+        isPendingJoin = (await findPendingApprovalButton()) !== null;
         if (isComposerVisible) {
           fellBackToPersonal = true;
         }
 
-        // Nếu Nick cá nhân cũng chưa thấy ô đăng bài, thử bấm Tham gia nhóm cho Nick cá nhân
-        if (!isComposerVisible) {
-          console.log(`[Playwright][Group] 👉 Nick cá nhân cũng chưa có ô đăng bài trong Group ${targetGroupId}, thử xin vào nhóm...`);
+        // Nếu Nick cá nhân cũng chưa thấy ô đăng bài hoặc vẫn còn nút Tham gia nhóm, thử bấm Tham gia nhóm cho Nick cá nhân
+        if ((!isComposerVisible || isJoinVisible) && !isPendingJoin) {
+          console.log(`[Playwright][Group] 👉 Nick cá nhân cũng chưa gia nhập/chưa có ô đăng bài trong Group ${targetGroupId}, thử xin vào nhóm...`);
           await handleJoinGroupFlow();
 
           await page.evaluate(() => window.scrollBy(0, 350)).catch(() => {});
@@ -5646,6 +5873,8 @@ app.post('/api/post-facebook-group', async (req, res) => {
           await page.evaluate(() => window.scrollBy(0, -350)).catch(() => {});
 
           isComposerVisible = (await findVisibleCreatePostButton()) !== null;
+          isJoinVisible = (await findJoinGroupButton()) !== null;
+          isPendingJoin = (await findPendingApprovalButton()) !== null;
           if (isComposerVisible) {
             fellBackToPersonal = true;
           }
@@ -5653,13 +5882,24 @@ app.post('/api/post-facebook-group', async (req, res) => {
       }
     }
 
+    // Dừng sớm với lỗi "chưa gia nhập" trước khi vào vòng lặp bấm composer 3×45s, tránh kẹt 10 phút/bài
+    // trên các nhóm Công khai có sẵn ô "Bạn viết gì đi..." nhưng tài khoản chưa là thành viên.
+    if (await findPendingApprovalButton()) {
+      await debugShot(page, 'pending_approval');
+      throw new Error(`Group ${targetGroupId}: Tài khoản chưa gia nhập Group (đã gửi yêu cầu nhưng đang chờ Quản trị viên phê duyệt / Pending approval). Vui lòng đợi Admin duyệt thành viên trước khi đăng bài.`);
+    }
+    if (await findJoinGroupButton()) {
+      await debugShot(page, 'not_joined');
+      throw new Error(`Group ${targetGroupId}: Tài khoản "${effectivePageName || 'đã chọn'}" chưa gia nhập Group này (nút Tham gia nhóm vẫn hiển thị). Vui lòng gia nhập Group trước khi đăng bài.`);
+    }
+
     if (!(await findVisibleCreatePostButton())) {
       await debugShot(page, 'no_composer');
 
       // 1. Kiểm tra trạng thái đang chờ Admin duyệt (Pending approval)
-      const isPendingApproval = await page.locator('div[role="button"]:has-text("Đã gửi yêu cầu"), div[role="button"]:has-text("Requested"), div[role="button"]:has-text("Đang chờ")').first().isVisible().catch(() => false);
+      const isPendingApproval = (await findPendingApprovalButton()) !== null;
       if (isPendingApproval) {
-        throw new Error(`Group ${targetGroupId}: Tài khoản đã gửi yêu cầu tham gia nhóm nhưng đang chờ Quản trị viên nhóm phê duyệt (Pending approval). Vui lòng đợi Admin duyệt thành viên trước khi đăng bài.`);
+        throw new Error(`Group ${targetGroupId}: Tài khoản chưa gia nhập (đã gửi yêu cầu tham gia nhóm nhưng đang chờ Quản trị viên nhóm phê duyệt / Pending approval). Vui lòng đợi Admin duyệt thành viên trước khi đăng bài.`);
       }
 
       // 2. Kiểm tra trạng thái bị chặn nội dung / Group riêng tư không có quyền truy cập
@@ -6103,7 +6343,7 @@ app.post('/api/post-facebook-group', async (req, res) => {
       await page.waitForTimeout(2000);
       await assertNoFacebookSpamBlock(page, postQueueId, 'Group: sau khi bấm Đăng');
       await page.waitForTimeout(3000);
-      await dialog.waitFor({ state: 'hidden', timeout: 15000 }).catch(() => { });
+      await dialog.first().waitFor({ state: 'hidden', timeout: 15000 }).catch(() => { });
     } else {
       await page.waitForTimeout(3000);
       let confirmBtn = dialog.locator('div[role="button"][aria-label="Đăng"], div[role="button"][aria-label="Post"]').last();
@@ -6122,7 +6362,26 @@ app.post('/api/post-facebook-group', async (req, res) => {
       }
       await assertNoFacebookSpamBlock(page, postQueueId, 'Group: sau khi bấm Đăng');
       // Chờ modal đóng thay vì ngủ cố định 10s — timeout 25s giữ nguyên tổng thời gian chờ tối đa như trước (10s + 15s).
-      await dialog.waitFor({ state: 'hidden', timeout: 25000 }).catch(() => { });
+      await dialog.first().waitFor({ state: 'hidden', timeout: 25000 }).catch(() => { });
+    }
+
+    // Nếu Modal vẫn mở và nút Đăng/Post còn hiển thị & đang bật (click lần 1 bị nuốt) -> bấm lại 1 lần nữa trước khi kết luận kẹt
+    if (await dialog.first().isVisible().catch(() => false)) {
+      const retryBtn = dialog.locator('div[role="button"][aria-label="Đăng"], div[role="button"][aria-label="Post"]').last();
+      const retryVisible = await retryBtn.isVisible().catch(() => false);
+      const retryDisabled = retryVisible
+        ? ((await retryBtn.getAttribute('aria-disabled').catch(() => null)) === 'true' || await retryBtn.isDisabled().catch(() => false))
+        : true;
+      if (retryVisible && !retryDisabled && !page.__fbRateLimited) {
+        console.log('[Playwright][Group] 🔄 Modal vẫn mở và nút Đăng/Post vẫn sáng — thử bấm lại nút Đăng...');
+        await retryBtn.scrollIntoViewIfNeeded().catch(() => { });
+        await retryBtn.click({ force: true }).catch(async () => {
+          await retryBtn.dispatchEvent('click').catch(() => { });
+        });
+        await page.waitForTimeout(2000);
+        await assertNoFacebookSpamBlock(page, postQueueId, 'Group: sau khi bấm lại Đăng');
+        await dialog.first().waitFor({ state: 'hidden', timeout: 15000 }).catch(() => { });
+      }
     }
     await debugShot(page, 'after_submit');
 
@@ -6141,9 +6400,13 @@ app.post('/api/post-facebook-group', async (req, res) => {
       // Chờ thêm 10s dự phòng nếu Facebook upload media lâu
       await dialog.first().waitFor({ state: 'hidden', timeout: 10000 }).catch(() => { });
       if (await dialog.first().isVisible().catch(() => false)) {
+        if (page.__fbRateLimited) {
+          throw rateLimitError('Modal Tạo bài viết không đóng sau khi bấm Đăng');
+        }
         const remainingText = await dialog.first().innerText().catch(() => '');
-        console.error('[Playwright][Group] ⛔ Modal Tạo bài viết không đóng sau khi bấm Đăng!');
-        throw new Error(`FB_MODAL_STUCK: Modal Tạo bài viết không đóng sau khi bấm Đăng (Bài CHƯA được đăng lên Nhóm). Lỗi: ${remainingText.replace(/\n+/g, ' ').slice(0, 200)}`);
+        const gqlNote = page.__fbGraphqlError ? ` [GraphQL: ${page.__fbGraphqlError}]` : '';
+        console.error('[Playwright][Group] ⛔ Modal Tạo bài viết không đóng sau khi bấm Đăng!', gqlNote);
+        throw new Error(`FB_MODAL_STUCK: Modal Tạo bài viết không đóng sau khi bấm Đăng (Bài CHƯA được đăng lên Nhóm).${gqlNote} Lỗi: ${remainingText.replace(/\n+/g, ' ').slice(0, 200)}`);
       }
     }
     // Modal đóng chưa chắc đã đăng: Facebook có thể đóng composer rồi mới bật dialog/toast chặn spam.
@@ -10619,7 +10882,7 @@ app.post('/api/scan-managed-pages', async (req, res) => {
     try {
       await page.goto('https://accountscenter.facebook.com/profiles', { waitUntil: 'networkidle', timeout: 25000 }).catch(() => { });
       await page.waitForTimeout(2000);
-      const seeAllBtn = page.getByText(/Xem tất cả (?:các )?Trang|See all Pages/i, { exact: false }).first();
+      const seeAllBtn = page.getByText(/Xem tất cả (?:các )?Trang|See all Pages|Xem tất cả trang cá nhân|See all profiles/i, { exact: false }).first();
       if (await seeAllBtn.isVisible().catch(() => false)) {
         const seeAllText = await seeAllBtn.evaluate((element) => {
           const clickable = element.closest('a, [role="button"]');

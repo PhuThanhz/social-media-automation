@@ -385,6 +385,8 @@ export default function ComposeTargetSection({
             className="poster-preset-select"
             size="middle"
             allowClear
+            popupMatchSelectWidth={false}
+            styles={{ popup: { root: { minWidth: 380, maxWidth: '92vw' } } }}
             disabled={savedPresets.length === 0}
             onChange={(val) => {
               setSelectedPresetId(val || null);
@@ -395,10 +397,15 @@ export default function ComposeTargetSection({
               const p = savedPresets.find((item) => item.id === option.value);
               if (!p) return option.label;
               return (
-                <div className="flex items-center justify-between gap-2 py-0.5 group">
-                  <span className="truncate text-[13px] font-medium text-slate-100">
-                    {p.name} <span className="text-slate-300 font-normal">({p.selectedGroupIds.length > 0 ? `${p.selectedGroupIds.length} nhóm` : 'Tự chọn nhóm'} • {p.selectedFanpageIds.length} page)</span>
-                  </span>
+                <div className="flex items-center justify-between gap-2.5 py-1 group">
+                  <div className="min-w-0 flex-1 flex items-center gap-2">
+                    <span className="truncate text-[13px] font-semibold text-slate-100">
+                      {p.name}
+                    </span>
+                    <span className="shrink-0 text-[11px] px-1.5 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/70">
+                      {p.selectedGroupIds.length > 0 ? `${p.selectedGroupIds.length} nhóm` : 'Tự chọn'} • {p.selectedFanpageIds.length} page
+                    </span>
+                  </div>
                   <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                     <Tooltip title="Đổi tên cấu hình">
                       <Button
@@ -540,10 +547,12 @@ export default function ComposeTargetSection({
                       size="small"
                       icon={<SafetyCertificateOutlined className="text-emerald-400" />}
                       onClick={() => setGroupCheckModalVisible(true)}
-                      className="rounded-xl h-8 w-8 shrink-0"
-                      title="Kiểm tra nhóm"
-                      aria-label="Kiểm tra nhóm"
-                    />
+                      className="rounded-xl h-8 px-2.5 shrink-0 text-xs font-medium text-emerald-300 border-emerald-500/30 bg-emerald-950/30 hover:bg-emerald-900/40"
+                      title="Kiểm tra tư cách thành viên & tự cho nhiều Page vào Group"
+                      aria-label="Kiểm tra và tự vào nhóm"
+                    >
+                      <span className="hidden sm:inline">Check & Vào nhóm</span>
+                    </Button>
                   </div>
                 </div>
 

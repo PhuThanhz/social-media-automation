@@ -306,77 +306,81 @@ public class CampaignScheduler {
                 break;
             }
 
-            PostQueue firstPost = accountPosts.get(0);
-            String targetGroup = firstPost.getTargetGroupNames();
-            String targetId = (targetGroup != null && !targetGroup.isBlank())
-                    ? "group:" + targetGroup.trim()
-                    : (firstPost.getTargetFanpageId() != null ? firstPost.getTargetFanpageId() : "__no_target__");
-
-            // Giãn cách an toàn:
-            // 1. Nếu là CÙNG 1 Target (Fanpage/Group) thì giãn cách 10 giây để trang nghỉ nhẹ.
-            // 2. Nếu là Target KHÁC NHAU (Group khác / Page khác) của cùng via: chỉ cần 3 giây sau khi bài trước đóng trình duyệt.
-            // 3. Nếu bài đã trễ hạn quá 1 phút: ưu tiên đăng bù ngay lập tức, không chờ giãn cách.
-            // 3. Bài trễ hạn KHÔNG còn được bỏ qua giãn cách: trước đây làn bị trễ sẽ đăng dồn liên tiếp
-            //    (không nghỉ) tới khi chạm trần bài/giờ — đúng kiểu nhịp làm Facebook giới hạn tần suất.
-            //    Giờ mọi bài cùng nick đều phải cách bài trước ≥ minGapSeconds (Cài đặt lịch), tối thiểu 3s.
-            Long lastTargetFinished = lastPublishFinishedAtByTarget.get(targetId);
             Long lastAccountFinished = lastPublishFinishedAt.get(accountKey);
-
-            if (lastTargetFinished != null && (nowMs - lastTargetFinished < 10_000)) {
-                // Cùng Group/Fanpage vừa đăng xong — nghỉ nhẹ 10s
-                continue;
-            }
             if (lastAccountFinished != null && (nowMs - lastAccountFinished < sameNickGapMs())) {
                 continue;
             }
 
-            // Nick đang bị Facebook giới hạn tần suất hoặc đã chạm trần bài/giờ → để bài chờ tick sau (không đổi lịch).
-            SocialAccount laneAccount = firstPost.getTargetFanpageId() != null
-                    ? resolveTargetAccount(firstPost.getTargetFanpageId()).orElse(null) : null;
-            String nickKey = laneAccount != null ? com.autopost.saas.service.NickThrottleService.nickKey(laneAccount) : accountKey;
-            if (nickThrottleService.blockReason(nickKey, laneAccount != null ? laneAccount.getPageName() : accountKey, now, nowMs) != null) {
-                continue;
-            }
-            // Người dùng tạm dừng nick (Kết nối / bot Telegram) → giữ bài PENDING, không đổi giờ.
-            if (laneAccount != null && Boolean.TRUE.equals(laneAccount.getPaused())) {
-                continue;
-            }
+            // Duyệt lần lượt các bài trong làn để 1 page bị tạm dừng (paused=true) hoặc target đang nghỉ
+            // không chặn đứng toàn bộ các page khác dùng chung cookie Via (head-of-line blocking).
+            Map<String, Optional<SocialAccount>> resolvedInLane = new java.util.HashMap<>();
+            for (PostQueue candidatePost : accountPosts) {
+                String targetGroup = candidatePost.getTargetGroupNames();
+                String targetId = (targetGroup != null && !targetGroup.isBlank())
+                        ? "group:" + targetGroup.trim()
+                        : (candidatePost.getTargetFanpageId() != null ? candidatePost.getTargetFanpageId() : "__no_target__");
 
-            if (targetsCurrentlyPublishing.putIfAbsent(targetId, nowMs) != null) {
-                // Nhóm/Target này đang có 1 luồng/worker khác xử lý — bỏ qua để chia worker sang các nhóm khác nhau!
-                continue;
-            }
+                // Giãn cách an toàn:
+                // 1. Nếu là CÙNG 1 Target (Fanpage/Group) thì giãn cách 10 giây để trang nghỉ nhẹ.
+                // 2. Mọi bài cùng nick đều phải cách bài trước >= minGapSeconds (Cài đặt lịch), tối thiểu 3s.
+                Long lastTargetFinished = lastPublishFinishedAtByTarget.get(targetId);
+                if (lastTargetFinished != null && (nowMs - lastTargetFinished < 10_000)) {
+                    continue;
+                }
 
-            if (accountsCurrentlyPublishing.putIfAbsent(accountKey, nowMs) != null) {
-                // Account này đang có 1 luồng khác xử lý dở — bỏ qua tick này.
-                targetsCurrentlyPublishing.remove(targetId);
-                continue;
-            }
-            postIdHoldingAccountLock.put(accountKey, firstPost.getId());
-            postIdHoldingTargetLock.put(targetId, firstPost.getId());
-            nickThrottleService.recordStart(nickKey, nowMs);
+                // Nick đang bị Facebook giới hạn tần suất hoặc đã chạm trần bài/giờ → để bài chờ tick sau (không đổi lịch).
+                String targetFanpageId = candidatePost.getTargetFanpageId();
+                SocialAccount laneAccount = targetFanpageId != null
+                        ? resolvedInLane.computeIfAbsent(targetFanpageId, this::resolveTargetAccount).orElse(null)
+                        : null;
+                // Người dùng tạm dừng nick/page riêng lẻ → bỏ qua bài của connection này, xét bài kế tiếp trong làn.
+                if (laneAccount != null && Boolean.TRUE.equals(laneAccount.getPaused())) {
+                    continue;
+                }
+                String nickKey = laneAccount != null ? com.autopost.saas.service.NickThrottleService.nickKey(laneAccount) : accountKey;
+                if (nickThrottleService.blockReason(nickKey, laneAccount != null ? laneAccount.getPageName() : accountKey, now, nowMs) != null) {
+                    continue;
+                }
 
-            log.info("🚀 [Scheduler] Đang tự động xử lý Post ID {} (Tên: '{}') cho account '{}' vào target '{}' (nick đã đăng {}/{} bài trong 60 phút)...",
-                    firstPost.getId(), firstPost.getTitle(), accountKey, targetId,
-                    nickThrottleService.startsInLastHour(nickKey, nowMs), com.autopost.saas.service.NickThrottleService.MAX_POSTS_PER_HOUR_PER_NICK);
+                if (targetsCurrentlyPublishing.putIfAbsent(targetId, nowMs) != null) {
+                    // Nhóm/Target này đang có 1 luồng/worker khác xử lý — thử bài kế tiếp trỏ sang nhóm khác!
+                    continue;
+                }
 
-            try {
-                publishExecutor.submit(() -> {
-                    try {
-                        log.info("Đang tự động đăng Post ID: {} (Tên: {})", firstPost.getId(), firstPost.getTitle());
-                        postQueueService.publishPostNow(firstPost.getId());
-                    } catch (Exception e) {
-                        log.error("Lỗi khi tự động đăng Post ID {}: {}", firstPost.getId(), e.getMessage());
-                    } finally {
-                        long doneTime = System.currentTimeMillis();
-                        lastPublishFinishedAt.put(accountKey, doneTime);
-                        lastPublishFinishedAtByTarget.put(targetId, doneTime);
-                        releaseLaneLocks(accountKey, targetId, firstPost.getId());
-                    }
-                });
-            } catch (Exception submitErr) {
-                log.error("Không thể submit tác vụ đăng Post ID {}: {}", firstPost.getId(), submitErr.getMessage());
-                releaseLaneLocks(accountKey, targetId, firstPost.getId());
+                if (accountsCurrentlyPublishing.putIfAbsent(accountKey, nowMs) != null) {
+                    // Account này đang có 1 luồng khác xử lý dở — bỏ qua tick này.
+                    targetsCurrentlyPublishing.remove(targetId);
+                    break;
+                }
+
+                final PostQueue firstPost = candidatePost;
+                postIdHoldingAccountLock.put(accountKey, firstPost.getId());
+                postIdHoldingTargetLock.put(targetId, firstPost.getId());
+                nickThrottleService.recordStart(nickKey, nowMs);
+
+                log.info("🚀 [Scheduler] Đang tự động xử lý Post ID {} (Tên: '{}') cho account '{}' vào target '{}' (nick đã đăng {}/{} bài trong 60 phút)...",
+                        firstPost.getId(), firstPost.getTitle(), accountKey, targetId,
+                        nickThrottleService.startsInLastHour(nickKey, nowMs), com.autopost.saas.service.NickThrottleService.MAX_POSTS_PER_HOUR_PER_NICK);
+
+                try {
+                    publishExecutor.submit(() -> {
+                        try {
+                            log.info("Đang tự động đăng Post ID: {} (Tên: {})", firstPost.getId(), firstPost.getTitle());
+                            postQueueService.publishPostNow(firstPost.getId());
+                        } catch (Exception e) {
+                            log.error("Lỗi khi tự động đăng Post ID {}: {}", firstPost.getId(), e.getMessage());
+                        } finally {
+                            long doneTime = System.currentTimeMillis();
+                            lastPublishFinishedAt.put(accountKey, doneTime);
+                            lastPublishFinishedAtByTarget.put(targetId, doneTime);
+                            releaseLaneLocks(accountKey, targetId, firstPost.getId());
+                        }
+                    });
+                } catch (Exception submitErr) {
+                    log.error("Không thể submit tác vụ đăng Post ID {}: {}", firstPost.getId(), submitErr.getMessage());
+                    releaseLaneLocks(accountKey, targetId, firstPost.getId());
+                }
+                break;
             }
         }
     }
@@ -998,36 +1002,102 @@ public class CampaignScheduler {
                     .thenComparing(PostQueue::getId));
         }
 
-        // 2. Xác định mốc thời gian bắt đầu & kết thúc
+        // 2. Xác định mốc thời gian bắt đầu, khoảng cách an toàn & danh sách đoạn khung giờ hoạt động (bỏ qua giờ nghỉ đêm)
         LocalDateTime start = (startRange != null && startRange.isAfter(now)) ? startRange : now.plusMinutes(2);
         PostingWindow window = postingWindowService.get();
         if (window.enabled()) {
             start = window.openAtOrAfter(start);
         }
 
-        LocalDateTime end = endRange;
-        if (end == null || !end.isAfter(start)) {
-            if (window.enabled()) {
-                end = window.closeOf(start);
-                if (!end.isAfter(start)) {
-                    start = window.openAtOrAfter(start);
-                    end = window.closeOf(start);
+        long minGroupGapSeconds = (minGroupGapMinutes != null && minGroupGapMinutes > 0)
+                ? (minGroupGapMinutes * 60L)
+                : 600L; // Mặc định tối thiểu 10 phút (600s, ~6 bài/giờ/nhóm) để đăng gọn trong ngày khi có ~50-90 bài/nhóm
+        // Giữa các nhóm khác nhau trên cùng 1 nick: tôn trọng window.minGapSeconds (tối thiểu 60s)
+        final long minNickGapSeconds = Math.max(60L, window.enabled() ? Math.min(window.minGapSeconds(), 300L) : 60L);
+
+        int maxGroupPosts = byGroup.values().stream().mapToInt(List::size).max().orElse(1);
+        long distinctLanes = Math.max(1L, targets.stream().map(this::accountGroupKey).distinct().count());
+        long neededActiveSeconds = Math.max(
+                (long) maxGroupPosts * minGroupGapSeconds,
+                ((targets.size() + distinctLanes - 1) / distinctLanes) * Math.max(minNickGapSeconds, 120L)
+        );
+
+        record ActiveSegment(LocalDateTime segStart, LocalDateTime segEnd, long lengthSec) {}
+        List<ActiveSegment> segments = new ArrayList<>();
+        long totalActiveSeconds = 0L;
+
+        if (!window.enabled()) {
+            LocalDateTime end = endRange;
+            if (end == null || !end.isAfter(start)) {
+                LocalDateTime todayClose = start.toLocalDate().atTime(22, 0);
+                long todayRem = todayClose.isAfter(start) ? java.time.Duration.between(start, todayClose).getSeconds() : 0L;
+                end = (todayRem >= neededActiveSeconds && todayRem >= 600)
+                        ? todayClose
+                        : start.plusSeconds(Math.max(3600L, neededActiveSeconds));
+            }
+            long len = Math.max(600L, java.time.Duration.between(start, end).getSeconds());
+            segments.add(new ActiveSegment(start, start.plusSeconds(len), len));
+            totalActiveSeconds = len;
+        } else if (endRange != null && endRange.isAfter(start)) {
+            LocalDateTime cursorDay = start;
+            for (int d = 0; d < 30 && cursorDay.isBefore(endRange); d++) {
+                LocalDateTime s = window.openAtOrAfter(cursorDay);
+                if (!s.isBefore(endRange)) break;
+                LocalDateTime close = window.closeOf(s);
+                LocalDateTime e = close.isBefore(endRange) ? close : endRange;
+                if (e.isAfter(s)) {
+                    long len = java.time.Duration.between(s, e).getSeconds();
+                    if (len >= 60) {
+                        segments.add(new ActiveSegment(s, e, len));
+                        totalActiveSeconds += len;
+                    }
                 }
-            } else {
-                end = start.toLocalDate().atTime(22, 0);
-                if (!end.isAfter(start)) {
-                    end = start.plusHours(12);
+                cursorDay = close.plusMinutes(1);
+            }
+        } else {
+            // Tự động mở rộng qua trọn vẹn khung giờ (VD 07:00–23:00) của các ngày cần thiết để phủ kín từ đầu tới cuối khung
+            LocalDateTime cursorDay = start;
+            for (int d = 0; d < 30; d++) {
+                LocalDateTime s = window.openAtOrAfter(cursorDay);
+                LocalDateTime e = window.closeOf(s);
+                if (e.isAfter(s)) {
+                    long len = java.time.Duration.between(s, e).getSeconds();
+                    if (len >= 300) {
+                        segments.add(new ActiveSegment(s, e, len));
+                        totalActiveSeconds += len;
+                        if (totalActiveSeconds >= neededActiveSeconds) break;
+                    }
                 }
+                cursorDay = e.plusMinutes(1);
             }
         }
 
-        long totalSeconds = java.time.Duration.between(start, end).getSeconds();
-        if (totalSeconds < 600) totalSeconds = 3600;
+        if (segments.isEmpty()) {
+            LocalDateTime fallbackEnd = start.plusHours(1);
+            segments.add(new ActiveSegment(start, fallbackEnd, 3600L));
+            totalActiveSeconds = 3600L;
+        }
 
+        LocalDateTime end = segments.get(segments.size() - 1).segEnd();
+        long usableActiveSeconds = Math.max(300L, totalActiveSeconds - 180L);
         int groupCount = byGroup.size();
 
-        // 3. Phân bổ đều theo tỷ lệ tiến độ (Fractional Distribution):
-        // Mỗi bài của mỗi nhóm được phân đều từ start đến end, nhóm ít bài hay nhiều bài đều có bài rải suốt ngày
+        // Ánh xạ offset trên trục giờ hoạt động (bỏ hoàn toàn khoảng nghỉ đêm 23:00–07:00 để không bị dồn cục lúc 07:00 sáng)
+        Function<Long, LocalDateTime> activeOffsetToTime = offsetSec -> {
+            long rem = Math.max(0L, offsetSec);
+            for (int i = 0; i < segments.size(); i++) {
+                ActiveSegment seg = segments.get(i);
+                if (rem < seg.lengthSec() || i == segments.size() - 1) {
+                    long clamped = Math.min(rem, Math.max(0L, seg.lengthSec() - 60L));
+                    return seg.segStart().plusSeconds(clamped);
+                }
+                rem -= seg.lengthSec();
+            }
+            return end;
+        };
+
+        // 3. Phân bổ đều theo tỷ lệ tiến độ trên toàn bộ các đoạn khung giờ hoạt động (Fractional Active-Window Distribution):
+        // Nhóm ít bài hay nhiều bài đều phủ đều từ đầu khung giờ ngày đầu đến cuối khung giờ ngày cuối
         record Candidate(PostQueue post, String groupKey, LocalDateTime desiredTime) {}
         List<Candidate> candidates = new ArrayList<>();
         int gIdx = 0;
@@ -1038,16 +1108,14 @@ public class CampaignScheduler {
             for (int pIdx = 0; pIdx < count; pIdx++) {
                 double frac;
                 if (count <= 1) {
-                    // Nếu nhóm chỉ có 1 bài: rải đều vị trí của nhóm này trong toàn bộ khung thời gian
                     frac = (groupCount <= 1) ? 0.0 : ((double) gIdx / Math.max(1, groupCount - 1));
                 } else {
-                    // Nếu nhóm có nhiều bài: rải đều các bài của nhóm đó dọc theo ngày, so le nhẹ giữa các nhóm
                     double groupOffset = (groupCount > 1) ? ((double) gIdx / groupCount) : 0.0;
                     double step = 1.0 / count;
-                    frac = (pIdx * step) + (groupOffset * step * 0.7);
+                    frac = (pIdx * step) + (groupOffset * step * 0.85);
                 }
-                long offsetSec = (long) (Math.min(0.98, Math.max(0.0, frac)) * totalSeconds);
-                LocalDateTime desired = start.plusSeconds(offsetSec);
+                long offsetSec = (long) (Math.min(0.996, Math.max(0.0, frac)) * usableActiveSeconds);
+                LocalDateTime desired = activeOffsetToTime.apply(offsetSec);
                 candidates.add(new Candidate(gPosts.get(pIdx), gKey, desired));
             }
             gIdx++;
@@ -1055,13 +1123,9 @@ public class CampaignScheduler {
 
         candidates.sort(Comparator.comparing(Candidate::desiredTime).thenComparing(c -> c.post().getId()));
 
-        // 4. Giải quyết xung đột (cùng Nick tối thiểu minNickGap, cùng Nhóm tối thiểu minGroupGap, và nhảy qua đêm theo PostingWindow)
-        long minGroupGapSeconds = (minGroupGapMinutes != null && minGroupGapMinutes > 0)
-                ? (minGroupGapMinutes * 60L)
-                : 1200L; // Mặc định 20 phút (1200s) cho cùng 1 Group nếu không truyền
-        // Giữa các nhóm khác nhau trên cùng 1 nick: tối thiểu 60s để Chromium đóng và nick nghỉ ngơi
-        final long minNickGapSeconds = 60L;
-
+        // 4. Giải quyết xung đột (cùng Nick >= minNickGap, cùng Nhóm >= effectiveGroupGap, và nhảy qua đêm theo PostingWindow)
+        long effectiveGroupGapSeconds = Math.min(minGroupGapSeconds,
+                Math.max(300L, (usableActiveSeconds / Math.max(1, maxGroupPosts)) - 60L));
         Map<String, LocalDateTime> lastNickAssigned = new HashMap<>();
         Map<String, LocalDateTime> lastGroupAssigned = new HashMap<>();
         List<PostQueue> updated = new ArrayList<>();
@@ -1075,29 +1139,26 @@ public class CampaignScheduler {
             LocalDateTime slot = c.desiredTime();
             if (slot.isBefore(start)) slot = start;
 
-            // Xung đột trên cùng 1 Nick
-            LocalDateTime lastNick = lastNickAssigned.get(nickKey);
-            if (lastNick != null && slot.isBefore(lastNick.plusSeconds(minNickGapSeconds))) {
-                slot = lastNick.plusSeconds(minNickGapSeconds);
-            }
-
-            // Xung đột trên cùng 1 Nhóm
-            LocalDateTime lastGroup = lastGroupAssigned.get(gKey);
-            if (lastGroup != null && slot.isBefore(lastGroup.plusSeconds(minGroupGapSeconds))) {
-                slot = lastGroup.plusSeconds(minGroupGapSeconds);
-            }
-
-            // Nhảy qua đêm nếu vượt quá giờ đóng khung
-            if (window.enabled()) {
-                LocalDateTime openSlot = window.openAtOrAfter(slot);
-                if (!openSlot.equals(slot)) {
-                    slot = openSlot;
-                    // Sau khi nhảy sang sáng hôm sau, kiểm tra lại nick collision
-                    lastNick = lastNickAssigned.get(nickKey);
-                    if (lastNick != null && slot.isBefore(lastNick.plusSeconds(minNickGapSeconds))) {
-                        slot = lastNick.plusSeconds(minNickGapSeconds);
+            for (int guard = 0; guard < 8; guard++) {
+                boolean shifted = false;
+                LocalDateTime lastNick = lastNickAssigned.get(nickKey);
+                if (lastNick != null && slot.isBefore(lastNick.plusSeconds(minNickGapSeconds))) {
+                    slot = lastNick.plusSeconds(minNickGapSeconds);
+                    shifted = true;
+                }
+                LocalDateTime lastGroup = lastGroupAssigned.get(gKey);
+                if (lastGroup != null && slot.isBefore(lastGroup.plusSeconds(effectiveGroupGapSeconds))) {
+                    slot = lastGroup.plusSeconds(effectiveGroupGapSeconds);
+                    shifted = true;
+                }
+                if (window.enabled()) {
+                    LocalDateTime slotEnd = slot.plusSeconds(60);
+                    if (!window.contains(slot) || slotEnd.isAfter(window.closeOf(slot))) {
+                        slot = window.openAtOrAfter(window.closeOf(slot));
+                        shifted = true;
                     }
                 }
+                if (!shifted) break;
             }
 
             lastNickAssigned.put(nickKey, slot);

@@ -11,9 +11,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -24,6 +34,13 @@ public class GroupHealthService {
 
     private final SocialAccountRepository socialAccountRepository;
     private final RestTemplate restTemplate = PooledRestTemplateFactory.create(10000, 60000);
+    private final RestTemplate batchJoinRestTemplate = PooledRestTemplateFactory.create(10000, 180000);
+    private final ExecutorService batchJoinExecutor = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "batch-join-group");
+        t.setDaemon(true);
+        return t;
+    });
+    private final Map<Long, BatchJoinJobState> batchJoinJobs = new ConcurrentHashMap<>();
 
     /**
      * Kiểm tra trạng thái Quyền & Sức khỏe của 1 Group cụ thể
@@ -225,5 +242,226 @@ public class GroupHealthService {
                     return res;
                 })
                 .toList();
+    }
+
+    /**
+     * Khởi chạy tiến trình nền cho danh sách Fanpage/Nick tự động xin vào danh sách Group.
+     * Chạy tuần tự từng cặp (Page × Group) với độ trễ 3.5s để hạn chế bị Facebook siết tần suất.
+     */
+    public Map<String, Object> startBatchJoinPagesToGroups(Long userId, List<Long> fanpageConnectionIds, List<String> groupPlatformIds) {
+        BatchJoinJobState existing = batchJoinJobs.get(userId);
+        if (existing != null && existing.running) {
+            throw new IllegalStateException("Đang có tiến trình tự động vào nhóm đang chạy, vui lòng đợi xong hoặc bấm Dừng.");
+        }
+
+        List<SocialAccount> userAccounts = socialAccountRepository.findByUserId(userId);
+        Map<Long, SocialAccount> byId = userAccounts.stream()
+                .filter(a -> a.getId() != null)
+                .collect(Collectors.toMap(SocialAccount::getId, Function.identity(), (a, b) -> a));
+
+        List<SocialAccount> targetPages;
+        if (fanpageConnectionIds != null && !fanpageConnectionIds.isEmpty()) {
+            targetPages = fanpageConnectionIds.stream()
+                    .map(byId::get)
+                    .filter(Objects::nonNull)
+                    .filter(a -> !"FACEBOOK_GROUP".equalsIgnoreCase(a.getPlatform()))
+                    .toList();
+        } else {
+            targetPages = userAccounts.stream()
+                    .filter(a -> !"FACEBOOK_GROUP".equalsIgnoreCase(a.getPlatform()))
+                    .filter(a -> !"EXPIRED".equalsIgnoreCase(a.getTokenStatus()))
+                    .filter(a -> !Boolean.TRUE.equals(a.getPaused()))
+                    .toList();
+        }
+
+        Map<String, String> groupNamesById = new LinkedHashMap<>();
+        for (SocialAccount acc : userAccounts) {
+            if ("FACEBOOK_GROUP".equalsIgnoreCase(acc.getPlatform()) && acc.getPlatformAccountId() != null) {
+                groupNamesById.putIfAbsent(acc.getPlatformAccountId().trim(), acc.getPageName());
+            }
+        }
+
+        List<String> requestedGroups = (groupPlatformIds != null ? groupPlatformIds : List.<String>of()).stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(s -> !s.isBlank())
+                .distinct()
+                .toList();
+        final List<String> targetGroups = requestedGroups.isEmpty()
+                ? new ArrayList<>(groupNamesById.keySet())
+                : requestedGroups;
+
+        record JoinTask(SocialAccount page, String cookie, String groupId, String groupName) {}
+        List<JoinTask> tasks = new ArrayList<>();
+        for (SocialAccount pageAcc : targetPages) {
+            String cookie = resolveCookieForPageAccount(pageAcc, byId);
+            if (cookie == null) {
+                continue;
+            }
+            for (String gid : targetGroups) {
+                tasks.add(new JoinTask(pageAcc, cookie, gid, groupNamesById.getOrDefault(gid, gid)));
+            }
+        }
+
+        if (tasks.isEmpty()) {
+            throw new IllegalArgumentException("Không có cặp Page × Group hợp lệ có Cookie c_user để tham gia.");
+        }
+
+        BatchJoinJobState state = new BatchJoinJobState(tasks.size());
+        batchJoinJobs.put(userId, state);
+
+        batchJoinExecutor.submit(() -> {
+            log.info("🤝 [BatchJoin] Bắt đầu tự động cho {} Page vào {} Group ({} lượt) cho user {}",
+                    targetPages.size(), targetGroups.size(), tasks.size(), userId);
+            try {
+                for (JoinTask task : tasks) {
+                    if (state.stopRequested.get()) {
+                        break;
+                    }
+                    state.currentPageName = task.page().getPageName();
+                    state.currentGroupName = task.groupName();
+
+                    Map<String, Object> itemResult = new LinkedHashMap<>();
+                    itemResult.put("pageId", task.page().getId());
+                    itemResult.put("pageName", task.page().getPageName());
+                    itemResult.put("groupId", task.groupId());
+                    itemResult.put("groupName", task.groupName());
+
+                    try {
+                        Map<String, Object> body = new HashMap<>();
+                        body.put("cookieString", task.cookie());
+                        body.put("targetGroupId", task.groupId());
+                        body.put("pageName", task.page().getPageName());
+                        if (task.page().getPlatformAccountId() != null) {
+                            body.put("pageId", task.page().getPlatformAccountId());
+                            body.put("targetFanpageId", task.page().getPlatformAccountId());
+                        }
+
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> resp = WorkerRetryHelper.postWithConnectionRetry(
+                                batchJoinRestTemplate,
+                                LocalServices.WORKER_BASE + "/api/join-group",
+                                body,
+                                Map.class
+                        );
+
+                        boolean ok = resp != null && Boolean.TRUE.equals(resp.get("success"));
+                        String status = resp != null && resp.get("status") != null
+                                ? String.valueOf(resp.get("status"))
+                                : (ok ? "REQUEST_SENT" : "FAILED");
+                        String msg = resp != null && resp.get("message") != null
+                                ? String.valueOf(resp.get("message"))
+                                : (resp != null && resp.get("error") != null ? String.valueOf(resp.get("error")) : "");
+
+                        if ("JOINED".equals(status)) {
+                            state.joined++;
+                        } else if ("ALREADY_MEMBER".equals(status)) {
+                            state.alreadyMember++;
+                        } else if ("REQUEST_SENT".equals(status) || "ALREADY_REQUESTED".equals(status)) {
+                            state.requested++;
+                        } else {
+                            state.failed++;
+                        }
+                        itemResult.put("status", status);
+                        itemResult.put("message", msg);
+                    } catch (Exception ex) {
+                        state.failed++;
+                        itemResult.put("status", "FAILED");
+                        itemResult.put("message", ex.getMessage());
+                    }
+
+                    state.completed++;
+                    state.results.add(itemResult);
+
+                    if (!state.stopRequested.get() && state.completed < state.total) {
+                        try {
+                            Thread.sleep(3500);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                }
+            } finally {
+                state.running = false;
+                state.finishedAt = LocalDateTime.now().toString();
+                state.currentPageName = null;
+                state.currentGroupName = null;
+                log.info("🏁 [BatchJoin] Hoàn tất: {}/{} (vào ngay: {}, đã là TV: {}, đã gửi/chờ duyệt: {}, lỗi: {})",
+                        state.completed, state.total, state.joined, state.alreadyMember, state.requested, state.failed);
+            }
+        });
+
+        return getBatchJoinStatus(userId);
+    }
+
+    public Map<String, Object> getBatchJoinStatus(Long userId) {
+        BatchJoinJobState state = batchJoinJobs.get(userId);
+        if (state == null) {
+            return Map.of("running", false, "total", 0, "completed", 0, "joined", 0,
+                    "alreadyMember", 0, "requested", 0, "failed", 0, "results", List.of());
+        }
+        return state.toMap();
+    }
+
+    public Map<String, Object> stopBatchJoin(Long userId) {
+        BatchJoinJobState state = batchJoinJobs.get(userId);
+        if (state != null && state.running) {
+            state.stopRequested.set(true);
+        }
+        return getBatchJoinStatus(userId);
+    }
+
+    private String resolveCookieForPageAccount(SocialAccount pageAcc, Map<Long, SocialAccount> byId) {
+        if (pageAcc.getAccessToken() != null && pageAcc.getAccessToken().contains("c_user=")) {
+            return pageAcc.getAccessToken();
+        }
+        if (pageAcc.getPostingIdentityAccountId() != null) {
+            SocialAccount via = byId.get(pageAcc.getPostingIdentityAccountId());
+            if (via != null && via.getAccessToken() != null && via.getAccessToken().contains("c_user=")) {
+                return via.getAccessToken();
+            }
+        }
+        return null;
+    }
+
+    private static class BatchJoinJobState {
+        volatile boolean running = true;
+        final AtomicBoolean stopRequested = new AtomicBoolean(false);
+        final int total;
+        volatile int completed = 0;
+        volatile int joined = 0;
+        volatile int alreadyMember = 0;
+        volatile int requested = 0;
+        volatile int failed = 0;
+        volatile String currentPageName;
+        volatile String currentGroupName;
+        final String startedAt = LocalDateTime.now().toString();
+        volatile String finishedAt;
+        final List<Map<String, Object>> results = Collections.synchronizedList(new ArrayList<>());
+
+        BatchJoinJobState(int total) {
+            this.total = total;
+        }
+
+        Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("running", running);
+            m.put("stopRequested", stopRequested.get());
+            m.put("total", total);
+            m.put("completed", completed);
+            m.put("joined", joined);
+            m.put("alreadyMember", alreadyMember);
+            m.put("requested", requested);
+            m.put("failed", failed);
+            m.put("currentPageName", currentPageName);
+            m.put("currentGroupName", currentGroupName);
+            m.put("startedAt", startedAt);
+            m.put("finishedAt", finishedAt);
+            synchronized (results) {
+                m.put("results", new ArrayList<>(results));
+            }
+            return m;
+        }
     }
 }

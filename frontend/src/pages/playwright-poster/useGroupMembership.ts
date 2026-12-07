@@ -1,7 +1,30 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useMutation, type QueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import api from '../../config/axios';
+
+export interface BatchJoinItemResult {
+  pageId: number;
+  pageName: string;
+  groupId: string;
+  groupName: string;
+  status: string;
+  message: string;
+}
+
+export interface BatchJoinStatus {
+  running: boolean;
+  stopRequested?: boolean;
+  total: number;
+  completed: number;
+  joined: number;
+  alreadyMember: number;
+  requested: number;
+  failed: number;
+  currentPageName?: string | null;
+  currentGroupName?: string | null;
+  results: BatchJoinItemResult[];
+}
 
 interface GroupMembershipParams {
   queryClient: QueryClient;
@@ -14,6 +37,52 @@ export function useGroupMembership({ queryClient }: GroupMembershipParams) {
   const [groupCheckModalVisible, setGroupCheckModalVisible] = useState<boolean>(false);
   const [groupCheckingMap, setGroupCheckingMap] = useState<Record<number, boolean>>({});
   const [groupJoiningMap, setGroupJoiningMap] = useState<Record<number, boolean>>({});
+  const [batchJoinStatus, setBatchJoinStatus] = useState<BatchJoinStatus | null>(null);
+
+  const fetchBatchJoinStatus = useCallback(async () => {
+    try {
+      const res = await api.get('/connections/batch-join-groups/status');
+      setBatchJoinStatus(res.data);
+    } catch { }
+  }, []);
+
+  useEffect(() => {
+    if (!groupCheckModalVisible) return;
+    fetchBatchJoinStatus();
+  }, [groupCheckModalVisible, fetchBatchJoinStatus]);
+
+  useEffect(() => {
+    if (!groupCheckModalVisible || !batchJoinStatus?.running) return;
+    const timer = setInterval(() => {
+      fetchBatchJoinStatus();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [groupCheckModalVisible, batchJoinStatus?.running, fetchBatchJoinStatus]);
+
+  const startBatchJoinMutation = useMutation({
+    mutationFn: async (payload: { fanpageConnectionIds: number[]; groupIds: string[] }) => {
+      const res = await api.post('/connections/batch-join-groups', payload);
+      return res.data as BatchJoinStatus;
+    },
+    onSuccess: (data) => {
+      setBatchJoinStatus(data);
+      message.success(`Đã khởi chạy tự động cho ${data.total} lượt (Page × Group)!`);
+    },
+    onError: (err: any) => {
+      message.error(err?.response?.data?.message || err.message || 'Không khởi chạy được tiến trình vào nhóm');
+    },
+  });
+
+  const stopBatchJoinMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.post('/connections/batch-join-groups/stop');
+      return res.data as BatchJoinStatus;
+    },
+    onSuccess: (data) => {
+      setBatchJoinStatus(data);
+      message.info('Đã gửi yêu cầu dừng sau lượt hiện tại.');
+    },
+  });
 
   // Mutation kiểm tra sức khỏe 1 group
   const checkSingleGroupMutation = useMutation({
@@ -84,5 +153,8 @@ export function useGroupMembership({ queryClient }: GroupMembershipParams) {
     checkSingleGroupMutation,
     checkAllGroupsMutation,
     joinGroupMutation,
+    batchJoinStatus,
+    startBatchJoinMutation,
+    stopBatchJoinMutation,
   };
 }

@@ -259,8 +259,8 @@ const Connections = () => {
   const [personalViaModalOpen, setPersonalViaModalOpen] = useState(false);
   const [rawCookieVia, setRawCookieVia] = useState('');
   const [isManualViaMode, setIsManualViaMode] = useState(false);
-  // login = mở Chrome đăng nhập; audit = dùng cookie hiện tại để kiểm kê Page ngay.
-  const [fbLoginModal, setFbLoginModal] = useState<{ account?: SocialAccount; mode?: 'login' | 'audit' } | null>(null);
+  // login = mở Chrome đăng nhập; audit / scanOnlyAccount = dùng cookie hiện tại để kiểm kê Page ngay.
+  const [fbLoginModal, setFbLoginModal] = useState<{ account?: SocialAccount; scanOnlyAccount?: SocialAccount; mode?: 'login' | 'audit' } | null>(null);
   const [extensionModalOpen, setExtensionModalOpen] = useState(false);
 
   const [checkingHealthId, setCheckingHealthId] = useState<number | null>(null);
@@ -879,49 +879,47 @@ const Connections = () => {
             </Button>
           )}
 
+          <Button
+            type="primary"
+            icon={<LoginOutlined />}
+            onClick={() => setFbLoginModal({})}
+            className="font-semibold h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-[0_4px_16px_rgba(37,99,235,0.25)] transition-all"
+          >
+            Đăng nhập Facebook (Không cần F12)
+          </Button>
+
           <Dropdown
             menu={{
               items: [
                 {
                   key: 'sync_all',
                   icon: <ThunderboltOutlined className="text-amber-400" />,
-                  label: 'Đồng bộ 1-Chạm (Mọi Profile)',
+                  label: 'Đồng bộ 1-Chạm (Extension)',
                   onClick: () => setExtensionModalOpen(true),
                 },
                 {
-                  key: 'login_fb',
-                  icon: <LoginOutlined className="text-blue-400" />,
-                  label: 'Đăng nhập Facebook (Trình duyệt)',
-                  onClick: () => setFbLoginModal({}),
+                  key: 'manual_via',
+                  icon: <UserOutlined className="text-sky-400" />,
+                  label: 'Thêm Via bằng Cookie / F12',
+                  onClick: () => setPersonalViaModalOpen(true),
+                },
+                {
+                  key: 'manual_page',
+                  icon: <PlusOutlined className="text-emerald-400" />,
+                  label: 'Thêm Fanpage thủ công (Page ID / Link)',
+                  onClick: () => setIsModalVisible(true),
                 },
               ],
             }}
             placement="bottomRight"
           >
             <Button
-              icon={<ThunderboltOutlined className="text-amber-400" />}
+              icon={<PlusOutlined />}
               className="font-medium h-10 px-4 rounded-xl bg-slate-800/80 border-slate-700/80 text-slate-200 hover:bg-slate-700 transition-all"
             >
-              Tiện ích đồng bộ
+              Thêm thủ công / Khác
             </Button>
           </Dropdown>
-
-          <Button
-            icon={<UserOutlined />}
-            onClick={() => setPersonalViaModalOpen(true)}
-            className="font-medium h-10 px-4 rounded-xl bg-slate-800/80 border-slate-700/80 text-slate-200 hover:bg-slate-700 transition-all"
-          >
-            Thêm Via cá nhân
-          </Button>
-
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => setIsModalVisible(true)}
-            className="font-semibold h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-[0_4px_16px_rgba(37,99,235,0.25)] transition-all"
-          >
-            Thêm Fanpage
-          </Button>
         </div>
       </div>
       </Card>
@@ -996,16 +994,16 @@ const Connections = () => {
                 description={
                   <div className="space-y-2 mt-2">
                     <div className="text-slate-200 text-sm font-semibold">Chưa có Via cá nhân nào được khai báo</div>
-                    <div className="text-slate-500 text-xs max-w-md mx-auto">
-                      Hãy bấm "Thêm Via cá nhân" để lưu nick Facebook và tự động kiểm kê toàn bộ danh sách Fanpage bạn đang quản trị.
+                    <div className="text-slate-400 text-xs max-w-md mx-auto">
+                      Không cần mở F12 hay tìm cookie — chỉ cần bấm đăng nhập Facebook bình thường, hệ thống tự lưu nick và quét toàn bộ Fanpage bạn quản trị.
                     </div>
                     <Button
                       type="primary"
-                      icon={<PlusOutlined />}
-                      onClick={() => setPersonalViaModalOpen(true)}
+                      icon={<LoginOutlined />}
+                      onClick={() => setFbLoginModal({})}
                       className="mt-3 bg-blue-600 rounded-xl font-semibold"
                     >
-                      Thêm Via ngay
+                      Đăng nhập Facebook ngay
                     </Button>
                   </div>
                 }
@@ -1145,15 +1143,29 @@ const Connections = () => {
                           />
                         </Tooltip>
 
+                        <Tooltip title="Tự động quét và thêm các Fanpage mà Via này đang quản trị (không cần tìm ID / i_user)">
+                          <Button
+                            size="small"
+                            icon={<PlusOutlined className="text-emerald-400" />}
+                            onClick={() => setFbLoginModal({ scanOnlyAccount: viaAccount })}
+                            className="text-xs rounded-lg border-emerald-500/30 bg-emerald-950/30 text-emerald-300 hover:text-white"
+                          >
+                            Quét Page
+                          </Button>
+                        </Tooltip>
+
                         <Dropdown
                           trigger={['click']}
                           menu={{
                             items: [
-                              { key: 'login', icon: <LoginOutlined />, label: 'Đăng nhập lại' },
-                              { key: 'add', icon: <PlusOutlined />, label: 'Thêm Page vào Via' },
+                              { key: 'scan', icon: <PlusOutlined />, label: 'Quét & Thêm Page tự động (Khuyên dùng)' },
+                              { key: 'login', icon: <LoginOutlined />, label: 'Đăng nhập lại (lấy lại Cookie)' },
+                              { key: 'add', icon: <EditOutlined />, label: 'Nhập Page thủ công' },
                             ],
                             onClick: ({ key }) => {
-                              if (key === 'login') {
+                              if (key === 'scan') {
+                                setFbLoginModal({ scanOnlyAccount: viaAccount });
+                              } else if (key === 'login') {
                                 setFbLoginModal({ account: viaAccount });
                               } else if (key === 'add') {
                                 form.setFieldsValue({
@@ -1203,8 +1215,15 @@ const Connections = () => {
                     {/* CHILD PAGES TABLE */}
                     <div className="p-0 bg-[#090e18]">
                       {pages.length === 0 ? (
-                        <div className="py-7 px-4 text-center text-xs text-slate-500">
+                        <div className="py-7 px-4 text-center text-xs text-slate-400">
                           Chưa có Fanpage nào được liên kết với Via này. Hãy bấm{' '}
+                          <a
+                            onClick={() => setFbLoginModal({ scanOnlyAccount: viaAccount })}
+                            className="text-emerald-400 underline font-semibold cursor-pointer hover:text-emerald-300"
+                          >
+                            Quét &amp; Thêm Page tự động
+                          </a>{' '}
+                          (không cần F12) hoặc{' '}
                           <a
                             onClick={() => {
                               form.setFieldsValue({
@@ -1217,9 +1236,9 @@ const Connections = () => {
                             }}
                             className="text-blue-400 underline font-medium cursor-pointer hover:text-blue-300"
                           >
-                            + Thêm Page vào Via
+                            nhập thủ công
                           </a>{' '}
-                          để bắt đầu lên lịch và đăng bài tự động.
+                          để bắt đầu lên lịch đăng bài.
                         </div>
                       ) : (
                         <Table
@@ -1699,6 +1718,29 @@ const Connections = () => {
         centered
         className="dark-modal"
       >
+        {personalVias.length > 0 && (
+          <div className="mt-3 p-3 rounded-xl border border-emerald-500/30 bg-emerald-950/20 flex items-center justify-between gap-3">
+            <div className="text-xs text-emerald-200">
+              <b>Không muốn tìm Page ID / i_user?</b> Chọn Via có sẵn để tự quét toàn bộ Fanpage chỉ với 1 bấm:
+            </div>
+            <Button
+              size="small"
+              type="primary"
+              className="!bg-emerald-600 font-semibold shrink-0"
+              onClick={() => {
+                const chosenViaId = form.getFieldValue('postingIdentityAccountId') || personalVias[0]?.account?.id;
+                const targetVia = personalVias.find((v) => v.account.id === chosenViaId)?.account || personalVias[0]?.account;
+                if (targetVia) {
+                  setIsModalVisible(false);
+                  setFbLoginModal({ scanOnlyAccount: targetVia });
+                }
+              }}
+            >
+              Quét Page tự động
+            </Button>
+          </div>
+        )}
+
         <Form
           form={form}
           layout="vertical"
@@ -1965,10 +2007,13 @@ const Connections = () => {
           className="mt-3 space-y-3.5"
         >
           {/* Thanh đăng nhập tự động Chrome */}
-          <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-700/80 bg-slate-900/60">
-            <span className="text-xs text-slate-400">Hoặc đăng nhập trong Chrome để tự lấy cookie</span>
+          <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-blue-500/40 bg-blue-950/25">
+            <div className="text-xs text-blue-200">
+              <div className="font-semibold text-blue-100">Cách dễ nhất (Không cần F12 hay lấy c_user / i_user)</div>
+              <div className="text-blue-300/80">Mở Chrome đăng nhập Facebook bình thường — hệ thống tự lấy cookie và quét hết Page.</div>
+            </div>
             <Button
-              size="small"
+              size="middle"
               type="primary"
               icon={<LoginOutlined />}
               onClick={() => {
@@ -1977,7 +2022,7 @@ const Connections = () => {
                 setRawCookieVia('');
                 setFbLoginModal({});
               }}
-              className="shrink-0"
+              className="shrink-0 bg-blue-600 font-semibold rounded-lg"
             >
               Đăng nhập Facebook
             </Button>
@@ -2439,6 +2484,7 @@ const Connections = () => {
         open={!!fbLoginModal}
         reloginAccount={fbLoginModal?.account}
         mode={fbLoginModal?.mode}
+        scanOnlyAccount={fbLoginModal?.scanOnlyAccount}
         accounts={accounts || []}
         onClose={() => setFbLoginModal(null)}
       />

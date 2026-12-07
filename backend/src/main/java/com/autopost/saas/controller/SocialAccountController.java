@@ -415,6 +415,47 @@ public class SocialAccountController {
         return ResponseEntity.ok(groupHealthService.checkAllGroupsHealth(user.getId()));
     }
 
+    @PostMapping("/batch-join-groups")
+    public ResponseEntity<Map<String, Object>> startBatchJoinGroups(
+            @RequestBody(required = false) Map<String, Object> body,
+            Authentication authentication
+    ) {
+        User user = resolveUser(authentication);
+        List<Long> fanpageIds = new java.util.ArrayList<>();
+        if (body != null && body.get("fanpageConnectionIds") instanceof List<?> rawPages) {
+            for (Object item : rawPages) {
+                if (item != null) {
+                    try { fanpageIds.add(Long.valueOf(String.valueOf(item))); } catch (NumberFormatException ignored) {}
+                }
+            }
+        }
+        List<String> groupIds = new java.util.ArrayList<>();
+        if (body != null && body.get("groupIds") instanceof List<?> rawGroups) {
+            for (Object item : rawGroups) {
+                if (item != null && !String.valueOf(item).isBlank()) {
+                    groupIds.add(String.valueOf(item).trim());
+                }
+            }
+        }
+        try {
+            return ResponseEntity.ok(groupHealthService.startBatchJoinPagesToGroups(user.getId(), fanpageIds, groupIds));
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/batch-join-groups/status")
+    public ResponseEntity<Map<String, Object>> getBatchJoinGroupsStatus(Authentication authentication) {
+        User user = resolveUser(authentication);
+        return ResponseEntity.ok(groupHealthService.getBatchJoinStatus(user.getId()));
+    }
+
+    @PostMapping("/batch-join-groups/stop")
+    public ResponseEntity<Map<String, Object>> stopBatchJoinGroups(Authentication authentication) {
+        User user = resolveUser(authentication);
+        return ResponseEntity.ok(groupHealthService.stopBatchJoin(user.getId()));
+    }
+
     @GetMapping("/{id}/managed-pages")
     public ResponseEntity<List<FacebookPageAccessDto>> getManagedPages(
             @PathVariable Long id,

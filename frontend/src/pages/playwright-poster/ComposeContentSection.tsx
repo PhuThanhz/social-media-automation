@@ -457,12 +457,12 @@ export default function ComposeContentSection({
       {/* ── BỘ CHIA BÀI & HẸN GIỜ THÔNG MINH (SMART DISPATCH 1-CLICK) ── */}
       {validLinkCount > 0 && (
         <div className="mb-4 p-4 rounded-2xl bg-gradient-to-br from-slate-900 via-indigo-950/40 to-slate-900 border border-blue-500/40 shadow-xl backdrop-blur-md">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
-            <div className="flex items-center gap-2.5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white text-base shadow-md shrink-0">
                 <ThunderboltFilled />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="text-sm font-bold text-white flex items-center gap-2 flex-wrap">
                   <span>Chia bài cho các nick</span>
                 </div>
@@ -472,24 +472,31 @@ export default function ComposeContentSection({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 self-end sm:self-center">
-              <Button
-                type="primary"
-                icon={<ThunderboltFilled />}
-                onClick={() => handleSmartDispatch()}
-                className="bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-500 hover:to-indigo-600 font-bold text-xs h-9 px-4 rounded-xl shadow-md border-0"
-              >
-                {activeSelectedFanpageIds.length > 0 ? (
-                  <span>
-                    Phân bổ theo {activeSelectedFanpageIds.map((v) => {
-                      const acc = postingIdentities.find((a) => accountTargetValue(a) === v);
-                      return acc ? (acc.pageName || acc.platformAccountId).replace(/^👤\s*Nick Cá Nhân\s*\((.*)\)$/, '$1') : v;
-                    }).join(', ')}
-                  </span>
-                ) : (
-                  <span>Chia đều các Via chính ({twoMainViasDisplayNames || 'Các Via đã kết nối'})</span>
-                )}
-              </Button>
+            <div className="flex items-center gap-2 self-end md:self-center shrink-0 max-w-full md:max-w-[52%]">
+              {(() => {
+                const selectedNames = activeSelectedFanpageIds.map((v) => {
+                  const acc = postingIdentities.find((a) => accountTargetValue(a) === v);
+                  return acc ? (acc.pageName || acc.platformAccountId).replace(/^👤\s*Nick Cá Nhân\s*\((.*)\)$/, '$1') : v;
+                });
+                const fullLabel = selectedNames.join(', ');
+                const buttonText = selectedNames.length === 0
+                  ? `Chia đều các Via chính (${twoMainViasDisplayNames || 'Các Via đã kết nối'})`
+                  : selectedNames.length <= 2
+                    ? `Phân bổ theo ${fullLabel}`
+                    : `Phân bổ theo ${selectedNames.length} Page (${selectedNames.slice(0, 2).join(', ')}, +${selectedNames.length - 2})`;
+                return (
+                  <Tooltip title={selectedNames.length > 2 ? fullLabel : undefined}>
+                    <Button
+                      type="primary"
+                      icon={<ThunderboltFilled />}
+                      onClick={() => handleSmartDispatch()}
+                      className="bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-500 hover:to-indigo-600 font-bold text-xs min-h-[36px] h-auto py-1.5 px-4 rounded-xl shadow-md border-0 max-w-full whitespace-normal text-left"
+                    >
+                      <span className="break-words">{buttonText}</span>
+                    </Button>
+                  </Tooltip>
+                );
+              })()}
             </div>
           </div>
 
