@@ -18,7 +18,6 @@ const BrandLogo = ({ compact = false, light = false, to = '/', hideMark = false 
     {!compact && (
       <span className="brand-logo-copy">
         <b>PhuSocial</b>
-        <small>Lịch đăng tự động</small>
       </span>
     )}
   </Link>
