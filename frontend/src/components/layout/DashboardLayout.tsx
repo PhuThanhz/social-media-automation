@@ -8,7 +8,7 @@ import {
 import {
   MenuOutlined, DashboardOutlined, PlusOutlined, UpOutlined,
   ClockCircleOutlined, DownloadOutlined, BellOutlined,
-  UserOutlined, LogoutOutlined, ThunderboltFilled,
+  UserOutlined, LogoutOutlined, ExclamationCircleOutlined,
   TeamOutlined, VideoCameraOutlined, PlayCircleOutlined, PictureOutlined,
   FacebookFilled, QuestionCircleOutlined, CalendarOutlined, BankOutlined,
   CodeOutlined, AimOutlined, LikeOutlined, FireOutlined, SearchOutlined, RadarChartOutlined,
@@ -583,45 +583,36 @@ const DashboardLayout = () => {
           </Flex>
         </Header>
 
-        {/* Global Warning Banner for Expired Cookies (Chỉ cảnh báo Fanpage, không tính Group) */}
+        {/* Cảnh báo cookie hết hạn (duy nhất, mọi trang). Chỉ tính Fanpage, không tính Group */}
         {expiredCookieCount > 0 && !dismissCookieBanner && (
-          <Flex wrap align="center" justify="space-between" gap={8} className="cookie-banner">
-            <Flex align="center" gap={8} className="cookie-banner-text">
-              <span className="cookie-banner-dot">
-                <span className="cookie-banner-dot-ping"></span>
-                <span className="cookie-banner-dot-core"></span>
-              </span>
-              <span className="cookie-banner-title">CẢNH BÁO COOKIE:</span>
-              <span className="cookie-banner-list">
-                Có <b>{expiredCookieCount}</b> Fanpage bị hết hạn Cookie ({expiredCookieAccounts.slice(0, 3).map(a => a.pageName || a.platformAccountId).join(', ')}{expiredCookieCount > 3 ? ` và ${expiredCookieCount - 3} trang khác` : ''})!
-              </span>
-            </Flex>
-            <Flex align="center" gap={8} className="cookie-banner-actions">
-              <Button
-                type="primary"
-                size="small"
-                icon={<ThunderboltFilled />}
-                onClick={() => {
-                  setQuickCookieTargetId(expiredCookieAccounts[0]?.id);
-                  setQuickCookieModalOpen(true);
-                }}
-                className="cookie-banner-update"
-              >
-                Cập Nhật Cookie Ngay
-              </Button>
-              <Button
-                type="text"
-                size="small"
-                icon={<CloseOutlined className="cookie-banner-close-icon" />}
-                onClick={() => {
-                  setDismissCookieBanner(true);
-                  sessionStorage.setItem('dismiss_cookie_banner', '1');
-                }}
-                className="cookie-banner-close"
-                title="Đóng cảnh báo này"
-              />
-            </Flex>
-          </Flex>
+          <div className="cookie-alert" role="alert">
+            <ExclamationCircleOutlined className="cookie-alert-ic" />
+            <div className="cookie-alert-text">
+              <b>{expiredCookieCount} Fanpage hết hạn Cookie</b>
+              <span>{expiredCookieAccounts.map((a) => a.pageName || a.platformAccountId).join(', ')}</span>
+            </div>
+            <Button
+              type="primary"
+              danger
+              onClick={() => {
+                setQuickCookieTargetId(expiredCookieAccounts[0]?.id);
+                setQuickCookieModalOpen(true);
+              }}
+            >
+              Cập nhật Cookie
+            </Button>
+            <Button
+              type="text"
+              icon={<CloseOutlined />}
+              onClick={() => {
+                setDismissCookieBanner(true);
+                sessionStorage.setItem('dismiss_cookie_banner', '1');
+              }}
+              className="cookie-alert-close"
+              title="Ẩn cảnh báo trong phiên này"
+              aria-label="Ẩn cảnh báo"
+            />
+          </div>
         )}
 
         <Content className="dashboard-content app-content-box">

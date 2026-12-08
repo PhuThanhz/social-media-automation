@@ -16921,3 +16921,28 @@ body .sidebar-account.ant-dropdown-open { border-color: rgba(255, 255, 255, .22)
 }
 .auth-simple-shell .auth-simple-submit.ant-btn.ant-btn-primary:not(:disabled):hover { background: #1a8cff !important; }
 .auth-simple-shell .auth-simple-submit.ant-btn.ant-btn-primary:not(:disabled):active { background: #0071e3 !important; box-shadow: none !important; }
+
+/* Cảnh báo cookie hết hạn: thẻ kính tối viền đỏ mảnh (thay thanh gradient đỏ cũ) */
+.cookie-alert {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 24px 0;
+  padding: 12px 12px 12px 18px;
+  border: 0.5px solid rgba(255, 69, 58, .45);
+  border-radius: 14px;
+  background: rgba(4, 12, 26, .32);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+}
+.cookie-alert-ic { font-size: 20px; color: #ff453a; flex-shrink: 0; }
+.cookie-alert-text { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 2px; font-size: 13.5px; }
+.cookie-alert-text b { color: #ff6961; font-weight: 600; }
+.cookie-alert-text span { color: rgba(255, 138, 128, .9); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cookie-alert .ant-btn-dangerous.ant-btn-primary { border-radius: 10px; font-weight: 500; box-shadow: none; }
+.cookie-alert-close.ant-btn { color: rgba(235, 235, 245, .5) !important; }
+.cookie-alert-close.ant-btn:hover { color: #fff !important; background: rgba(255, 255, 255, .08) !important; }
+@media (max-width: 640px) {
+  .cookie-alert { margin: 8px 12px 0; flex-wrap: wrap; }
+  .cookie-alert-text { flex-basis: calc(100% - 40px); }
+}

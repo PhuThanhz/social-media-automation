@@ -133,11 +133,6 @@ const Dashboard = () => {
   });
 
   // Phát hiện tài khoản hết hạn Cookie (chỉ tính Fanpage và Via cá nhân, Group không có cookie)
-  const expiredCookieAccounts = useMemo(
-    () => connections.filter((c) => c.platform !== 'FACEBOOK_GROUP' && c.accountType === 'PERSONAL_COOKIE' && c.tokenStatus === 'EXPIRED'),
-    [connections]
-  );
-
   const range = useMemo(() => {
     const now = dayjs();
     if (period === 'DAY') return { start: now.startOf('day'), end: now.endOf('day'), label: 'Hôm nay' };
@@ -335,25 +330,6 @@ const Dashboard = () => {
         </Flex>
       </div>
 
-      {expiredCookieAccounts.length > 0 && (
-        <div className="ov-alert">
-          <ExclamationCircleOutlined className="ov-alert-ic" />
-          <div className="ov-alert-text">
-            <b>{expiredCookieAccounts.length} kết nối Facebook Cookie đã hết hạn</b>
-            <span>{expiredCookieAccounts.map((a) => a.pageName || a.platformAccountId).join(', ')} đang bị gián đoạn xuất bản.</span>
-          </div>
-          <Button
-            type="primary"
-            danger
-            onClick={() => {
-              setQuickCookieTargetId(expiredCookieAccounts[0]?.id);
-              setQuickCookieModalOpen(true);
-            }}
-          >
-            Cập nhật Cookie
-          </Button>
-        </div>
-      )}
 
       <div className="ov-stats">
         {statCards.map((s) => (
