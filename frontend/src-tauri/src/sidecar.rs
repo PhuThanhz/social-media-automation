@@ -142,6 +142,9 @@ fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let target = dst.join(entry.file_name());
+        if entry.file_name() == ".build-id" {
+            continue; // sync_worker ghi dấu phiên bản sau cùng
+        }
         if entry.file_type()?.is_dir() {
             copy_dir(&entry.path(), &target)?;
         } else {
@@ -220,9 +223,22 @@ fn sync_worker(p: &Paths, services: &Services) -> Result<bool, String> {
         return Ok(false);
     }
     services.set(Phase::Starting, "Đang cài đặt thành phần tự động hóa...");
+    // Xoá dấu phiên bản TRƯỚC khi chép, ghi lại SAU CÙNG: chép bị ngắt giữa chừng (tắt app, cập nhật đè)
+    // thì lần mở sau vẫn chép lại, không chạy với node_modules thiếu file (lỗi MODULE_NOT_FOUND).
+    let _ = fs::remove_file(dst.join(".build-id"));
     let _ = fs::remove_dir_all(dst.join("node_modules"));
     copy_dir(&src, &dst).map_err(|e| format!("Không chép được worker: {e}"))?;
+    if !shipped.is_empty() {
+        fs::write(dst.join(".build-id"), &shipped).map_err(|e| format!("Không chép được worker: {e}"))?;
+    }
     Ok(true)
+}
+
+/// Worker chết vì thiếu thư viện → bỏ dấu phiên bản để bấm "Thử lại" là chép lại worker từ bộ cài
+fn heal_worker_if_broken(p: &Paths, log: &str) {
+    if log.contains("MODULE_NOT_FOUND") || log.contains("Cannot find module") {
+        let _ = fs::remove_file(p.data.join("worker").join(".build-id"));
+    }
 }
 
 /// Tải Chromium cho Playwright vào app data (lần đầu, hoặc khi worker cập nhật phiên bản Playwright)
@@ -379,7 +395,11 @@ fn wait_healthy(services: &Services, p: &Paths, backend_url: &str, worker_url: &
             for (i, child) in inner.children.iter_mut().enumerate() {
                 if let Ok(Some(code)) = child.try_wait() {
                     let (name, log) = if i == 0 { ("Backend", "backend.log") } else { ("Worker", "worker.log") };
-                    return Err(format!("{name} dừng đột ngột ({code}).\n{}", log_tail(&p.logs.join(log))));
+                    let tail = log_tail(&p.logs.join(log));
+                    if i != 0 {
+                        heal_worker_if_broken(p, &fs::read_to_string(p.logs.join(log)).unwrap_or_default());
+                    }
+                    return Err(format!("{name} dừng đột ngột ({code}).\n{tail}"));
                 }
             }
         }

@@ -15754,9 +15754,9 @@ body .qcm-modal .bg-slate-900\/90 {
 /* ========================================================================== */
 body {
   /* Kính mờ (theo thẻ "Khu Vực Quản Trị Viên") */
-  --glass-surface: rgba(4, 12, 26, 0.32);
-  --glass-surface-strong: rgba(4, 12, 26, 0.5);
-  --glass-floating: rgba(12, 18, 30, 0.8);
+  --glass-surface: rgba(10, 16, 28, 0.7);
+  --glass-surface-strong: rgba(8, 13, 24, 0.84);
+  --glass-floating: rgba(14, 20, 32, 0.94);
   --glass-edge: rgba(255, 255, 255, 0.1);
   --glass-edge-strong: rgba(255, 255, 255, 0.16);
   --glass-shadow-soft: 0 12px 36px rgba(2, 8, 20, 0.45);
@@ -16966,8 +16966,8 @@ body .sidebar-account.ant-dropdown-open { border-color: rgba(255, 255, 255, .22)
     radial-gradient(50% 45% at 85% 90%, rgba(150, 90, 255, .22), transparent 70%),
     #05070d !important;
 }
-.license-guard-modal .ant-modal-content {
-  background: rgba(28, 28, 30, .55) !important;
+body .ant-modal.license-guard-modal .ant-modal-content {
+  background: rgba(30, 30, 32, .94) !important;
   backdrop-filter: blur(40px) saturate(180%);
   -webkit-backdrop-filter: blur(40px) saturate(180%);
   border: 0.5px solid rgba(255, 255, 255, .14);
@@ -17021,3 +17021,42 @@ body .sidebar-account.ant-dropdown-open { border-color: rgba(255, 255, 255, .22)
 .lg-hwid button { background: none; border: 0; padding: 0; cursor: pointer; color: #0a84ff; font-size: 12px; }
 .lg-hwid button:hover { color: #409cff; }
 .lg-foot { margin: 10px 0 0; font-size: 12px; color: rgba(235, 235, 245, .4); }
+
+/* ===== Hộp cập nhật app (desktop) — Apple ===== */
+.apple-sheet-root .ant-modal-mask { background: rgba(0, 0, 0, .55) !important; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+body .ant-modal.apple-sheet-modal .ant-modal-content {
+  background: rgba(30, 30, 32, .96) !important;
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  border: 0.5px solid rgba(255, 255, 255, .14);
+  border-radius: 22px !important;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
+  padding: 32px 28px 24px !important;
+}
+.apple-sheet-modal .ant-modal-body { padding: 0 !important; background: none !important; }
+.as-card {
+  display: flex; flex-direction: column; align-items: center; text-align: center; color: #f5f5f7;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+}
+.as-icon { width: 64px; height: 64px; border-radius: 15px; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, .18), 0 10px 30px rgba(10, 132, 255, .3); }
+.as-title { margin: 16px 0 4px; font-size: 20px; font-weight: 600; letter-spacing: -.02em; color: #f5f5f7; }
+.as-sub { margin: 0; font-size: 13px; line-height: 1.45; color: rgba(235, 235, 245, .6); }
+.as-notes {
+  width: 100%; margin-top: 16px; padding: 12px 14px; max-height: 120px; overflow-y: auto; text-align: left;
+  font-size: 13px; line-height: 1.5; white-space: pre-line; color: rgba(235, 235, 245, .8);
+  background: rgba(118, 118, 128, .18); border-radius: 12px;
+}
+.as-progress { width: 100%; margin-top: 20px; }
+.as-bar { height: 6px; border-radius: 3px; background: rgba(118, 118, 128, .3); overflow: hidden; }
+.as-bar span { display: block; height: 100%; border-radius: 3px; background: #0a84ff; transition: width .3s ease; }
+.as-progress-meta { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: rgba(235, 235, 245, .55); font-variant-numeric: tabular-nums; }
+.as-actions { display: flex; gap: 10px; width: 100%; margin-top: 22px; }
+.as-actions .as-btn { flex: 1; }
+.apple-sheet-modal .as-btn.ant-btn {
+  height: 44px; margin-top: 0; border-radius: 12px; border: 0 !important; box-shadow: none !important;
+  background: #0a84ff !important; color: #fff !important; font-size: 15px; font-weight: 600;
+}
+.apple-sheet-modal .as-card > .as-btn.ant-btn { margin-top: 22px; }
+.apple-sheet-modal .as-btn.ant-btn:hover { background: #409cff !important; }
+.apple-sheet-modal .as-btn-secondary.ant-btn { background: rgba(118, 118, 128, .24) !important; color: #f5f5f7 !important; }
+.apple-sheet-modal .as-btn-secondary.ant-btn:hover { background: rgba(118, 118, 128, .34) !important; }
