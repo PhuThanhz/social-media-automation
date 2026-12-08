@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Checkbox, Flex, Form, Input, Modal, message } from 'antd';
-import { KeyOutlined, LockOutlined, LoginOutlined, MailOutlined } from '@ant-design/icons';
+import { KeyOutlined, LockOutlined, MailOutlined } from '@ant-design/icons';
 import api from '../config/axios';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
@@ -104,18 +104,9 @@ const Login = () => {
           <Form.Item name="remember" valuePropName="checked" noStyle>
             <Checkbox className="auth-simple-check">Ghi nhớ đăng nhập</Checkbox>
           </Form.Item>
-          {desktop ? (
-            <a className="auth-simple-link" onClick={() => setRecoverOpen(true)}>
-              Quên mật khẩu?
-            </a>
-          ) : (
-            <a
-              href="mailto:support@phusocial.vn?subject=Hỗ trợ đặt lại mật khẩu"
-              className="auth-simple-link"
-            >
-              Quên mật khẩu?
-            </a>
-          )}
+          <a className="auth-simple-link" onClick={() => setRecoverOpen(true)}>
+            Quên mật khẩu?
+          </a>
         </Flex>
 
         <Form.Item style={{ marginBottom: 8, paddingTop: 8 }}>
@@ -124,8 +115,6 @@ const Login = () => {
             htmlType="submit"
             loading={loginMutation.isPending}
             block
-            icon={<LoginOutlined />}
-            iconPlacement="end"
             className="auth-simple-submit"
           >
             Đăng nhập
@@ -144,12 +133,18 @@ const Login = () => {
         title="Quên mật khẩu"
         open={recoverOpen}
         onCancel={() => setRecoverOpen(false)}
-        onOk={() => recoverForm.submit()}
-        okText="Đặt lại mật khẩu"
+        onOk={() => (desktop ? recoverForm.submit() : setRecoverOpen(false))}
+        okText={desktop ? 'Đặt lại mật khẩu' : 'Đã hiểu'}
         cancelText="Huỷ"
+        cancelButtonProps={desktop ? undefined : { style: { display: 'none' } }}
         confirmLoading={recoverMutation.isPending}
         destroyOnHidden
       >
+        {!desktop ? (
+          <p style={{ margin: '8px 0 4px', opacity: 0.8, lineHeight: 1.6 }}>
+            Liên hệ quản trị viên PhuSocial để được đặt lại mật khẩu cho email của bạn.
+          </p>
+        ) : (<>
         <p style={{ marginBottom: 16, opacity: 0.8 }}>
           Chủ tài khoản: nhập License Key đang dùng trên máy này để đặt mật khẩu mới.
           Thành viên quên mật khẩu thì nhờ chủ tài khoản đặt lại trong mục Người dùng.
@@ -175,6 +170,7 @@ const Login = () => {
             <Input.Password prefix={<LockOutlined />} autoComplete="new-password" />
           </Form.Item>
         </Form>
+        </>)}
       </Modal>
     </AuthLayout>
   );

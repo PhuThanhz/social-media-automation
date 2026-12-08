@@ -1,5 +1,5 @@
 import { Button, Checkbox, Col, Form, Input, Row, message } from 'antd';
-import { ArrowRightOutlined, LockOutlined, MailOutlined, UserOutlined } from '@ant-design/icons';
+import { LockOutlined, MailOutlined, UserOutlined } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { authService } from '../services/auth.service';
@@ -138,8 +138,6 @@ const Register = () => {
             htmlType="submit"
             loading={registerMutation.isPending}
             block
-            icon={<ArrowRightOutlined />}
-            iconPlacement="end"
             className="auth-simple-submit"
           >
             Tạo tài khoản miễn phí
