@@ -23,6 +23,14 @@ public class SourceTemplateController {
         return templateService.export(auth == null ? null : userRepository.findByEmail(auth.getName()).orElse(null));
     }
 
+    /** Nạp bộ tuyến + nguồn mặc định có sẵn trong app (bổ sung, không xoá gì). */
+    @PostMapping("/default")
+    public ResponseEntity<?> applyDefault() {
+        Map<String, Object> data = templateService.defaultTemplate();
+        if (data.isEmpty()) return ResponseEntity.status(404).body(Map.of("success", false, "message", "Không có bộ mặc định"));
+        return ResponseEntity.ok(Map.of("success", true, "added", templateService.apply(data)));
+    }
+
     @PostMapping("/import")
     public ResponseEntity<?> importTemplate(@RequestBody Map<String, Object> data) {
         if (!SourceTemplateService.FORMAT.equals(data.get("format"))) {

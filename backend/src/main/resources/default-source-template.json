@@ -1,0 +1,584 @@
+{
+ "format": "phusocial-source-template",
+ "formatVersion": 1,
+ "exportedAt": null,
+ "lanes": [
+  {
+   "name": "Tin tức giải trí",
+   "keywords": "showbiz Việt\nphim chiếu rạp\nca sĩ\nhoa hậu\ndrama sao",
+   "scanIntervalHours": 1,
+   "autoScan": true,
+   "sources": [
+    {
+     "name": "VnExpress · Giải trí",
+     "url": "https://vnexpress.net/rss/giai-tri.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Tuổi Trẻ · Giải trí",
+     "url": "https://tuoitre.vn/rss/giai-tri.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Thanh Niên · Giải trí",
+     "url": "https://thanhnien.vn/rss/giai-tri.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Dân trí · Giải trí",
+     "url": "https://dantri.com.vn/rss/giai-tri.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Kenh14 · Sao (showbiz)",
+     "url": "https://kenh14.vn/star.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "24h · Phim",
+     "url": "https://cdn.24h.com.vn/upload/rss/phim.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "24h · Ca nhạc",
+     "url": "https://cdn.24h.com.vn/upload/rss/canhacmtv.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "24h · Showbiz",
+     "url": "https://cdn.24h.com.vn/upload/rss/doisongshowbiz.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VOV · Giải trí",
+     "url": "https://vov.vn/rss/giai-tri.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "2Sao · Trang chủ",
+     "url": "https://2sao.vn/home.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Eva · Trang chủ",
+     "url": "https://eva.vn/rss/rss.php",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Kenh14 · Thế giới đó đây",
+     "url": "https://kenh14.vn/the-gioi-do-day.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    }
+   ]
+  },
+  {
+   "name": "Y tế sức khoẻ",
+   "keywords": "sức khỏe\nbác sĩ khuyên\ndinh dưỡng\nmẹo sống khỏe\ncảnh báo bệnh",
+   "scanIntervalHours": 1,
+   "autoScan": true,
+   "sources": [
+    {
+     "name": "Reddit: y khoa",
+     "url": "https://www.reddit.com/search/?q=y+khoa&sort=top&t=week",
+     "type": "REDDIT",
+     "category": null,
+     "description": "Subreddit Reddit",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VnExpress · Sức khoẻ",
+     "url": "https://vnexpress.net/rss/suc-khoe.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Tuổi Trẻ · Sức khoẻ",
+     "url": "https://tuoitre.vn/rss/suc-khoe.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Dân trí · Sức khoẻ",
+     "url": "https://dantri.com.vn/rss/suc-khoe.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Sức khoẻ & Đời sống · Trang chủ",
+     "url": "https://suckhoedoisong.vn/rss/home.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Sức khoẻ & Đời sống · Thời sự y tế",
+     "url": "https://suckhoedoisong.vn/rss/thoi-su.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Sức khoẻ & Đời sống · Thuốc",
+     "url": "https://suckhoedoisong.vn/rss/thuoc.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Sức khoẻ & Đời sống · Giới tính",
+     "url": "https://suckhoedoisong.vn/rss/gioi-tinh.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Afamily · Sức khoẻ",
+     "url": "https://afamily.vn/suc-khoe.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Gia đình & Xã hội · Trang chủ",
+     "url": "https://giadinh.suckhoedoisong.vn/rss/home.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VietnamNet · Đời sống",
+     "url": "https://vietnamnet.vn/rss/doi-song.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    }
+   ]
+  },
+  {
+   "name": "Kinh tế",
+   "keywords": "giá vàng\nchứng khoán\nbất động sản\nlãi suất ngân hàng\ngiá xăng",
+   "scanIntervalHours": null,
+   "autoScan": true,
+   "sources": [
+    {
+     "name": "hóng hớt kinh tế",
+     "url": "https://www.facebook.com/honghotkinhte.vn",
+     "type": "PAGE",
+     "category": null,
+     "description": "Nguồn người dùng lưu",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "vnbrand",
+     "url": "https://www.facebook.com/groups/1578633329323407",
+     "type": "GROUP",
+     "category": null,
+     "description": "Nguồn người dùng lưu",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Vietnam Economy News",
+     "url": "https://www.facebook.com/vietnameconomynews",
+     "type": "PAGE",
+     "category": null,
+     "description": "Nguồn người dùng lưu",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Vietnam Business News",
+     "url": "https://www.facebook.com/groups/391775555405184",
+     "type": "GROUP",
+     "category": null,
+     "description": "Nguồn người dùng lưu",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VnExpress · Kinh doanh",
+     "url": "https://vnexpress.net/rss/kinh-doanh.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Tuổi Trẻ · Kinh doanh",
+     "url": "https://tuoitre.vn/rss/kinh-doanh.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Thanh Niên · Kinh tế",
+     "url": "https://thanhnien.vn/rss/kinh-te.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Dân trí · Kinh doanh",
+     "url": "https://dantri.com.vn/rss/kinh-doanh.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "CafeF · Chứng khoán",
+     "url": "https://cafef.vn/thi-truong-chung-khoan.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "CafeBiz · Trang chủ",
+     "url": "https://cafebiz.vn/rss/home.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VnEconomy · Chứng khoán",
+     "url": "https://vneconomy.vn/chung-khoan.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VnEconomy · Tài chính",
+     "url": "https://vneconomy.vn/tai-chinh.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VnEconomy · Thị trường",
+     "url": "https://vneconomy.vn/thi-truong.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VnEconomy · Địa ốc",
+     "url": "https://vneconomy.vn/dia-oc.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "CafeF · Smart money",
+     "url": "https://cafef.vn/smart-money.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "CafeBiz · Chuyện kinh doanh",
+     "url": "https://cafebiz.vn/rss/cau-chuyen-kinh-doanh.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "CafeBiz · Vĩ mô",
+     "url": "https://cafebiz.vn/rss/vi-mo.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "24h · Kinh doanh",
+     "url": "https://cdn.24h.com.vn/upload/rss/kinhdoanh.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VietnamNet · Bất động sản",
+     "url": "https://vietnamnet.vn/rss/bat-dong-san.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Kinh tế & Đô thị · Trang chủ",
+     "url": "https://kinhtedothi.vn/rss/home.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    }
+   ]
+  },
+  {
+   "name": "Địa phương",
+   "keywords": "tin địa phương\ntai nạn giao thông\nthời tiết\nan ninh trật tự",
+   "scanIntervalHours": 1,
+   "autoScan": true,
+   "sources": [
+    {
+     "name": "VnExpress · Thời sự",
+     "url": "https://vnexpress.net/rss/thoi-su.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Tuổi Trẻ · Thời sự",
+     "url": "https://tuoitre.vn/rss/thoi-su.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Thanh Niên · Thời sự",
+     "url": "https://thanhnien.vn/rss/thoi-su.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VietnamNet · Pháp luật",
+     "url": "https://vietnamnet.vn/rss/phap-luat.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "VOV · Pháp luật",
+     "url": "https://vov.vn/rss/phap-luat.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Soha · Pháp luật",
+     "url": "https://soha.vn/rss/phap-luat.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Báo Giao thông · Trang chủ",
+     "url": "https://www.baogiaothong.vn/rss/home.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Báo Lâm Đồng · Trang chủ",
+     "url": "https://baolamdong.vn/rss/trang-chu",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    },
+    {
+     "name": "Dân trí · Nội vụ",
+     "url": "https://dantri.com.vn/rss/noi-vu.rss",
+     "type": "RSS",
+     "category": null,
+     "description": "Báo (RSS)",
+     "logoUrl": null,
+     "autoScan": true
+    }
+   ]
+  }
+ ],
+ "unassignedSources": [
+  {
+   "name": "Cuồng Phim Review (Fanpage)",
+   "url": "https://www.facebook.com/cuongphimreview",
+   "type": "PAGE",
+   "category": "PHIM",
+   "description": "Review phim hot & điện ảnh chiếu rạp",
+   "logoUrl": null,
+   "autoScan": false
+  },
+  {
+   "name": "Khen Phim Hay - Chê Phim Dở",
+   "url": "https://www.facebook.com/groups/chikhenphimhay",
+   "type": "GROUP",
+   "category": "PHIM",
+   "description": "Review phim & điện ảnh",
+   "logoUrl": null,
+   "autoScan": false
+  },
+  {
+   "name": "r/Damnthatsinteresting",
+   "url": "https://www.reddit.com/r/Damnthatsinteresting/hot/",
+   "type": "REDDIT",
+   "category": null,
+   "description": null,
+   "logoUrl": null,
+   "autoScan": false
+  },
+  {
+   "name": "ĐẢO CHÓ",
+   "url": "https://www.facebook.com/groups/yeuchoonghienmeo",
+   "type": "GROUP",
+   "category": null,
+   "description": null,
+   "logoUrl": null,
+   "autoScan": false
+  },
+  {
+   "name": "Tâm Sự Con Sen",
+   "url": "https://www.facebook.com/groups/tamsu.content",
+   "type": "GROUP",
+   "category": null,
+   "description": "Nơi chia sẻ kinh nghiệm và những tâm sự của người làm nghề Marketing-Truyền Thông",
+   "logoUrl": null,
+   "autoScan": false
+  },
+  {
+   "name": "ĐẢO MÈO 🐱 (Cộng đồng lớn nhất)",
+   "url": "https://www.facebook.com/groups/daomeo/",
+   "type": "GROUP",
+   "category": "PETS",
+   "description": "Cộng đồng Đảo Mèo 2.5M thành viên lớn nhất Việt Nam",
+   "logoUrl": null,
+   "autoScan": false
+  },
+  {
+   "name": "Đảo Mèo 🐈 Đảo Chó 🐶",
+   "url": "https://www.facebook.com/groups/yeuchomeovn/",
+   "type": "GROUP",
+   "category": "PETS",
+   "description": "Cộng đồng thú cưng vui nhộn",
+   "logoUrl": null,
+   "autoScan": false
+  },
+  {
+   "name": "VTV DIGITAL (@vtv24news)",
+   "url": "http://localhost:1200/instagram/user/vtv24news",
+   "type": "RSS",
+   "category": null,
+   "description": "Tài khoản Instagram",
+   "logoUrl": null,
+   "autoScan": true
+  }
+ ],
+ "topics": [],
+ "groups": [],
+ "name": "Bộ nguồn mặc định PhuSocial"
+}

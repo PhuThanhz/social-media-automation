@@ -27,6 +27,21 @@ public class SourceTemplateService {
     private final SocialAccountRepository socialAccountRepository;
     private final UserRepository userRepository;
 
+    /** Bộ tuyến + nguồn mặc định đóng gói trong app (resources/default-source-template.json). */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> defaultTemplate() {
+        try (var in = getClass().getResourceAsStream("/default-source-template.json")) {
+            if (in == null) return Map.of();
+            return new com.fasterxml.jackson.databind.ObjectMapper().readValue(in, Map.class);
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+
+    public boolean hasLanes() {
+        return laneRepository.count() > 0;
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> export(User user) {
         List<ViralSource> sources = sourceRepository.findAll();

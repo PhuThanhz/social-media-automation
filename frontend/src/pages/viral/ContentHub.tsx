@@ -364,6 +364,15 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       message.error(err.response?.data?.message || 'File không phải template nguồn PhuSocial');
     }
   };
+  const applyDefaultTemplate = async () => {
+    try {
+      const res = await api.post('/source-template/default');
+      message.success(`Đã thêm ${addedText(res.data.added)}`, 6);
+      loadAll();
+    } catch {
+      message.error('Không nạp được bộ nguồn mặc định');
+    }
+  };
   const syncCompanyTemplate = async () => {
     try {
       const { data } = await api.post('/desktop/template/sync');
@@ -988,6 +997,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                   items: [
                     { key: 'export', label: 'Xuất template (tuyến + nguồn)', onClick: exportTemplate },
                     { key: 'import', label: 'Nhập template từ file', onClick: () => templateInput.current?.click() },
+                    { key: 'default', label: 'Nạp bộ nguồn mặc định', onClick: applyDefaultTemplate },
                     ...(isTauri() ? [{ key: 'sync', label: 'Đồng bộ template công ty', onClick: syncCompanyTemplate }] : []),
                   ],
                 }}

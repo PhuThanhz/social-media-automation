@@ -31,6 +31,7 @@ import java.util.Map;
 public class DesktopTemplateSync {
 
     private static final String APPLIED_KEY = "source_template.applied";
+    private static final String DEFAULT_KEY = "source_template.default_applied";
 
     private final DesktopLicense license;
     private final SourceTemplateService templateService;
@@ -41,8 +42,24 @@ public class DesktopTemplateSync {
     @EventListener(ApplicationReadyEvent.class)
     public void onStartup() {
         new Thread(() -> {
-            try { sync(); } catch (Exception e) { log.warn("[Template] Không đồng bộ được: {}", e.getMessage()); }
+            String status = null;
+            try { status = String.valueOf(sync().get("status")); } catch (Exception e) { log.warn("[Template] Không đồng bộ được: {}", e.getMessage()); }
+            // Công ty chưa có template riêng (hoặc chưa liên lạc được server) → máy mới trống được nạp bộ mặc định một lần
+            if (!"APPLIED".equals(status) && !"UP_TO_DATE".equals(status)) applyDefaultOnce();
         }, "template-sync").start();
+    }
+
+    private void applyDefaultOnce() {
+        try {
+            if (settingRepository.existsById(DEFAULT_KEY) || templateService.hasLanes()) return;
+            Map<String, Object> data = templateService.defaultTemplate();
+            if (data.isEmpty()) return;
+            Map<String, Integer> added = templateService.apply(data);
+            settingRepository.save(new AppSetting(DEFAULT_KEY, "1"));
+            log.info("[Template] Đã nạp bộ nguồn mặc định: {}", added);
+        } catch (Exception e) {
+            log.warn("[Template] Không nạp được bộ mặc định: {}", e.getMessage());
+        }
     }
 
     @Scheduled(fixedDelay = 6 * 3600 * 1000L, initialDelay = 6 * 3600 * 1000L)
