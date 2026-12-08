@@ -17,8 +17,47 @@ fn is_desktop_mode() -> bool {
     true
 }
 
+/// macOS chạy app tải từ trình duyệt (còn cờ quarantine, chưa ký Apple) từ một bản sao tạm chỉ đọc
+/// (App Translocation) → bộ cập nhật không ghi đè được, khách bị hỏi cập nhật mãi.
+/// Gỡ cờ quarantine trên bản trong Applications rồi mở lại từ đó.
+#[cfg(target_os = "macos")]
+fn escape_translocation() -> bool {
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    let Ok(exe) = std::env::current_exe() else { return false };
+    if !exe.to_string_lossy().contains("/AppTranslocation/") {
+        return false;
+    }
+    let Some(bundle) = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")) else { return false };
+    let Some(name) = bundle.file_name() else { return false };
+    let mut candidates = vec![PathBuf::from("/Applications").join(name)];
+    if let Ok(home) = std::env::var("HOME") {
+        candidates.push(PathBuf::from(home).join("Applications").join(name));
+    }
+    for original in candidates.into_iter().filter(|p| p.exists()) {
+        let _ = Command::new("/usr/bin/xattr").args(["-dr", "com.apple.quarantine"]).arg(&original).status();
+        let still_quarantined = Command::new("/usr/bin/xattr")
+            .args(["-p", "com.apple.quarantine"])
+            .arg(&original)
+            .output()
+            .map_or(true, |o| o.status.success());
+        if still_quarantined {
+            eprintln!("[Update] Không gỡ được quarantine cho {}", original.display());
+            return false;
+        }
+        return Command::new("/usr/bin/open").arg("-n").arg(&original).spawn().is_ok();
+    }
+    false
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    if escape_translocation() {
+        return;
+    }
+
     // reqwest dùng rustls không kèm provider; cài ring làm mặc định (bỏ qua nếu plugin khác đã cài)
     let _ = rustls::crypto::ring::default_provider().install_default();
 

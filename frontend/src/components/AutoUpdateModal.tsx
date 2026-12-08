@@ -11,6 +11,7 @@ export const AutoUpdateModal: React.FC = () => {
   const [downloadedBytes, setDownloadedBytes] = useState<number>(0);
   const [isReadyToRestart, setIsReadyToRestart] = useState<boolean>(false);
   const [updateHandle, setUpdateHandle] = useState<any>(null);
+  const [error, setError] = useState<string>('');
 
   useEffect(() => {
     // Only check if running inside Tauri Desktop
@@ -53,6 +54,7 @@ export const AutoUpdateModal: React.FC = () => {
     if (!updateHandle) return;
 
     setIsDownloading(true);
+    setError('');
     let downloaded = 0;
     let contentLength = 0;
 
@@ -81,6 +83,9 @@ export const AutoUpdateModal: React.FC = () => {
     } catch (error) {
       console.error('Lỗi tải bản cập nhật:', error);
       setIsDownloading(false);
+      setDownloadProgress(0);
+      setDownloadedBytes(0);
+      setError(String((error as any)?.message || error || 'Không rõ lỗi'));
     }
   };
 
@@ -118,6 +123,13 @@ export const AutoUpdateModal: React.FC = () => {
 
         {!isDownloading && !isReadyToRestart && notes && <div className="as-notes">{notes}</div>}
 
+        {error && !isDownloading && (
+          <div className="as-error">
+            Chưa cập nhật được: {error}
+            <br />Bạn có thể tải bản mới tại trang tải PhuSocial rồi cài đè.
+          </div>
+        )}
+
         {isDownloading && !isReadyToRestart && (
           <div className="as-progress">
             <div className="as-bar"><span style={{ width: `${downloadProgress}%` }} /></div>
@@ -131,7 +143,7 @@ export const AutoUpdateModal: React.FC = () => {
         {!isDownloading && !isReadyToRestart && (
           <div className="as-actions">
             <Button className="as-btn as-btn-secondary" onClick={() => setUpdateAvailable(false)}>Để sau</Button>
-            <Button type="primary" className="as-btn" onClick={handleStartUpdate}>Cập nhật</Button>
+            <Button type="primary" className="as-btn" onClick={handleStartUpdate}>{error ? 'Thử lại' : 'Cập nhật'}</Button>
           </div>
         )}
 
