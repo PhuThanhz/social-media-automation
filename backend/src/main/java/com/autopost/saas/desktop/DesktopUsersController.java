@@ -119,6 +119,35 @@ public class DesktopUsersController {
         return ResponseEntity.ok(Map.of("success", true, "accessToken", tokenFor(owner)));
     }
 
+    /**
+     * Chủ quên mật khẩu: nhập đúng License Key đang kích hoạt trên máy này để đặt mật khẩu mới.
+     * Key chỉ người mua có và đã gắn với máy, nên đủ để chứng minh là chủ.
+     */
+    @PostMapping("/recover-owner")
+    @Transactional
+    public ResponseEntity<?> recoverOwner(@RequestBody Map<String, String> body) {
+        String key = body.getOrDefault("licenseKey", "").trim().toUpperCase();
+        String password = body.getOrDefault("newPassword", "");
+        if (key.isEmpty()) return error(HttpStatus.BAD_REQUEST, "Vui lòng nhập License Key");
+        if (password.length() < 6) return error(HttpStatus.BAD_REQUEST, "Mật khẩu tối thiểu 6 ký tự");
+
+        String activeKey = license.current().map(DesktopLicense.Claims::key).orElse(null);
+        if (activeKey == null) return error(HttpStatus.FORBIDDEN, "Máy này chưa kích hoạt bản quyền");
+        boolean match = java.security.MessageDigest.isEqual(
+                activeKey.trim().toUpperCase().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (!match) return error(HttpStatus.FORBIDDEN, "License Key không đúng với bản quyền trên máy này");
+
+        User owner = userRepository.findAll().stream().filter(DesktopUsersController::isOwner).findFirst()
+                .or(userRepository::findFirstByOrderByIdAsc).orElse(null);
+        if (owner == null) return error(HttpStatus.NOT_FOUND, "Chưa có tài khoản nào, hãy tạo tài khoản mới");
+
+        owner.setPassword(passwordEncoder.encode(password));
+        owner.setDisabled(false);
+        userRepository.save(owner);
+        return ResponseEntity.ok(Map.of("success", true, "login", owner.getEmail(), "accessToken", tokenFor(owner)));
+    }
+
     @GetMapping("/me")
     public Map<String, Object> me(Authentication auth) {
         Map<String, Object> m = new LinkedHashMap<>(view(currentUser(auth)));

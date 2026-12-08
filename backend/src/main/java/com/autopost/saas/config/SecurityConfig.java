@@ -81,6 +81,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/register").denyAll()
                         .requestMatchers("/api/auth/login", "/api/desktop/setup-status", "/api/desktop/setup",
+                                "/api/desktop/recover-owner",
                                 "/actuator/health", "/uploads/**", "/error").permitAll()
                         .requestMatchers(req -> Boolean.TRUE.equals(req.getAttribute(DesktopSessionTokenFilter.WORKER_ATTR))).permitAll()
                         .anyRequest().authenticated())

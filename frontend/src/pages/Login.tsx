@@ -1,5 +1,7 @@
-import { Button, Checkbox, Flex, Form, Input, message } from 'antd';
-import { LockOutlined, LoginOutlined, MailOutlined } from '@ant-design/icons';
+import { useState } from 'react';
+import { Button, Checkbox, Flex, Form, Input, Modal, message } from 'antd';
+import { KeyOutlined, LockOutlined, LoginOutlined, MailOutlined } from '@ant-design/icons';
+import api from '../config/axios';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { authService } from '../services/auth.service';
@@ -12,6 +14,7 @@ import { isTauri } from '../services/license.service';
 const desktop = isTauri();
 
 type LoginFormValues = LoginRequest & { remember: boolean };
+type RecoverValues = { licenseKey: string; newPassword: string; confirm: string };
 
 const Login = () => {
   const navigate = useNavigate();
@@ -25,6 +28,26 @@ const Login = () => {
       navigate('/dashboard');
     },
     onError: () => message.error(desktop ? 'Tên đăng nhập hoặc mật khẩu chưa đúng, hoặc tài khoản đã bị khóa.' : 'Email hoặc mật khẩu chưa đúng. Vui lòng thử lại.'),
+  });
+
+  const [recoverOpen, setRecoverOpen] = useState(false);
+  const [recoverForm] = Form.useForm<RecoverValues>();
+
+  // Chủ quên mật khẩu: xác minh bằng License Key đang kích hoạt trên máy
+  const recoverMutation = useMutation({
+    mutationFn: async (v: RecoverValues) =>
+      (await api.post<{ login: string; accessToken: string }>('/desktop/recover-owner', {
+        licenseKey: v.licenseKey,
+        newPassword: v.newPassword,
+      })).data,
+    onSuccess: (data) => {
+      setLogin(data.accessToken);
+      setRecoverOpen(false);
+      message.success(`Đã đặt lại mật khẩu. Tên đăng nhập của bạn: ${data.login}`, 6);
+      navigate('/dashboard');
+    },
+    onError: (e: { response?: { data?: { message?: string } } }) =>
+      message.error(e.response?.data?.message || 'Không đặt lại được mật khẩu'),
   });
 
   const onFinish = (values: LoginFormValues) => {
@@ -82,7 +105,9 @@ const Login = () => {
             <Checkbox className="auth-simple-check">Ghi nhớ đăng nhập</Checkbox>
           </Form.Item>
           {desktop ? (
-            <span className="auth-simple-hint">Quên mật khẩu? Nhờ chủ tài khoản đặt lại.</span>
+            <a className="auth-simple-link" onClick={() => setRecoverOpen(true)}>
+              Quên mật khẩu?
+            </a>
           ) : (
             <a
               href="mailto:support@phusocial.vn?subject=Hỗ trợ đặt lại mật khẩu"
@@ -114,6 +139,43 @@ const Login = () => {
           </Link>
         </div>}
       </Form>
+
+      <Modal
+        title="Quên mật khẩu"
+        open={recoverOpen}
+        onCancel={() => setRecoverOpen(false)}
+        onOk={() => recoverForm.submit()}
+        okText="Đặt lại mật khẩu"
+        cancelText="Huỷ"
+        confirmLoading={recoverMutation.isPending}
+        destroyOnHidden
+      >
+        <p style={{ marginBottom: 16, opacity: 0.8 }}>
+          Chủ tài khoản: nhập License Key đang dùng trên máy này để đặt mật khẩu mới.
+          Thành viên quên mật khẩu thì nhờ chủ tài khoản đặt lại trong mục Người dùng.
+        </p>
+        <Form<RecoverValues> form={recoverForm} layout="vertical" requiredMark={false} onFinish={(v) => recoverMutation.mutate(v)}>
+          <Form.Item name="licenseKey" label="License Key" rules={[{ required: true, message: 'Vui lòng nhập License Key.' }]}>
+            <Input prefix={<KeyOutlined />} placeholder="XXXX-XXXX-XXXX-XXXX" autoComplete="off" />
+          </Form.Item>
+          <Form.Item name="newPassword" label="Mật khẩu mới" rules={[{ required: true, min: 6, message: 'Mật khẩu tối thiểu 6 ký tự.' }]}>
+            <Input.Password prefix={<LockOutlined />} autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item
+            name="confirm"
+            label="Nhập lại mật khẩu mới"
+            dependencies={['newPassword']}
+            rules={[
+              { required: true, message: 'Vui lòng nhập lại mật khẩu.' },
+              ({ getFieldValue }) => ({
+                validator: (_, v) => (!v || v === getFieldValue('newPassword') ? Promise.resolve() : Promise.reject(new Error('Mật khẩu nhập lại không khớp.'))),
+              }),
+            ]}
+          >
+            <Input.Password prefix={<LockOutlined />} autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </AuthLayout>
   );
 };
