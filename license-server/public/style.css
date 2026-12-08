@@ -1015,3 +1015,210 @@ select { cursor: pointer; }
 .logs-container.short { max-height: 260px; }
 .extend-preview { font-size: 13px; color: var(--text-main); margin: 14px 0 6px; padding: 10px 14px; border-radius: 8px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.2); }
 .extend-preview:empty { display: none; }
+
+/* ==========================================================================
+   Giao diện kiểu Apple (macOS dark): chữ hệ thống SF, nền đen trung tính,
+   thẻ #1c1c1e, đường phân cách mảnh, xanh hệ thống #0a84ff, không gradient.
+   Ghi đè các khối phía trên — sửa giao diện thì sửa ở đây.
+   ========================================================================== */
+:root {
+  --bg-base: #000;
+  --bg-card: #1c1c1e;
+  --bg-card-hover: #2c2c2e;
+  --bg-elevated: #2c2c2e;
+  --bg-fill: rgba(118, 118, 128, 0.24);
+  --bg-fill-soft: rgba(118, 118, 128, 0.12);
+  --border-glass: rgba(84, 84, 88, 0.48);
+  --border-focus: #0a84ff;
+  --text-main: #f5f5f7;
+  --text-muted: rgba(235, 235, 245, 0.6);
+  --text-dim: rgba(235, 235, 245, 0.38);
+  --primary: #0a84ff;
+  --primary-hover: #409cff;
+  --success: #30d158;
+  --danger: #ff453a;
+  --danger-hover: #ff6961;
+  --warning: #ff9f0a;
+  --info: #64d2ff;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+body {
+  background: var(--bg-base);
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.glass-card {
+  background: var(--bg-card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 0.5px solid var(--border-glass);
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+/* ---- Màn đăng nhập ---- */
+#login-modal {
+  background: var(--bg-base);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#login-modal .modal {
+  max-width: 380px;
+  padding: 40px 32px 28px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+#login-modal .modal-header { margin-bottom: 28px; }
+.login-logo-img {
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  border: none;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+}
+.login-brand-logo { margin-bottom: 20px; }
+#login-modal .modal-header h2 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+#login-modal .subtitle { font-size: 15px; margin-top: 6px; }
+#login-modal .form-group { margin-bottom: 0; }
+#login-modal .form-group > label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); /* placeholder đã đủ, label giữ cho trình đọc màn hình */
+}
+/* Hai ô dính nhau thành một khối như ô đăng nhập Apple ID */
+#login-account-fields,
+#login-secret-fields {
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg-card);
+  border: 0.5px solid var(--border-glass);
+  margin-bottom: 16px;
+}
+#login-modal input {
+  height: 48px;
+  padding: 0 16px;
+  font-size: 16px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#login-account-fields .form-group + .form-group { border-top: 0.5px solid var(--border-glass); }
+#login-modal input:focus { background: rgba(10, 132, 255, 0.08); box-shadow: none; }
+#login-modal .btn-block { height: 44px; font-size: 15px; border-radius: 12px; }
+.link-btn {
+  display: block;
+  margin: 16px auto 0;
+  background: none;
+  border: none;
+  color: var(--primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.link-btn:hover { color: var(--primary-hover); text-decoration: underline; }
+
+/* ---- Nút ---- */
+.btn {
+  font-family: inherit;
+  font-weight: 500;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  border-radius: 8px;
+  border: none;
+  box-shadow: none;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+.btn:active { opacity: 0.75; }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-hover); box-shadow: none; transform: none; }
+.btn-secondary, .btn-outline { background: var(--bg-fill); color: var(--text-main); border: none; }
+.btn-secondary:hover, .btn-outline:hover { background: rgba(118, 118, 128, 0.36); }
+.btn-danger { background: var(--danger); }
+.btn-icon { border-radius: 8px; }
+.btn-icon:hover, .btn-icon:focus-visible { background: var(--bg-fill-soft); }
+
+/* ---- Ô nhập ---- */
+label { font-size: 13px; font-weight: 500; color: var(--text-muted); }
+input[type="text"], input[type="password"], input[type="number"], input[type="email"], select, textarea {
+  background: var(--bg-fill-soft);
+  border: 0.5px solid transparent;
+  border-radius: 8px;
+  font-size: 14px;
+}
+input:hover, select:hover, textarea:hover { border-color: transparent; }
+input:focus, select:focus, textarea:focus {
+  border-color: transparent;
+  background: var(--bg-fill-soft);
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.5);
+}
+select option { background: var(--bg-elevated); }
+input[type="file"] { font: inherit; font-size: 13px; color: var(--text-muted); }
+
+/* ---- Thanh trên + thống kê ---- */
+.topbar { padding: 14px 20px; }
+.brand-icon { width: 40px; height: 40px; border-radius: 10px; border: none; background: transparent; }
+.brand-title { font-size: 17px; font-weight: 600; color: var(--text-main); }
+.stat-card { box-shadow: none; }
+.stat-card:hover { transform: none; background: var(--bg-card); }
+.stat-label { color: var(--text-muted); font-weight: 500; text-transform: none; letter-spacing: 0; }
+.stat-value { font-weight: 600; letter-spacing: -0.02em; }
+
+/* ---- Tab dạng segmented control ---- */
+.main-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border: none;
+  border-radius: 9px;
+  background: var(--bg-fill-soft);
+}
+.main-tab {
+  border: none;
+  border-radius: 7px;
+  padding: 6px 14px;
+  margin: 0;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-main);
+  background: transparent;
+}
+.main-tab.active { background: #636366; color: #fff; border-bottom-color: transparent; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+
+/* ---- Bảng ---- */
+.licenses-table th {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border-bottom: 0.5px solid var(--border-glass);
+}
+.licenses-table td { border-bottom: 0.5px solid var(--border-glass); }
+.licenses-table tr:hover td { background: rgba(255, 255, 255, 0.03); }
+.link { color: var(--primary); font-weight: 500; }
+.search-box { border-radius: 8px; background: var(--bg-fill-soft); border: none; }
+.search-box:focus-within { box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.5); border-color: transparent; }
+.search-box input { background: transparent; box-shadow: none !important; }
+
+/* ---- Hộp thoại ---- */
+.modal-overlay { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+.modal { background: var(--bg-elevated); border: 0.5px solid var(--border-glass); border-radius: 14px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+.modal-header h2, #dialog .modal-header h2, .confirm-box h2 { font-weight: 600; color: var(--text-main); }
+#dialog .modal-header { border-bottom: 0.5px solid var(--border-glass); }
+.preset-pills { border-radius: 9px; background: var(--bg-fill-soft); }
+.preset-pill { border-radius: 7px; }
+.preset-pill.active { background: #636366; }
+.row-menu { background: var(--bg-elevated); border: 0.5px solid var(--border-glass); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+.row-menu-item { border-radius: 6px; }
+.row-menu-item:hover, .row-menu-item:focus-visible { background: var(--primary); color: #fff; }
+.row-menu-item.danger { color: var(--danger); }
+.row-menu-item.danger:hover { background: var(--danger); color: #fff; }
+.role-badge { font-weight: 500; }
+.toast { border-radius: 12px; background: var(--bg-elevated); border: 0.5px solid var(--border-glass); }

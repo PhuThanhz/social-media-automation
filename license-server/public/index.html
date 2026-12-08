@@ -5,9 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PhuSocial — Quản Lý Bản Quyền</title>
   <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -19,28 +16,27 @@
           <div class="login-brand-logo">
             <img src="logo.png" alt="PhuSocial Logo" class="login-logo-img">
           </div>
-          <div class="logo-badge">PHUSOCIAL GUARD</div>
-          <h2>Đăng Nhập Quản Trị</h2>
-          <p class="subtitle">Đăng nhập bằng tài khoản admin được cấp</p>
+          <h2>PhuSocial Guard</h2>
+          <p class="subtitle">Đăng nhập để quản lý bản quyền</p>
         </div>
         <form id="login-form">
           <div id="login-account-fields">
             <div class="form-group">
               <label>Tên đăng nhập</label>
-              <input type="text" id="login-username" autocomplete="username">
+              <input type="text" id="login-username" autocomplete="username" placeholder="Tên đăng nhập">
             </div>
             <div class="form-group">
               <label>Mật khẩu</label>
-              <input type="password" id="login-password" autocomplete="current-password">
+              <input type="password" id="login-password" autocomplete="current-password" placeholder="Mật khẩu">
             </div>
           </div>
           <div id="login-secret-fields" class="hidden">
             <div class="form-group">
               <label>Admin Secret (quyền Chủ)</label>
-              <input type="password" id="login-secret" autocomplete="off">
+              <input type="password" id="login-secret" autocomplete="off" placeholder="Admin Secret">
             </div>
           </div>
-          <button type="submit" class="btn btn-primary btn-block">Đăng Nhập</button>
+          <button type="submit" class="btn btn-primary btn-block">Đăng nhập</button>
           <button type="button" id="login-toggle-mode" class="link-btn">Đăng nhập bằng Admin Secret</button>
         </form>
       </div>
