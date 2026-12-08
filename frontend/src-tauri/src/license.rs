@@ -180,6 +180,12 @@ pub async fn refresh(app: &AppHandle) -> LicenseState {
             }
             Err(e) => LicenseState::invalid(e, Some(hwid)),
         },
+        // Server không tìm thấy key (VPS mất/đổi DB) không phải lỗi của khách: giữ token cũ,
+        // dùng tiếp tới hết hạn offline thay vì xoá key và đóng app hàng loạt.
+        Some(r) if r.valid == Some(false) && r.status.as_deref() == Some("NOT_FOUND") => {
+            eprintln!("[License] Server báo NOT_FOUND, giữ token offline: {:?}", r.message);
+            local_status(app)
+        }
         Some(r) if r.valid == Some(false) => {
             delete_token(app);
             let mut state = LicenseState::invalid(
