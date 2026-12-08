@@ -16745,3 +16745,55 @@ body .sidebar-account.ant-dropdown-open { border-color: rgba(255, 255, 255, .22)
 .public-shell:has(.ap-home) .public-login-link:hover { color: #fff !important; }
 .public-shell:has(.ap-home) .public-nav a::after { display: none !important; }
 .public-shell:has(.ap-home) .public-footer { background: #000 !important; border-top: 0.5px solid rgba(255, 255, 255, .12) !important; }
+
+/* Trang chủ: ánh màu dịu (xanh / ngọc / tím theo logo) phía sau + thẻ kính mờ */
+.ap-home { position: relative; isolation: isolate; overflow: hidden; }
+.ap-home::before,
+.ap-home::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  filter: blur(110px);
+  pointer-events: none;
+}
+.ap-home::before {
+  width: 720px; height: 720px;
+  top: -260px; left: 50%;
+  transform: translateX(-75%);
+  background: radial-gradient(circle, rgba(10, 132, 255, .52), rgba(10, 132, 255, 0) 70%);
+}
+.ap-home::after {
+  width: 640px; height: 640px;
+  bottom: -280px; left: 50%;
+  transform: translateX(5%);
+  background: radial-gradient(circle, rgba(124, 92, 255, .46), rgba(100, 210, 255, .16) 45%, rgba(0, 0, 0, 0) 72%);
+}
+.ap-home-hero { position: relative; }
+.ap-home-hero::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 380px; height: 380px;
+  top: -60px; left: 50%;
+  transform: translateX(-10%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(100, 210, 255, .32), rgba(100, 210, 255, 0) 70%);
+  filter: blur(80px);
+  pointer-events: none;
+}
+.ap-home-icon { box-shadow: 0 0 0 0.5px rgba(255, 255, 255, .18), 0 20px 60px rgba(10, 132, 255, .35); }
+.ap-home-features { grid-template-columns: repeat(3, minmax(0, 240px)); gap: 16px; }
+.ap-home-features article {
+  padding: 22px 20px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .06);
+  border: 0.5px solid rgba(255, 255, 255, .14);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+.ap-btn-primary { box-shadow: 0 8px 24px rgba(10, 132, 255, .35); }
+@media (max-width: 640px) {
+  .ap-home-features { grid-template-columns: 1fr; width: 100%; max-width: 320px; }
+}
