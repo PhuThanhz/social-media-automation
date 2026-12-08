@@ -38,6 +38,34 @@ public class SourceTemplateService {
         }
     }
 
+    /** Dấu phiên bản của bộ mặc định (đổi file json → các máy tự bổ sung phần mới một lần). */
+    public String defaultTemplateVersion() {
+        try (var in = getClass().getResourceAsStream("/default-source-template.json")) {
+            if (in == null) return "";
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(in.readAllBytes());
+            return java.util.HexFormat.of().formatHex(hash, 0, 8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * Bắt buộc mọi máy có đủ tuyến + nguồn mặc định: nạp bổ sung (không xoá / ghi đè gì của khách)
+     * mỗi khi bộ mặc định đổi phiên bản. Trả về số mục đã thêm, hoặc null nếu phiên bản này đã nạp.
+     */
+    @Transactional
+    public Map<String, Integer> ensureDefaultTemplate(AppSettingRepository settings) {
+        String version = defaultTemplateVersion();
+        if (version.isEmpty()) return null;
+        String key = "source_template.default_applied";
+        if (settings.findById(key).map(AppSetting::getValue).filter(version::equals).isPresent()) return null;
+        Map<String, Object> data = defaultTemplate();
+        if (data.isEmpty()) return null;
+        Map<String, Integer> added = apply(data);
+        settings.save(new AppSetting(key, version));
+        return added;
+    }
+
     public boolean hasLanes() {
         return laneRepository.count() > 0;
     }
