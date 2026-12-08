@@ -17065,3 +17065,8 @@ body .ant-modal.apple-sheet-modal .ant-modal-content {
   color: #ffb4ae; background: rgba(255, 69, 58, .12); border: 0.5px solid rgba(255, 69, 58, .4); border-radius: 12px;
   word-break: break-word;
 }
+
+/* Phiên bản app trong thẻ tài khoản */
+.udm-version { margin-top: 2px; font-size: 11px; color: rgba(48, 209, 88, .85); }
+.udm-version.has-update { color: #ffd60a; }
+.sidebar-account-update { color: #ffd60a; }

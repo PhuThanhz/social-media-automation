@@ -92,7 +92,7 @@ const pageMeta: Record<string, { title: string; description: string }> = {
 };
 
 import { isTauri } from '../../services/license.service';
-import AppVersion from './AppVersion';
+import { useAppVersion } from './AppVersion';
 import QuickUpdateCookieModal from '../modals/QuickUpdateCookieModal';
 
 const DashboardLayout = () => {
@@ -226,6 +226,8 @@ const DashboardLayout = () => {
     enabled: isTauri(),
     staleTime: 60_000,
   });
+  const appVersion = useAppVersion();
+  const roleLabel = isTauri() ? `Desktop · ${appVersion.label}` : 'Quản trị viên';
   const profileName = isTauri() ? desktopMe?.displayName || desktopMe?.login || '' : 'Phú Admin';
   const profileInitials = profileName.split(/\s+/).filter(Boolean).slice(-2).map((w) => w[0]).join('').toUpperCase() || 'U';
 
@@ -240,7 +242,12 @@ const DashboardLayout = () => {
         <span className="udm-avatar">{profileInitials}</span>
         <div className="udm-who">
           <div className="udm-name">{profileName}</div>
-          <div className="udm-role">{isTauri() ? 'Bản quyền Desktop' : 'Quản trị viên'}</div>
+          <div className="udm-role">{roleLabel}</div>
+          {isTauri() && (
+            <div className={`udm-version ${appVersion.latest ? 'has-update' : ''}`}>
+              {appVersion.latest ? `Có bản ${appVersion.latest} — mở lại app để cập nhật` : 'Đang dùng bản mới nhất'}
+            </div>
+          )}
         </div>
       </div>
 
@@ -274,7 +281,6 @@ const DashboardLayout = () => {
         </button>
       </div>
 
-      <AppVersion className="udm-version" />
     </div>
   );
 
@@ -509,7 +515,10 @@ const DashboardLayout = () => {
               <>
                 <span className="sidebar-account-who">
                   <span className="sidebar-account-name">{profileName}</span>
-                  <span className="sidebar-account-role">{isTauri() ? 'Bản quyền Desktop' : 'Quản trị viên'}</span>
+                  <span className="sidebar-account-role">
+                    {roleLabel}
+                    {appVersion.latest && <span className="sidebar-account-update"> · có bản mới</span>}
+                  </span>
                 </span>
                 <span className="sidebar-account-caret" aria-hidden="true">
                   <UpOutlined />

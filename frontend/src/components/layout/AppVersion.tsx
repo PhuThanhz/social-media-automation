@@ -7,10 +7,9 @@ import { isTauri } from '../../services/license.service';
  * Số phiên bản + giờ build, hiện ở cuối menu để biết máy người dùng đã cập nhật chưa.
  * Desktop: đọc phiên bản đang cài (getVersion) và hỏi bộ cập nhật xem có bản mới hơn không.
  */
-export default function AppVersion({ compact = false, className = '' }: { compact?: boolean; className?: string }) {
+export function useAppVersion() {
   const [version, setVersion] = useState<string>(__APP_VERSION__);
   const [latest, setLatest] = useState<string | null>(null);
-  const builtAt = dayjs(__BUILD_TIME__);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -35,6 +34,13 @@ export default function AppVersion({ compact = false, className = '' }: { compac
       cancelled = true;
     };
   }, []);
+
+  return { version, latest, label: version === 'dev' ? 'Bản dev' : `v${version}` };
+}
+
+export default function AppVersion({ compact = false, className = '' }: { compact?: boolean; className?: string }) {
+  const { version, latest } = useAppVersion();
+  const builtAt = dayjs(__BUILD_TIME__);
 
   const label = version === 'dev' ? 'Bản dev' : `v${version}`;
   const tip = [
