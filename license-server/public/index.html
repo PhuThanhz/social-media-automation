@@ -86,6 +86,7 @@
       <nav class="main-tabs">
         <button class="main-tab active" data-tab="licenses">Key bản quyền</button>
         <button class="main-tab" data-tab="customers">Khách hàng</button>
+        <button class="main-tab" data-tab="templates">Template nguồn</button>
         <button class="main-tab" data-tab="admins" data-min-role="OWNER">Tài khoản admin</button>
         <button class="main-tab" data-tab="logs">Nhật ký</button>
       </nav>
@@ -153,6 +154,29 @@
               </tr>
             </thead>
             <tbody id="customers-tbody"></tbody>
+          </table>
+        </div>
+      </main>
+
+      <!-- Tab: Template nguồn -->
+      <main id="tab-templates" class="main-card glass-card tab-panel hidden">
+        <div class="table-header-bar">
+          <div class="subtitle">Trong app: Săn bài Viral → Xuất template, rồi tải file lên đây và gán cho khách hàng. App của khách tự nạp sẵn tuyến, nguồn, chủ đề và nhóm.</div>
+          <button id="btn-add-template" class="btn btn-primary" data-min-role="STAFF">+ Thêm Template</button>
+        </div>
+        <div class="table-responsive">
+          <table class="licenses-table">
+            <thead>
+              <tr>
+                <th>Template</th>
+                <th>Nội Dung</th>
+                <th>Khách Dùng</th>
+                <th>Phiên Bản</th>
+                <th>Cập Nhật</th>
+                <th style="text-align: right;">Thao Tác</th>
+              </tr>
+            </thead>
+            <tbody id="templates-tbody"></tbody>
           </table>
         </div>
       </main>

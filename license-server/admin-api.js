@@ -82,6 +82,15 @@ async function migrate(db) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       last_login_at DATETIME
     );
+    CREATE TABLE IF NOT EXISTS source_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      description TEXT,
+      data TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE IF NOT EXISTS admin_sessions (
       token_hash TEXT PRIMARY KEY,
       admin_id INTEGER NOT NULL,
@@ -95,7 +104,8 @@ async function migrate(db) {
       if (!existing.includes(col)) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
     }
   };
-  await addColumns('licenses', [['customer_id', 'INTEGER'], ['max_users', 'INTEGER DEFAULT 1']]);
+  await addColumns('licenses', [['customer_id', 'INTEGER'], ['max_users', 'INTEGER DEFAULT 1'], ['template_id', 'INTEGER']]);
+  await addColumns('customers', [['template_id', 'INTEGER']]);
   await addColumns('audit_logs', [['actor', 'TEXT']]);
 
   // Key cũ chưa gắn khách → tạo hồ sơ khách theo tên đã nhập
@@ -342,7 +352,8 @@ module.exports = function mountAdminApi({ app, db, adminSecret, logAudit, genera
         (SELECT COUNT(*) FROM licenses l WHERE l.customer_id = c.id AND l.status = 'ACTIVE') AS active_count,
         (SELECT MIN(l.expires_at) FROM licenses l WHERE l.customer_id = c.id AND l.status = 'ACTIVE' AND l.expires_at IS NOT NULL) AS next_expiry,
         (SELECT MAX(l.last_ping_at) FROM licenses l WHERE l.customer_id = c.id) AS last_seen,
-        (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.customer_id = c.id) AS total_paid
+        (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.customer_id = c.id) AS total_paid,
+        (SELECT t.name FROM source_templates t WHERE t.id = c.template_id) AS template_name
       FROM customers c ORDER BY c.id DESC
     `).all()).map((c) => fixTimes(c, ['created_at', 'last_seen']));
     res.json({ success: true, customers });
@@ -371,13 +382,14 @@ module.exports = function mountAdminApi({ app, db, adminSecret, logAudit, genera
     zalo: str(body?.zalo, 60) || null,
     email: str(body?.email, 120) || null,
     notes: str(body?.notes, 500) || null,
+    template_id: intInRange(body?.template_id, 1, Number.MAX_SAFE_INTEGER),
   });
 
   app.post('/api/admin/customers', STAFF, async (req, res) => {
     const c = customerFields(req.body);
     if (!c.name) return res.status(400).json({ success: false, message: 'Vui lòng nhập tên khách hàng' });
-    const id = (await db.prepare('INSERT INTO customers (name, phone, zalo, email, notes) VALUES (?, ?, ?, ?, ?)')
-      .run(c.name, c.phone, c.zalo, c.email, c.notes)).lastInsertRowid;
+    const id = (await db.prepare('INSERT INTO customers (name, phone, zalo, email, notes, template_id) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(c.name, c.phone, c.zalo, c.email, c.notes, c.template_id)).lastInsertRowid;
     audit(req, null, 'CUSTOMER_CREATE', null, c.name);
     res.json({ success: true, message: 'Đã thêm khách hàng', id });
   });
@@ -387,8 +399,8 @@ module.exports = function mountAdminApi({ app, db, adminSecret, logAudit, genera
     if (!existing) return res.status(404).json({ success: false, message: 'Không tìm thấy khách hàng' });
     const c = customerFields({ ...existing, ...req.body });
     if (!c.name) return res.status(400).json({ success: false, message: 'Tên khách hàng không được trống' });
-    await db.prepare('UPDATE customers SET name = ?, phone = ?, zalo = ?, email = ?, notes = ? WHERE id = ?')
-      .run(c.name, c.phone, c.zalo, c.email, c.notes, existing.id);
+    await db.prepare('UPDATE customers SET name = ?, phone = ?, zalo = ?, email = ?, notes = ?, template_id = ? WHERE id = ?')
+      .run(c.name, c.phone, c.zalo, c.email, c.notes, c.template_id, existing.id);
     // Tên hiển thị trên key đi theo hồ sơ khách (cũng là tên trong token gửi xuống app)
     await db.prepare('UPDATE licenses SET client_name = ? WHERE customer_id = ?').run(c.name, existing.id);
     audit(req, null, 'CUSTOMER_UPDATE', null, c.name);
@@ -405,6 +417,87 @@ module.exports = function mountAdminApi({ app, db, adminSecret, logAudit, genera
     await db.prepare('DELETE FROM customers WHERE id = ?').run(existing.id);
     audit(req, null, 'CUSTOMER_DELETE', null, existing.name);
     res.json({ success: true, message: 'Đã xóa khách hàng' });
+  });
+
+  // ===== Template nguồn theo công ty (file xuất từ app: Săn bài Viral → Xuất template) =====
+  const TEMPLATE_FORMAT = 'phusocial-source-template';
+  const templateStats = (data) => {
+    try {
+      const d = typeof data === 'string' ? JSON.parse(data) : data;
+      const lanes = Array.isArray(d.lanes) ? d.lanes : [];
+      return {
+        lanes: lanes.length,
+        sources: lanes.reduce((n, l) => n + (Array.isArray(l.sources) ? l.sources.length : 0), 0)
+          + (Array.isArray(d.unassignedSources) ? d.unassignedSources.length : 0),
+        topics: Array.isArray(d.topics) ? d.topics.length : 0,
+        groups: Array.isArray(d.groups) ? d.groups.length : 0,
+      };
+    } catch {
+      return { lanes: 0, sources: 0, topics: 0, groups: 0 };
+    }
+  };
+  const parseTemplateData = (raw) => {
+    let d = raw;
+    if (typeof d === 'string') {
+      try { d = JSON.parse(d); } catch { return null; }
+    }
+    return d && typeof d === 'object' && d.format === TEMPLATE_FORMAT ? d : null;
+  };
+
+  app.get('/api/admin/templates', VIEWER, async (req, res) => {
+    const rows = await db.prepare(`
+      SELECT t.*, (SELECT COUNT(*) FROM customers c WHERE c.template_id = t.id) AS customer_count
+      FROM source_templates t ORDER BY t.id DESC
+    `).all();
+    const templates = rows.map(({ data, ...t }) => fixTimes({ ...t, stats: templateStats(data) }, ['created_at', 'updated_at']));
+    res.json({ success: true, templates });
+  });
+
+  app.get('/api/admin/templates/:id', VIEWER, async (req, res) => {
+    const t = await db.prepare('SELECT * FROM source_templates WHERE id = ?').get(req.params.id);
+    if (!t) return res.status(404).json({ success: false, message: 'Không tìm thấy template' });
+    res.json({ success: true, template: { ...fixTimes(t, ['created_at', 'updated_at']), data: JSON.parse(t.data) } });
+  });
+
+  app.post('/api/admin/templates', STAFF, async (req, res) => {
+    const name = str(req.body?.name, 120);
+    const data = parseTemplateData(req.body?.data);
+    if (!name) return res.status(400).json({ success: false, message: 'Vui lòng nhập tên template' });
+    if (!data) return res.status(400).json({ success: false, message: 'File không phải template nguồn PhuSocial' });
+    const id = (await db.prepare('INSERT INTO source_templates (name, description, data) VALUES (?, ?, ?)')
+      .run(name, str(req.body?.description, 500) || null, JSON.stringify(data))).lastInsertRowid;
+    audit(req, null, 'TEMPLATE_CREATE', null, name);
+    res.json({ success: true, message: 'Đã tạo template', id });
+  });
+
+  // Đổi tên / mô tả; gửi kèm data mới thì tăng version → máy khách tự bổ sung phần mới ở lần đồng bộ sau
+  app.patch('/api/admin/templates/:id', STAFF, async (req, res) => {
+    const t = await db.prepare('SELECT * FROM source_templates WHERE id = ?').get(req.params.id);
+    if (!t) return res.status(404).json({ success: false, message: 'Không tìm thấy template' });
+    const name = str(req.body?.name, 120) || t.name;
+    const description = req.body?.description !== undefined ? (str(req.body.description, 500) || null) : t.description;
+    let data = t.data;
+    let version = t.version;
+    if (req.body?.data !== undefined) {
+      const parsed = parseTemplateData(req.body.data);
+      if (!parsed) return res.status(400).json({ success: false, message: 'File không phải template nguồn PhuSocial' });
+      data = JSON.stringify(parsed);
+      version += 1;
+    }
+    await db.prepare('UPDATE source_templates SET name = ?, description = ?, data = ?, version = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(name, description, data, version, t.id);
+    audit(req, null, 'TEMPLATE_UPDATE', null, `${name} v${version}`);
+    res.json({ success: true, message: version > t.version ? `Đã cập nhật template (v${version})` : 'Đã lưu template' });
+  });
+
+  app.delete('/api/admin/templates/:id', OWNER, async (req, res) => {
+    const t = await db.prepare('SELECT * FROM source_templates WHERE id = ?').get(req.params.id);
+    if (!t) return res.status(404).json({ success: false, message: 'Không tìm thấy template' });
+    await db.prepare('UPDATE customers SET template_id = NULL WHERE template_id = ?').run(t.id);
+    await db.prepare('UPDATE licenses SET template_id = NULL WHERE template_id = ?').run(t.id);
+    await db.prepare('DELETE FROM source_templates WHERE id = ?').run(t.id);
+    audit(req, null, 'TEMPLATE_DELETE', null, t.name);
+    res.json({ success: true, message: 'Đã xóa template' });
   });
 
   // ===== Tài khoản admin (chỉ Chủ) =====

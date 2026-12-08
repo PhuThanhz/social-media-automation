@@ -43,6 +43,7 @@ public class DesktopUsersController {
     private final JwtTokenProvider jwtTokenProvider;
     private final DesktopLicense license;
     private final DesktopDefaultGroups defaultGroups;
+    private final DesktopTemplateSync templateSync;
 
     private static ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {
         return ResponseEntity.status(status).body(Map.of("success", false, "message", message));
@@ -146,6 +147,16 @@ public class DesktopUsersController {
         owner.setDisabled(false);
         userRepository.save(owner);
         return ResponseEntity.ok(Map.of("success", true, "login", owner.getEmail(), "accessToken", tokenFor(owner)));
+    }
+
+    /** Đồng bộ ngay template nguồn công ty (admin vừa gán/sửa template). */
+    @PostMapping("/template/sync")
+    public ResponseEntity<?> syncTemplate() {
+        try {
+            return ResponseEntity.ok(templateSync.sync());
+        } catch (Exception e) {
+            return error(HttpStatus.BAD_GATEWAY, "Không lấy được template: " + e.getMessage());
+        }
     }
 
     @GetMapping("/me")

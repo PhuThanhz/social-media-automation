@@ -1,0 +1,227 @@
+package com.autopost.saas.service;
+
+import com.autopost.saas.entity.*;
+import com.autopost.saas.repository.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.*;
+
+/**
+ * Template nguồn theo công ty: gói tuyến (từ khoá + lịch quét) + nguồn FB/Reddit/RSS + chủ đề Tin nóng
+ * + nhóm FB mặc định thành một JSON. Xuất từ máy đã thiết lập sẵn, nạp vào máy khách.
+ * Nạp kiểu bổ sung: không xoá, không ghi đè những gì khách đã chỉnh.
+ */
+@Service
+@RequiredArgsConstructor
+public class SourceTemplateService {
+
+    public static final String FORMAT = "phusocial-source-template";
+    private static final String GROUP_PLATFORM = "FACEBOOK_GROUP";
+
+    private final ContentLaneRepository laneRepository;
+    private final ViralSourceRepository sourceRepository;
+    private final ContentTopicRepository topicRepository;
+    private final SocialAccountRepository socialAccountRepository;
+    private final UserRepository userRepository;
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> export(User user) {
+        List<ViralSource> sources = sourceRepository.findAll();
+        Map<Long, List<Map<String, Object>>> byLane = new HashMap<>();
+        List<Map<String, Object>> unassigned = new ArrayList<>();
+        for (ViralSource s : sources) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", s.getName());
+            m.put("url", s.getUrl());
+            m.put("type", s.getType());
+            m.put("category", s.getCategory());
+            m.put("description", s.getDescription());
+            m.put("logoUrl", s.getLogoUrl());
+            m.put("autoScan", s.getAutoScan());
+            if (s.getLaneId() == null) unassigned.add(m);
+            else byLane.computeIfAbsent(s.getLaneId(), k -> new ArrayList<>()).add(m);
+        }
+
+        List<Map<String, Object>> lanes = new ArrayList<>();
+        laneRepository.findAll().stream()
+                .sorted(Comparator.comparing(l -> l.getSortOrder() == null ? 0 : l.getSortOrder()))
+                .forEach(l -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("name", l.getName());
+                    m.put("keywords", l.getKeywords());
+                    m.put("scanIntervalHours", l.getScanIntervalHours());
+                    m.put("autoScan", l.getAutoScan());
+                    m.put("sources", byLane.getOrDefault(l.getId(), List.of()));
+                    lanes.add(m);
+                });
+
+        List<Map<String, Object>> topics = topicRepository.findAll().stream().map(t -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", t.getName());
+            m.put("groupName", t.getGroupName());
+            m.put("keywords", t.getKeywords());
+            m.put("feedUrls", t.getFeedUrls());
+            m.put("autoScan", t.getAutoScan());
+            return m;
+        }).toList();
+
+        List<Map<String, Object>> groups = user == null ? List.of()
+                : socialAccountRepository.findByUserIdAndPlatform(user.getId(), GROUP_PLATFORM).stream()
+                .filter(g -> g.getPlatformAccountId() != null)
+                .map(g -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("name", g.getPageName());
+                    m.put("groupId", g.getPlatformAccountId());
+                    return m;
+                }).toList();
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("format", FORMAT);
+        out.put("formatVersion", 1);
+        out.put("exportedAt", LocalDateTime.now().toString());
+        out.put("lanes", lanes);
+        out.put("unassignedSources", unassigned);
+        out.put("topics", topics);
+        out.put("groups", groups);
+        return out;
+    }
+
+    /** Nạp template vào máy này (bổ sung). Trả về số mục đã thêm. */
+    @Transactional
+    public Map<String, Integer> apply(Map<String, Object> data) {
+        int lanesAdded = 0, sourcesAdded = 0, topicsAdded = 0, groupsAdded = 0;
+
+        Map<String, ContentLane> laneByName = new HashMap<>();
+        laneRepository.findAll().forEach(l -> laneByName.put(key(l.getName()), l));
+        int sortOrder = laneRepository.findAll().stream()
+                .mapToInt(l -> l.getSortOrder() == null ? 0 : l.getSortOrder()).max().orElse(0);
+
+        for (Map<String, Object> l : maps(data.get("lanes"))) {
+            String name = str(l.get("name"));
+            if (name == null) continue;
+            ContentLane lane = laneByName.get(key(name));
+            if (lane == null) {
+                lane = ContentLane.builder()
+                        .name(name)
+                        .keywords(str(l.get("keywords")))
+                        .scanIntervalHours(intOrNull(l.get("scanIntervalHours")))
+                        .autoScan(bool(l.get("autoScan"), true))
+                        .sortOrder(++sortOrder)
+                        .build();
+                // Lịch quét riêng: đếm từ lúc nạp, không quét dồn ngay khi vừa cài
+                if (lane.getScanIntervalHours() != null) lane.setLastScanAt(LocalDateTime.now());
+                lane = laneRepository.save(lane);
+                laneByName.put(key(name), lane);
+                lanesAdded++;
+            } else if (str(lane.getKeywords()) == null && str(l.get("keywords")) != null) {
+                lane.setKeywords(str(l.get("keywords")));
+                laneRepository.save(lane);
+            }
+            for (Map<String, Object> s : maps(l.get("sources"))) {
+                if (addSource(s, lane.getId())) sourcesAdded++;
+            }
+        }
+        for (Map<String, Object> s : maps(data.get("unassignedSources"))) {
+            if (addSource(s, null)) sourcesAdded++;
+        }
+
+        Set<String> topicNames = new HashSet<>();
+        topicRepository.findAll().forEach(t -> topicNames.add(key(t.getName())));
+        for (Map<String, Object> t : maps(data.get("topics"))) {
+            String name = str(t.get("name"));
+            if (name == null || topicNames.contains(key(name))) continue;
+            ContentTopic topic = ContentTopic.builder()
+                    .name(name)
+                    .groupName(str(t.get("groupName")))
+                    .keywords(str(t.get("keywords")))
+                    .feedUrls(str(t.get("feedUrls")))
+                    .autoScan(bool(t.get("autoScan"), true))
+                    .build();
+            topicRepository.save(topic);
+            topicNames.add(key(name));
+            topicsAdded++;
+        }
+
+        List<Map<String, Object>> groups = maps(data.get("groups"));
+        if (!groups.isEmpty()) {
+            for (User user : userRepository.findAll()) {
+                for (Map<String, Object> g : groups) {
+                    String groupId = str(g.get("groupId"));
+                    if (groupId == null) continue;
+                    if (socialAccountRepository.findByUserIdAndPlatformAndPlatformAccountId(user.getId(), GROUP_PLATFORM, groupId).isPresent()) continue;
+                    SocialAccount acc = new SocialAccount();
+                    acc.setUser(user);
+                    acc.setPlatform(GROUP_PLATFORM);
+                    acc.setPageName(Optional.ofNullable(str(g.get("name"))).orElse(groupId));
+                    acc.setPlatformAccountId(groupId);
+                    acc.setTokenStatus("OK");
+                    socialAccountRepository.save(acc);
+                    groupsAdded++;
+                }
+            }
+        }
+
+        Map<String, Integer> result = new LinkedHashMap<>();
+        result.put("lanes", lanesAdded);
+        result.put("sources", sourcesAdded);
+        result.put("topics", topicsAdded);
+        result.put("groups", groupsAdded);
+        return result;
+    }
+
+    private boolean addSource(Map<String, Object> s, Long laneId) {
+        String url = str(s.get("url"));
+        if (url == null) return false;
+        Optional<ViralSource> existing = sourceRepository.findByUrl(url);
+        if (existing.isPresent()) {
+            ViralSource src = existing.get();
+            if (src.getLaneId() == null && laneId != null) {
+                src.setLaneId(laneId);
+                sourceRepository.save(src);
+            }
+            return false;
+        }
+        ViralSource src = ViralSource.builder()
+                .name(Optional.ofNullable(str(s.get("name"))).orElse(url))
+                .url(url)
+                .type(str(s.get("type")))
+                .category(str(s.get("category")))
+                .description(str(s.get("description")))
+                .logoUrl(str(s.get("logoUrl")))
+                .autoScan(bool(s.get("autoScan"), true))
+                .laneId(laneId)
+                .build();
+        sourceRepository.save(src);
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> maps(Object raw) {
+        if (!(raw instanceof List<?> list)) return List.of();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Object o : list) if (o instanceof Map<?, ?> m) out.add((Map<String, Object>) m);
+        return out;
+    }
+
+    private static String key(String s) {
+        return s == null ? "" : s.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String str(Object o) {
+        if (o == null) return null;
+        String s = o.toString().trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    private static Integer intOrNull(Object o) {
+        if (o == null) return null;
+        try { return Math.max(1, Integer.parseInt(o.toString().trim())); } catch (NumberFormatException e) { return null; }
+    }
+
+    private static boolean bool(Object o, boolean def) {
+        return o == null ? def : Boolean.parseBoolean(o.toString());
+    }
+}

@@ -329,6 +329,7 @@ fn boot(app: &AppHandle, services: &Services) -> Result<(), String> {
             .env("APP_JWT_SECRET", &jwt_secret)
             .env("LICENSE_PUBLIC_KEY", crate::license::PUBLIC_KEY)
             .env("DESKTOP_HWID", &hwid)
+            .env("LICENSE_SERVER_URL", crate::license::SERVER_URL)
             .env("PARENT_PID", &parent_pid)
             .env("FFMPEG_PATH", &ffmpeg)
             .current_dir(p.data.join("backend"))

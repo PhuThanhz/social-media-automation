@@ -9,6 +9,7 @@ const AUTH_KEY = 'zutter_admin_auth';
 let auth = JSON.parse(sessionStorage.getItem(AUTH_KEY) || 'null'); // { type: 'bearer' | 'secret', value, admin }
 let licenses = [];
 let customers = [];
+let templates = [];
 let licenseFilter = 'ALL';
 let activeTab = 'licenses';
 localStorage.removeItem('zutter_admin_secret'); // bản cũ lưu secret vĩnh viễn
@@ -132,9 +133,14 @@ $('btn-refresh').addEventListener('click', () => reloadAll());
 async function reloadAll() {
   if (!auth) return;
   try {
-    const [lic, cus] = await Promise.all([api('GET', '/api/admin/licenses'), api('GET', '/api/admin/customers')]);
+    const [lic, cus, tpl] = await Promise.all([
+      api('GET', '/api/admin/licenses'),
+      api('GET', '/api/admin/customers'),
+      api('GET', '/api/admin/templates').catch(() => ({ templates: [] })), // server cũ chưa có API template
+    ]);
     licenses = lic.licenses;
     customers = cus.customers;
+    templates = tpl.templates;
     const s = lic.stats;
     $('stat-total').textContent = s.total;
     $('stat-active').textContent = s.active;
@@ -143,6 +149,7 @@ async function reloadAll() {
     $('stat-locked').textContent = s.locked;
     renderLicenses();
     renderCustomers();
+    renderTemplates();
     if (activeTab === 'logs') renderLogs((await api('GET', '/api/admin/logs')).logs);
     if (activeTab === 'admins' && can('OWNER')) renderAdmins((await api('GET', '/api/admin/admins')).admins);
   } catch (err) {
@@ -234,6 +241,7 @@ function renderCustomers() {
   $('customers-tbody').innerHTML = rows.map((c) => `
     <tr>
       <td><a class="link" data-action="customer" data-id="${c.id}">${esc(c.name)}</a>
+        ${c.template_name ? `<div class="small muted">Template: ${esc(c.template_name)}</div>` : ''}
         ${c.notes ? `<div class="small muted">${esc(c.notes)}</div>` : ''}</td>
       <td class="small">${[c.phone && `SĐT: ${esc(c.phone)}`, c.zalo && `Zalo: ${esc(c.zalo)}`, c.email && esc(c.email)].filter(Boolean).join('<br>') || '<span class="muted">—</span>'}</td>
       <td>${esc(c.active_count)} / ${esc(c.license_count)}</td>
@@ -247,6 +255,73 @@ function renderCustomers() {
     </tr>`).join('');
 }
 $('customer-search').addEventListener('input', renderCustomers);
+
+function templateSummary(st) {
+  return [`${st.lanes} tuyến`, `${st.sources} nguồn`, st.topics ? `${st.topics} chủ đề` : '', st.groups ? `${st.groups} nhóm FB` : '']
+    .filter(Boolean).join(' · ');
+}
+
+function renderTemplates() {
+  if (!templates.length) {
+    $('templates-tbody').innerHTML = '<tr><td colspan="6" class="loading-state">Chưa có template. Xuất từ app rồi bấm "+ Thêm Template".</td></tr>';
+    return;
+  }
+  $('templates-tbody').innerHTML = templates.map((t) => `
+    <tr>
+      <td><strong>${esc(t.name)}</strong>${t.description ? `<div class="small muted">${esc(t.description)}</div>` : ''}</td>
+      <td class="small">${esc(templateSummary(t.stats))}</td>
+      <td>${esc(t.customer_count)}</td>
+      <td>v${esc(t.version)}</td>
+      <td><div class="ago-text">${esc(ago(t.updated_at))}</div></td>
+      <td style="text-align:right"><div class="row-actions">
+        ${can('STAFF') ? `<button class="btn btn-sm btn-icon" data-action="menu" data-kind="template" data-id="${t.id}" aria-label="Thao tác khác" title="Thao tác khác">${DOTS_ICON}</button>` : ''}
+      </div></td>
+    </tr>`).join('');
+}
+
+// Đọc file .json xuất từ app (Săn bài Viral → Xuất template)
+async function readTemplateFile() {
+  const file = $('f-file')?.files?.[0];
+  if (!file) return undefined;
+  try {
+    const data = JSON.parse(await file.text());
+    if (data?.format !== 'phusocial-source-template') throw new Error();
+    return data;
+  } catch {
+    showToast('File không phải template nguồn PhuSocial (.json xuất từ app)', 5000);
+    throw new Error('bad file');
+  }
+}
+
+function openTemplateForm(t = null) {
+  openDialog({
+    title: t ? `Sửa template: ${t.name}` : 'Thêm Template Nguồn',
+    subtitle: t ? 'Chọn file mới để thay nội dung: máy khách sẽ tự bổ sung phần mới (không xoá gì của khách).' : '',
+    fields: [
+      { name: 'name', label: 'Tên template (VD: Công ty Y tế ABC)', value: t?.name, required: true },
+      { name: 'description', label: 'Mô tả', type: 'textarea', value: t?.description },
+      { name: 'file', label: t ? 'File template mới (bỏ trống nếu chỉ đổi tên)' : 'File template (.json)', type: 'file', required: !t },
+    ],
+    onSubmit: async (v) => {
+      const data = await readTemplateFile();
+      const body = { name: v.name, description: v.description };
+      if (data) body.data = data;
+      return t ? act('PATCH', `/api/admin/templates/${t.id}`, body) : act('POST', '/api/admin/templates', body);
+    },
+  });
+  $('f-file')?.setAttribute('accept', '.json,application/json');
+}
+$('btn-add-template').addEventListener('click', () => openTemplateForm());
+
+async function downloadTemplate(id) {
+  const { template: t } = await api('GET', `/api/admin/templates/${id}`);
+  const blob = new Blob([JSON.stringify(t.data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `template-${t.name.replace(/[^\p{L}\p{N}]+/gu, '-')}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 
 // ===== Admin =====
 function renderAdmins(admins) {
@@ -421,6 +496,13 @@ function menuItems(kind, el) {
       can('OWNER') ? sep + item('delete-customer', 'Xóa khách', 'danger') : '',
     ].join('');
   }
+  if (kind === 'template') {
+    return [
+      item('edit-template', 'Sửa / thay file'),
+      item('download-template', 'Tải file template'),
+      can('OWNER') ? sep + item('delete-template', 'Xóa template', 'danger') : '',
+    ].join('');
+  }
   if (kind === 'admin') {
     const active = el.dataset.active === '1';
     return `<button type="button" class="row-menu-item ${active ? 'danger' : ''}" data-action="toggle-admin" data-id="${id}" data-active="${el.dataset.active}">${active ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}</button>
@@ -547,8 +629,14 @@ function openCustomerForm(c = null) {
       { name: 'zalo', label: 'Zalo', value: c?.zalo },
       { name: 'email', label: 'Email', type: 'email', value: c?.email },
       { name: 'notes', label: 'Ghi chú', type: 'textarea', value: c?.notes },
+      { name: 'template_id', label: 'Template nguồn', type: 'select', value: c?.template_id ?? '',
+        options: [{ value: '', label: 'Không dùng template' }, ...templates.map((t) => ({ value: t.id, label: t.name }))],
+        hint: 'App của khách tự nạp sẵn tuyến + nguồn của template này (bổ sung, không xoá dữ liệu khách).' },
     ],
-    onSubmit: (v) => (c ? act('PATCH', `/api/admin/customers/${c.id}`, v) : act('POST', '/api/admin/customers', v)),
+    onSubmit: (v) => {
+      const body = { ...v, template_id: v.template_id ? Number(v.template_id) : null };
+      return c ? act('PATCH', `/api/admin/customers/${c.id}`, body) : act('POST', '/api/admin/customers', body);
+    },
   });
 }
 $('btn-add-customer').addEventListener('click', () => openCustomerForm());
@@ -656,6 +744,17 @@ document.addEventListener('click', async (e) => {
       })) act('DELETE', `/api/admin/customers/${id}`).catch(() => {});
       break;
     case 'create-for': closeDialog(); openCreateLicense(id); break;
+    case 'edit-template': openTemplateForm(templates.find((t) => t.id === id)); break;
+    case 'download-template': downloadTemplate(id).catch((err) => showToast(err.message)); break;
+    case 'delete-template': {
+      const t = templates.find((x) => x.id === id);
+      if (await confirmBox({
+        title: `Xóa template ${t?.name}?`,
+        message: `${t?.customer_count || 0} khách đang dùng sẽ được bỏ gán. Dữ liệu đã nạp vào máy khách vẫn giữ nguyên.`,
+        okLabel: 'Xóa template', danger: true,
+      })) act('DELETE', `/api/admin/templates/${id}`).catch(() => {});
+      break;
+    }
     case 'edit-admin': {
       const { admins } = await api('GET', '/api/admin/admins');
       openAdminForm(admins.find((a) => a.id === id));

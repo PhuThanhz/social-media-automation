@@ -30,6 +30,7 @@ import { schedulePayload, type ScheduleValue } from '../../components/common/pos
 import { NEWS_AREAS, NEWS_FEEDS, feedName, type NewsArea } from './newsFeeds';
 import SourceLogo, { sourceKindLabel } from './SourceLogo';
 import HotNewsView, { type HotEvent } from './HotNewsView';
+import { isTauri } from '../../services/license.service';
 
 dayjs.extend(relativeTime);
 
@@ -331,6 +332,53 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       return Array.isArray(res.data?.lanes) ? res.data.lanes : null;
     } catch {
       return null;
+    }
+  };
+
+  /* ── Template nguồn theo công ty ── */
+  const templateInput = useRef<HTMLInputElement>(null);
+  const exportTemplate = async () => {
+    try {
+      const { data } = await api.get('/source-template/export');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `template-nguon-${dayjs().format('YYYYMMDD-HHmm')}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      message.success(`Đã xuất ${data.lanes?.length || 0} tuyến. Tải file này lên trang admin key → Template nguồn.`, 6);
+    } catch {
+      message.error('Không xuất được template');
+    }
+  };
+  const addedText = (a?: Record<string, number>) =>
+    a ? `${a.lanes} tuyến, ${a.sources} nguồn, ${a.topics} chủ đề, ${a.groups} nhóm FB` : '';
+  const importTemplate = async (file: File) => {
+    try {
+      const data = JSON.parse(await file.text());
+      const res = await api.post('/source-template/import', data);
+      message.success(`Đã thêm ${addedText(res.data.added)}`, 6);
+      loadAll();
+    } catch (e) {
+      const err = e as { response?: { data?: { message?: string } } };
+      message.error(err.response?.data?.message || 'File không phải template nguồn PhuSocial');
+    }
+  };
+  const syncCompanyTemplate = async () => {
+    try {
+      const { data } = await api.post('/desktop/template/sync');
+      const text: Record<string, string> = {
+        APPLIED: `Đã nạp template "${data.name}": thêm ${addedText(data.added)}`,
+        UP_TO_DATE: `Template "${data.name}" đã là bản mới nhất`,
+        NONE: 'Công ty của bạn chưa được gán template',
+        UNSUPPORTED: 'Máy chủ bản quyền chưa hỗ trợ template',
+        UNAVAILABLE: 'Chưa kích hoạt bản quyền',
+      };
+      message.info(text[data.status] || 'Đã đồng bộ', 6);
+      if (data.status === 'APPLIED') loadAll();
+    } catch (e) {
+      const err = e as { response?: { data?: { message?: string } } };
+      message.error(err.response?.data?.message || 'Không đồng bộ được template');
     }
   };
 
@@ -930,9 +978,34 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
         <aside className="ch-side">
           <div className="ch-side-head">
             <span>Tuyến content</span>
-            <Tooltip title="Tạo tuyến mới">
-              <Button type="text" size="small" icon={<PlusOutlined />} onClick={() => setNewLaneOpen(true)} />
-            </Tooltip>
+            <span>
+              <Tooltip title="Tạo tuyến mới">
+                <Button type="text" size="small" icon={<PlusOutlined />} onClick={() => setNewLaneOpen(true)} />
+              </Tooltip>
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: [
+                    { key: 'export', label: 'Xuất template (tuyến + nguồn)', onClick: exportTemplate },
+                    { key: 'import', label: 'Nhập template từ file', onClick: () => templateInput.current?.click() },
+                    ...(isTauri() ? [{ key: 'sync', label: 'Đồng bộ template công ty', onClick: syncCompanyTemplate }] : []),
+                  ],
+                }}
+              >
+                <Button type="text" size="small" icon={<EllipsisOutlined />} />
+              </Dropdown>
+              <input
+                ref={templateInput}
+                type="file"
+                accept=".json,application/json"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) importTemplate(f);
+                }}
+              />
+            </span>
           </div>
           <div className="ch-lanes">
             <button type="button" className={`ch-lane ${laneFilter === 'ALL' && sourceFilter === null ? 'is-active' : ''}`} onClick={() => { setLaneFilter('ALL'); setSourceFilter(null); }}>

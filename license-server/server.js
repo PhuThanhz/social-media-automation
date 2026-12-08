@@ -78,7 +78,10 @@ if (trustProxy) app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustPr
 const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173')
   .split(',').map(s => s.trim()).filter(Boolean);
 app.use(cors({ origin: allowedOrigins }));
-app.use(express.json({ limit: '16kb' }));
+// Template nguồn (tuyến + hàng trăm URL) lớn hơn nhiều so với request key thông thường
+const smallJson = express.json({ limit: '16kb' });
+const largeJson = express.json({ limit: '5mb' });
+app.use((req, res, next) => (req.path.startsWith('/api/admin/templates') ? largeJson : smallJson)(req, res, next));
 
 // Rate limit đơn giản theo IP (in-memory)
 function rateLimit(max, windowMs) {
@@ -395,6 +398,29 @@ app.post('/api/license/ping', rateLimit(180, 10 * 60 * 1000), async (req, res) =
     clientName: license.client_name,
     expiresAt: license.expires_at,
   });
+});
+
+/**
+ * Template nguồn của công ty sở hữu key (admin gán ở mục Khách hàng / Template nguồn).
+ * App desktop gọi lúc khởi động để nạp sẵn tuyến + nguồn. Body: { licenseKey, hwid }
+ */
+app.post('/api/license/template', rateLimit(60, 10 * 60 * 1000), async (req, res) => {
+  const licenseKey = req.body.licenseKey || req.body.key;
+  const { hwid } = req.body;
+  if (typeof licenseKey !== 'string' || typeof hwid !== 'string' || !licenseKey.trim() || !hwid.trim()) {
+    return res.status(400).json({ success: false, message: 'Thiếu thông tin licenseKey hoặc hwid' });
+  }
+  const license = await db.prepare('SELECT * FROM licenses WHERE license_key = ?').get(licenseKey.trim().toUpperCase());
+  if (!license || license.status !== 'ACTIVE' || license.hwid !== hwid.trim()) {
+    return res.status(403).json({ success: false, message: 'Bản quyền không hợp lệ cho máy này' });
+  }
+  const templateId = license.template_id
+    || (license.customer_id ? (await db.prepare('SELECT template_id FROM customers WHERE id = ?').get(license.customer_id))?.template_id : null);
+  if (!templateId) return res.json({ success: true, template: null });
+  const t = await db.prepare('SELECT id, name, version, data FROM source_templates WHERE id = ?').get(templateId);
+  if (!t) return res.json({ success: true, template: null });
+  logAudit(licenseKey, 'TEMPLATE_FETCH', hwid, getClientIp(req), `${t.name} v${t.version}`);
+  return res.json({ success: true, template: { id: t.id, name: t.name, version: t.version, data: t.data } });
 });
 
 // Public key để nhúng vào app lúc build (LICENSE_PUBLIC_KEY)

@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::hwid;
 
-const SERVER_URL: &str = env!("LICENSE_SERVER_URL");
+pub const SERVER_URL: &str = env!("LICENSE_SERVER_URL");
 pub const PUBLIC_KEY: &str = env!("LICENSE_PUBLIC_KEY");
 /// Cho phép lệch đồng hồ tối đa 5 phút so với server
 const CLOCK_SKEW_SECS: i64 = 300;

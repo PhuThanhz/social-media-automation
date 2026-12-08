@@ -22,4 +22,6 @@ public interface SocialAccountRepository extends JpaRepository<SocialAccount, Lo
     Optional<SocialAccount> findFirstByPlatformAccountIdOrderByIdAsc(String platformAccountId);
     Optional<SocialAccount> findFirstByPlatformAccountIdAndAccountTypeIgnoreCaseOrderByIdAsc(String platformAccountId, String accountType);
     Optional<SocialAccount> findByUserIdAndPlatformAndPlatformAccountId(Long userId, String platform, String platformAccountId);
+
+    List<SocialAccount> findByUserIdAndPlatform(Long userId, String platform);
 }
