@@ -14,4 +14,6 @@ public interface ViralSourceRepository extends JpaRepository<ViralSource, Long> 
     List<ViralSource> findAllByOrderByCreatedAtDesc();
 
     List<ViralSource> findByAutoScanTrue();
+
+    List<ViralSource> findByLaneId(Long laneId);
 }

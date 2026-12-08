@@ -97,30 +97,17 @@ export default function SystemEngineBadge() {
       <button
         type="button"
         title="Trạng thái cụm Worker và hệ thống xuất bản"
-        className={`h-9 px-2.5 sm:px-3 rounded-xl border flex items-center gap-1.5 sm:gap-2 text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
-          isError
-            ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-            : isAllOnline
-            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
-            : isPartialOnline
-            ? 'bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20'
-            : 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
-        }`}
+        className={`topbar-chip ${isError || !(isAllOnline || isPartialOnline) ? 'is-error' : isAllOnline ? 'is-ok' : 'is-warn'}`}
       >
         <span className={`w-2 h-2 rounded-full shrink-0 ${
           isError ? 'bg-rose-400' : isAllOnline ? 'bg-emerald-400 animate-pulse' : isPartialOnline ? 'bg-amber-400' : 'bg-rose-400'
         }`} />
-        <span className="hidden lg:inline">
+        <span>
           {isError
             ? 'Lỗi kết nối'
             : workerNodes.length === 0
-            ? 'Worker kiểm tra...'
-            : isAllOnline
-            ? `${onlineWorkers.length} Worker${totalActivePosting > 0 ? ` · ${totalActivePosting} chạy` : ' Online'}`
-            : `${onlineWorkers.length}/${workerNodes.length} Worker`}
-        </span>
-        <span className="lg:hidden font-mono text-[11px]">
-          {workerNodes.length > 0 ? `${onlineWorkers.length}/${workerNodes.length}W` : '0W'}
+            ? 'Worker…'
+            : `${onlineWorkers.length}/${workerNodes.length} Worker${totalActivePosting > 0 ? ` · ${totalActivePosting} chạy` : ''}`}
         </span>
       </button>
     </Popover>

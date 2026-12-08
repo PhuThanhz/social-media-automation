@@ -35,6 +35,10 @@ public class ViralSource {
     @Column(length = 50)
     private String category;
 
+    /** Tuyến content chứa nguồn này (content_lanes.id); null = chưa xếp tuyến. */
+    @Column(name = "lane_id")
+    private Long laneId;
+
     @Builder.Default
     @Column(name = "auto_scan", nullable = false)
     private Boolean autoScan = true;
@@ -50,6 +54,10 @@ public class ViralSource {
 
     @Column(name = "last_new_count")
     private Integer lastNewCount;
+
+    /** Ảnh đại diện kênh (VD avatar kênh YouTube); trống thì giao diện dùng favicon theo tên miền. */
+    @Column(name = "logo_url", length = 700)
+    private String logoUrl;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

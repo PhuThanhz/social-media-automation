@@ -2,9 +2,11 @@ package com.autopost.saas.service;
 
 import com.autopost.saas.controller.VideoToolController;
 import com.autopost.saas.entity.AppSetting;
+import com.autopost.saas.entity.ContentLane;
 import com.autopost.saas.entity.ViralInboxItem;
 import com.autopost.saas.entity.ViralSource;
 import com.autopost.saas.repository.AppSettingRepository;
+import com.autopost.saas.repository.ContentLaneRepository;
 import com.autopost.saas.repository.ViralInboxItemRepository;
 import com.autopost.saas.repository.ViralSourceRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,10 +41,13 @@ public class ViralSourceScanService {
     private static final long PAUSE_BETWEEN_SOURCES_MS = 20_000;
 
     private final ViralSourceRepository sourceRepository;
+    private final ContentLaneRepository laneRepository;
     private final ViralInboxItemRepository inboxRepository;
     private final AppSettingRepository appSettingRepository;
     private final VideoToolController videoToolController;
     private final RedditService redditService;
+    private final RssFeedService rssFeedService;
+    private final ImageCacheService imageCacheService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor(r -> {
@@ -103,30 +108,85 @@ public class ViralSourceScanService {
         return m;
     }
 
-    /** Gọi từ scheduler: tới hẹn thì quét. */
+    /**
+     * Gọi từ scheduler: tới hẹn thì quét. Lịch chung quét các nguồn không thuộc tuyến có lịch riêng;
+     * tuyến có lịch riêng (scanIntervalHours) được quét theo hẹn của chính nó; tuyến tắt tự quét bị bỏ qua.
+     */
     public void runIfDue() {
-        if (!isEnabled() || running.get()) return;
-        LocalDateTime next = getNextRunAt();
-        if (next != null && !LocalDateTime.now().isBefore(next)) {
-            startScanAll("định kỳ");
+        if (running.get()) return;
+        Map<Long, ContentLane> lanes = lanesById();
+        if (isEnabled()) {
+            LocalDateTime next = getNextRunAt();
+            if (next != null && !LocalDateTime.now().isBefore(next)) {
+                saveSetting(KEY_LAST_RUN, LocalDateTime.now().toString());
+                List<ViralSource> global = sourceRepository.findByAutoScanTrue().stream()
+                        .filter(src -> {
+                            ContentLane l = src.getLaneId() == null ? null : lanes.get(src.getLaneId());
+                            return l == null || (Boolean.TRUE.equals(l.getAutoScan()) && l.getScanIntervalHours() == null);
+                        })
+                        .toList();
+                startScan(global, "định kỳ", null);
+                return;
+            }
+        }
+        for (ContentLane lane : lanes.values()) {
+            if (!Boolean.TRUE.equals(lane.getAutoScan()) || lane.getScanIntervalHours() == null) continue;
+            LocalDateTime last = lane.getLastScanAt();
+            if (last == null || !LocalDateTime.now().isBefore(last.plusHours(Math.max(1, lane.getScanIntervalHours())))) {
+                startScanLane(lane, "định kỳ tuyến");
+                return; // mỗi lượt 1 tuyến, tuyến khác tới hẹn thì nhịp sau (5 phút) chạy tiếp
+            }
         }
     }
 
-    /** Chạy quét toàn bộ nguồn bật autoScan ở luồng riêng. Trả false nếu đang có lượt quét khác chạy. */
+    /** "Quét tất cả ngay": mọi nguồn bật tự quét, trừ nguồn thuộc tuyến đang tắt. Trả false nếu đang có lượt khác. */
     public boolean startScanAll(String reason) {
+        Map<Long, ContentLane> lanes = lanesById();
+        List<ViralSource> sources = sourceRepository.findByAutoScanTrue().stream()
+                .filter(src -> {
+                    ContentLane l = src.getLaneId() == null ? null : lanes.get(src.getLaneId());
+                    return l == null || Boolean.TRUE.equals(l.getAutoScan());
+                })
+                .toList();
+        boolean started = startScan(sources, reason, null);
+        if (started) saveSetting(KEY_LAST_RUN, LocalDateTime.now().toString());
+        return started;
+    }
+
+    /** Quét toàn bộ nguồn (bật tự quét) của 1 tuyến. Trả false nếu đang có lượt khác chạy. */
+    public boolean startScanLane(ContentLane lane, String reason) {
+        List<ViralSource> sources = sourceRepository.findByLaneId(lane.getId()).stream()
+                .filter(src -> Boolean.TRUE.equals(src.getAutoScan()))
+                .toList();
+        Long laneId = lane.getId();
+        boolean started = startScan(sources, reason + " · " + lane.getName(), () ->
+                laneRepository.findById(laneId).ifPresent(l -> {
+                    l.setLastScanAt(LocalDateTime.now());
+                    laneRepository.save(l);
+                }));
+        if (started) {
+            // Ghi mốc ngay khi bắt đầu để scheduler không gọi lại tuyến này trong lúc đang quét
+            lane.setLastScanAt(LocalDateTime.now());
+            laneRepository.save(lane);
+        }
+        return started;
+    }
+
+    private boolean startScan(List<ViralSource> sources, String reason, Runnable afterDone) {
         if (!running.compareAndSet(false, true)) return false;
-        saveSetting(KEY_LAST_RUN, LocalDateTime.now().toString());
         scanExecutor.submit(() -> {
             try {
-                List<ViralSource> sources = sourceRepository.findByAutoScanTrue();
                 log.info("[ViralScan] Bắt đầu quét {} nguồn ({})", sources.size(), reason);
                 int totalNew = 0;
                 for (int i = 0; i < sources.size(); i++) {
                     totalNew += scanOne(sources.get(i));
-                    if (i < sources.size() - 1) Thread.sleep(PAUSE_BETWEEN_SOURCES_MS);
+                    // Nghỉ giữa các nguồn Facebook cho đỡ bị chặn; RSS báo đọc thẳng, không cần chờ
+                    if (i < sources.size() - 1) Thread.sleep("RSS".equals(sources.get(i).getType()) || "NEWS_SEARCH".equals(sources.get(i).getType()) ? 1_000 : PAUSE_BETWEEN_SOURCES_MS);
                 }
                 int pruned = inboxRepository.deleteOlderThan(LocalDateTime.now().minusDays(14));
+                imageCacheService.pruneOlderThanDays(16);
                 log.info("[ViralScan] Xong: {} bài mới vào hộp duyệt{}", totalNew, pruned > 0 ? ", dọn " + pruned + " bài cũ >14 ngày" : "");
+                if (afterDone != null) afterDone.run();
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
             } catch (Exception e) {
@@ -137,6 +197,16 @@ public class ViralSourceScanService {
             }
         });
         return true;
+    }
+
+    private Map<Long, ContentLane> lanesById() {
+        Map<Long, ContentLane> m = new LinkedHashMap<>();
+        laneRepository.findAllByOrderBySortOrderAscIdAsc().forEach(l -> m.put(l.getId(), l));
+        return m;
+    }
+
+    public boolean isRunning() {
+        return running.get();
     }
 
     @SuppressWarnings("unchecked")
@@ -158,6 +228,33 @@ public class ViralSourceScanService {
             List<Map<String, Object>> items;
             if ("REDDIT".equals(source.getType())) {
                 items = redditService.fetchPosts(source.getUrl(), SCAN_LIMIT_PER_SOURCE);
+            } else if ("RSS".equals(source.getType()) || "NEWS_SEARCH".equals(source.getType())) {
+                items = rssFeedService.fetch(source.getUrl(), SCAN_LIMIT_PER_SOURCE);
+            } else if ("THREADS".equals(source.getType())) {
+                // Threads: worker mở trang @tài khoản / trang tìm kiếm (không cần nick)
+                Map<String, Object> req = new HashMap<>();
+                req.put("targetUrl", source.getUrl());
+                req.put("limit", SCAN_LIMIT_PER_SOURCE);
+                req.put("sortViral", false);
+                ResponseEntity<Map<String, Object>> resp = videoToolController.huntThreads(req);
+                Map<String, Object> body = resp.getBody();
+                if (body == null || !Boolean.TRUE.equals(body.get("success"))) {
+                    String err = body != null && body.get("error") != null ? body.get("error").toString() : "Worker không phản hồi";
+                    markSource(source, "ERROR", err, 0);
+                    return 0;
+                }
+                List<Map<String, Object>> raw = body.get("items") instanceof List<?> l ? (List<Map<String, Object>>) l : List.of();
+                items = new ArrayList<>();
+                for (Map<String, Object> r : raw) {
+                    Map<String, Object> it = new HashMap<>(r);
+                    if (r.get("mediaUrls") instanceof List<?> mu && !mu.isEmpty()) {
+                        it.put("images", mu);
+                        it.put("previewCover", mu.get(0));
+                    }
+                    if (r.get("publishedAt") != null) it.put("postedAt", r.get("publishedAt"));
+                    it.put("kind", "THREADS");
+                    items.add(it);
+                }
             } else {
                 Map<String, Object> req = new HashMap<>();
                 req.put("groupUrl", source.getUrl());
@@ -185,8 +282,13 @@ public class ViralSourceScanService {
             Set<String> existing = urls.isEmpty() ? Set.of() : inboxRepository.findExistingUrls(urls);
             for (Map<String, Object> it : fresh) {
                 String url = it.get("url").toString();
-                if (existing.contains(url) || url.length() > 700) continue;
+                if (url.length() > 700) continue;
+                if (existing.contains(url)) {
+                    refreshImages(url, it);
+                    continue;
+                }
                 Map<String, Object> payload = new HashMap<>(it);
+                cacheImages(payload);
                 payload.put("sourceGroup", source.getName());
                 inboxRepository.save(ViralInboxItem.builder()
                         .sourceId(source.getId())
@@ -207,6 +309,72 @@ public class ViralSourceScanService {
             log.warn("[ViralScan] {} lỗi: {}", source.getName(), e.getMessage());
         }
         return added;
+    }
+
+    /** Lưu ảnh bìa + tối đa 6 ảnh đầu về máy chủ (link FB/Threads hết hạn sau vài ngày). Trả true nếu có đổi. */
+    @SuppressWarnings("unchecked")
+    private boolean cacheImages(Map<String, Object> payload) {
+        boolean changed = false;
+        if (payload.get("images") instanceof List<?> imgs && !imgs.isEmpty()) {
+            List<Object> out = new ArrayList<>();
+            for (int i = 0; i < imgs.size(); i++) {
+                Object o = imgs.get(i);
+                String c = i < 6 && o instanceof String u ? imageCacheService.cache(u) : null;
+                if (c != null && !c.equals(o)) changed = true;
+                out.add(c != null ? c : o);
+            }
+            payload.put("images", out);
+        }
+        if (payload.get("previewCover") instanceof String cover) {
+            String c = imageCacheService.cache(cover);
+            if (!c.equals(cover)) {
+                payload.put("previewCover", c);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** Bài đã có trong hộp mà ảnh chưa lưu (link cũ hết hạn) → lấy link ảnh mới của lần quét này rồi lưu. */
+    private void refreshImages(String url, Map<String, Object> fresh) {
+        try {
+            ViralInboxItem item = inboxRepository.findByPostUrl(url).orElse(null);
+            if (item == null || !"NEW".equals(item.getStatus())) return;
+            Map<String, Object> old = objectMapper.readValue(item.getPayload() == null ? "{}" : item.getPayload(),
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+            Object cover = old.get("previewCover");
+            if (cover instanceof String c && c.startsWith(ImageCacheService.PUBLIC_PREFIX)) return;
+            Map<String, Object> next = new HashMap<>(fresh);
+            if (!cacheImages(next)) return;
+            if (next.get("images") != null) old.put("images", next.get("images"));
+            if (next.get("previewCover") != null) old.put("previewCover", next.get("previewCover"));
+            for (String k : List.of("reactions", "comments", "shares", "viralScore")) if (next.get(k) != null) old.put(k, next.get(k));
+            item.setPayload(objectMapper.writeValueAsString(old));
+            inboxRepository.save(item);
+        } catch (Exception e) {
+            log.debug("[ImageCache] Không làm mới ảnh {}: {}", url, e.getMessage());
+        }
+    }
+
+    /** Lưu ảnh cho bài đang chờ trong hộp (ảnh còn hạn) — chạy nền, xếp hàng sau lượt quét nếu có. */
+    public void cacheInboxImagesAsync() {
+        scanExecutor.submit(() -> {
+            int done = 0;
+            for (ViralInboxItem it : inboxRepository.findByStatusOrderByFoundAtDesc("NEW")) {
+                try {
+                    Map<String, Object> payload = objectMapper.readValue(it.getPayload() == null ? "{}" : it.getPayload(),
+                            new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+                    if (cacheImages(payload)) {
+                        it.setPayload(objectMapper.writeValueAsString(payload));
+                        inboxRepository.save(it);
+                        done++;
+                    }
+                } catch (Exception e) {
+                    log.debug("[ImageCache] bỏ qua bài {}: {}", it.getId(), e.getMessage());
+                }
+            }
+            log.info("[ImageCache] Đã lưu ảnh cho {} bài trong hộp", done);
+        });
     }
 
     private void markSource(ViralSource source, String status, String error, int newCount) {

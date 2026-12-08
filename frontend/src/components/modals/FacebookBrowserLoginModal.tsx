@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, App, Button, Card, Checkbox, Empty, Input, Modal, Spin, Tag, Flex } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Empty, Input, Modal, Segmented, Spin, Tag, Flex } from 'antd';
 import { CheckCircleOutlined, LinkOutlined, LoadingOutlined, LoginOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '../../config/axios';
@@ -16,6 +16,8 @@ interface Props {
   accounts: SocialAccount[];
   /** audit = dùng cookie hiện tại để quét thẳng, không bắt đăng nhập lại. */
   mode?: 'login' | 'audit';
+  /** Mở hướng dẫn cài extension ToolZutter (cho cách lấy từ trình duyệt có sẵn via). */
+  onOpenExtensionGuide?: () => void;
 }
 
 type LoginState = {
@@ -42,7 +44,9 @@ const validPagesForVia = (rawPages: FacebookPageAccess[], via: SocialAccount) =>
     && p.verificationStatus !== 'NOT_SEEN';
 });
 
-const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAccount, accounts, mode = 'login' }: Props) => {
+const isViaCandidate = (a: SocialAccount) => a.platform !== 'FACEBOOK_GROUP' && !!a.accessToken && /c_user=/.test(a.accessToken);
+
+const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAccount, accounts, mode = 'login', onOpenExtensionGuide }: Props) => {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const pollRef = useRef<number | null>(null);
@@ -57,6 +61,10 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
   const [search, setSearch] = useState('');
   const [lastScanMode, setLastScanMode] = useState<'fast' | 'deep'>('fast');
   const auditStartedRef = useRef<number | null>(null);
+  const [method, setMethod] = useState<'browser' | 'window'>('browser');
+  const extPollRef = useRef<number | null>(null);
+  const extTokenRef = useRef(0);
+  const [extWaiting, setExtWaiting] = useState(false);
 
   const connectedPageIds = useMemo(
     () => new Set(accounts.filter((a) => a.platform === 'FACEBOOK_PAGE').map((a) => String(a.platformAccountId))),
@@ -79,6 +87,10 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
   const stopPolling = () => {
     if (pollRef.current) window.clearInterval(pollRef.current);
     pollRef.current = null;
+    if (extPollRef.current) window.clearInterval(extPollRef.current);
+    extPollRef.current = null;
+    extTokenRef.current += 1;
+    setExtWaiting(false);
   };
 
   useEffect(() => () => stopPolling(), []);
@@ -91,6 +103,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
     setSelected([]);
     setSearch('');
     setLastScanMode('fast');
+    setMethod('browser');
     setScanError(null);
     setScanning(false);
     auditStartedRef.current = null;
@@ -152,6 +165,56 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
     void loadCachedPages(targetVia).finally(() => scanPages(targetVia, false));
   }, [open, mode, reloginAccount?.id, scanOnlyAccount?.id]);
 
+  // Cách 1: chờ extension ToolZutter ở trình duyệt đang có via gửi cookie về.
+  // Chụp cookie hiện có của mọi kết nối; nick nào mới xuất hiện hoặc đổi cookie = nick vừa đồng bộ.
+  const waitForExtension = async () => {
+    stopPolling();
+    const token = extTokenRef.current;
+    setExtWaiting(true);
+    let baseline: Map<number, string>;
+    try {
+      const { data } = await api.get('/connections');
+      baseline = new Map((data as SocialAccount[]).map((a) => [a.id, a.accessToken || '']));
+    } catch {
+      baseline = new Map(accounts.map((a) => [a.id, a.accessToken || '']));
+    }
+    if (token !== extTokenRef.current) return;
+    extPollRef.current = window.setInterval(async () => {
+      try {
+        const { data } = await api.get('/connections');
+        const changed = (data as SocialAccount[]).filter(
+          (a) => isViaCandidate(a) && baseline.get(a.id) !== a.accessToken,
+        );
+        if (changed.length === 0) return;
+        const via = changed.find((a) => a.platform === 'FACEBOOK_PROFILE') || changed[0];
+        const created = !baseline.has(via.id);
+        stopPolling();
+        queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
+        setLogin({
+          id: `ext-${via.id}`,
+          status: 'SUCCESS',
+          message: `Đã nhận nick ${via.pageName || via.platformAccountId} từ trình duyệt`,
+          account: via,
+          created,
+          updatedCount: changed.length,
+        });
+        message.success(created ? 'Đã thêm nick Facebook mới từ trình duyệt.' : 'Đã cập nhật cookie mới từ trình duyệt.');
+        scanPages(via);
+      } catch { /* thử lại ở lượt sau */ }
+    }, 3000);
+  };
+
+  useEffect(() => {
+    const needsLogin = open && !scanOnlyAccount && mode !== 'audit' && !login;
+    if (needsLogin && method === 'browser') void waitForExtension();
+    else if (extPollRef.current) {
+      window.clearInterval(extPollRef.current);
+      extPollRef.current = null;
+      setExtWaiting(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, method, !!login, scanOnlyAccount?.id, mode]);
+
   const startLogin = async () => {
     reset();
     setStarting(true);
@@ -207,35 +270,71 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
       ? `Kiểm kê Page · ${reloginAccount.pageName || reloginAccount.platformAccountId}`
       : reloginAccount
         ? `Đăng nhập lại ${reloginAccount.pageName || reloginAccount.platformAccountId}`
-        : 'Đăng nhập Facebook (Không cần F12)';
+        : 'Thêm nick Facebook';
 
   return (
     <Modal open={open} onCancel={close} footer={null} width={720} title={title} destroyOnHidden>
       <div className="fbl-body">
         {!via && (
           <>
-            <ol className="fbl-steps">
-              <li>Bấm nút bên dưới — một cửa sổ Chrome sẽ mở ra ngay trên máy tính.</li>
-              <li>Đăng nhập Facebook bình thường (gõ SĐT/Email, mật khẩu, mã 2FA nếu có). <b>Không cần mở F12 hay tìm c_user / i_user!</b></li>
-              <li>Đăng nhập xong, hệ thống tự lấy cookie và <b>quét sẵn toàn bộ Fanpage</b> để bạn tick chọn thêm vào luôn.</li>
-            </ol>
-            {login ? (
-              <Alert
-                showIcon
-                type={login.status === 'WAITING' ? 'info' : 'warning'}
-                icon={login.status === 'WAITING' ? <LoadingOutlined /> : undefined}
-                message={login.message || 'Đang chờ…'}
-                action={login.status !== 'WAITING'
-                  ? <Button size="small" onClick={startLogin}>Thử lại</Button>
-                  : <Button size="small" onClick={() => api.post(`/connections/fb-login/${login.id}/cancel`).catch(() => {})}>Huỷ</Button>}
-              />
+            <Segmented
+              block
+              value={method}
+              onChange={(v) => { stopPolling(); setLogin(null); setMethod(v as 'browser' | 'window'); }}
+              options={[
+                { label: 'Lấy từ trình duyệt đang có via', value: 'browser' },
+                { label: 'Mở Chrome mới để đăng nhập', value: 'window' },
+              ]}
+            />
+
+            {method === 'browser' ? (
+              <>
+                <ol className="fbl-steps">
+                  <li>Mở trình duyệt (hoặc profile) <b>đang đăng nhập sẵn via</b> cần thêm. Không cần gõ lại mật khẩu.</li>
+                  <li>
+                    Trình duyệt đó cần cài extension <b>ToolZutter</b>
+                    {onOpenExtensionGuide && (
+                      <> — <Button type="link" size="small" className="fbl-inline-link" onClick={onOpenExtensionGuide}>xem cách cài</Button></>
+                    )}
+                    .
+                  </li>
+                  <li>Vào facebook.com, bấm icon ToolZutter → tab <b>Cookie FB</b> → <b>Đồng bộ nick này sang ToolZutter</b>.</li>
+                  <li>Cửa sổ này tự nhận nick và quét sẵn Fanpage để bạn tick chọn.</li>
+                </ol>
+                <Alert
+                  showIcon
+                  type="info"
+                  icon={extWaiting ? <LoadingOutlined /> : undefined}
+                  message={extWaiting ? 'Đang chờ trình duyệt gửi nick về…' : 'Đã dừng chờ'}
+                  action={!extWaiting ? <Button size="small" onClick={waitForExtension}>Chờ lại</Button> : undefined}
+                />
+              </>
             ) : (
-              <Button type="primary" block size="large" icon={<LoginOutlined />} loading={starting} onClick={startLogin}>
-                Mở cửa sổ đăng nhập Facebook
-              </Button>
+              <>
+                <ol className="fbl-steps">
+                  <li>Bấm nút bên dưới — một cửa sổ Chrome sẽ mở ra ngay trên máy tính.</li>
+                  <li>Đăng nhập Facebook bình thường (gõ SĐT/Email, mật khẩu, mã 2FA nếu có). <b>Không cần mở F12 hay tìm c_user / i_user!</b></li>
+                  <li>Đăng nhập xong, hệ thống tự lấy cookie và <b>quét sẵn toàn bộ Fanpage</b> để bạn tick chọn thêm vào luôn.</li>
+                </ol>
+                {login ? (
+                  <Alert
+                    showIcon
+                    type={login.status === 'WAITING' ? 'info' : 'warning'}
+                    icon={login.status === 'WAITING' ? <LoadingOutlined /> : undefined}
+                    message={login.message || 'Đang chờ…'}
+                    action={login.status !== 'WAITING'
+                      ? <Button size="small" onClick={startLogin}>Thử lại</Button>
+                      : <Button size="small" onClick={() => api.post(`/connections/fb-login/${login.id}/cancel`).catch(() => {})}>Huỷ</Button>}
+                  />
+                ) : (
+                  <Button type="primary" block size="large" icon={<LoginOutlined />} loading={starting} onClick={startLogin}>
+                    Mở cửa sổ đăng nhập Facebook
+                  </Button>
+                )}
+              </>
             )}
             <div className="fbl-note">
-              Mỗi nick có hồ sơ trình duyệt riêng trên máy, nên lần đăng nhập lại sau thường nhanh hơn. Hệ thống không lưu mật khẩu.
+              Hệ thống không lưu mật khẩu — chỉ lưu cookie phiên đăng nhập của nick.
             </div>
           </>
         )}
@@ -250,6 +349,8 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
                 ? `UID ${via.platformAccountId} · Quét trực tiếp bằng phiên hiện tại, không cần đăng nhập lại.`
                 : login?.created
                 ? `Đã thêm nick ${via.pageName || via.platformAccountId} (UID ${via.platformAccountId}).`
+                : login?.id?.startsWith('ext-')
+                ? `UID ${via.platformAccountId} · Cookie lấy từ trình duyệt qua extension ToolZutter.`
                 : `Đã cập nhật cookie mới cho ${login?.updatedCount || 0} kết nối cùng UID ${via.platformAccountId}.`}
             />
 

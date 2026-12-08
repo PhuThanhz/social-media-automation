@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { TEXT_CARD_BACKGROUNDS, TEXT_CARD_CATEGORIES, getTextCardBackground } from '../../utils/textCardBackgrounds';
+import AppTabs from './AppTabs';
 
 interface Props {
   value: string;
@@ -19,20 +20,14 @@ export default function TextCardBackgroundGrid({ value, onChange, extra }: Props
   return (
     <div className="tc-bg">
       <div className="tc-bg__head">
-        <div className="tc-bg__tabs" role="tablist">
-          {TEXT_CARD_CATEGORIES.map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="tab"
-              aria-selected={c === category}
-              className={`tc-bg__tab${c === category ? ' is-active' : ''}`}
-              onClick={() => setCategory(c)}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
+        <AppTabs
+          size="small"
+          className="tc-bg__tabs"
+          ariaLabel="Nhóm nền"
+          value={category}
+          onChange={setCategory}
+          items={TEXT_CARD_CATEGORIES.map((c) => ({ value: c, label: c }))}
+        />
         {extra}
       </div>
       <div className="tc-bg__grid">

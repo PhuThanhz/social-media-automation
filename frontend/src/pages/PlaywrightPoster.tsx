@@ -83,6 +83,7 @@ import { distributeGroupTasks, type GroupScheduleTask } from '../utils/groupSche
 const ArticleBatchModal = lazy(() => import('./playwright-poster/ArticleBatchModal'));
 const BulkPasteDrawer = lazy(() => import('./playwright-poster/BulkPasteDrawer'));
 import PerPostTimesModal, { isComposableItem, autoTimeOf } from './playwright-poster/PerPostTimesModal';
+import AppTabs from '../components/common/AppTabs';
 const DistributeModal = lazy(() => import('./playwright-poster/DistributeModal'));
 const GroupHunterDrawer = lazy(() => import('./playwright-poster/GroupHunterDrawer'));
 const SwipeReviewModal = lazy(() => import('./playwright-poster/SwipeReviewModal'));
@@ -4855,32 +4856,30 @@ const PlaywrightPoster = () => {
   return (
     <div className="poster-page space-y-5">
       <section className="poster-workspace-head">
-        <div className="poster-workspace-tabs" role="tablist" aria-label="Khu vực làm việc">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={workspaceTab === 'compose'}
-            className={workspaceTab === 'compose' ? 'is-active' : ''}
-            onClick={() => switchWorkspaceTab('compose')}
-          >
-            <EditOutlined /> Soạn bài
-            {validLinkCount > 0 && <span className="poster-tab-count">{validLinkCount}</span>}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={workspaceTab === 'history'}
-            className={workspaceTab === 'history' ? 'is-active' : ''}
-            onClick={() => switchWorkspaceTab('history')}
-          >
-            <HistoryOutlined /> Hàng đợi & lịch sử
-            {postCounts.failed > 0
-              ? <span className="poster-tab-count is-error">{postCounts.failed} lỗi</span>
-              : postCounts.processing > 0
-                ? <span className="poster-tab-count is-live">{postCounts.processing} đang đăng</span>
-                : null}
-          </button>
-        </div>
+        <AppTabs<'compose' | 'history'>
+          ariaLabel="Khu vực làm việc"
+          value={workspaceTab}
+          onChange={switchWorkspaceTab}
+          items={[
+            {
+              value: 'compose',
+              icon: <EditOutlined />,
+              label: 'Soạn bài',
+              count: validLinkCount > 0 ? validLinkCount : null,
+            },
+            {
+              value: 'history',
+              icon: <HistoryOutlined />,
+              label: 'Hàng đợi & lịch sử',
+              count: postCounts.failed > 0
+                ? `${postCounts.failed} lỗi`
+                : postCounts.processing > 0
+                  ? `${postCounts.processing} đang đăng`
+                  : null,
+              tone: postCounts.failed > 0 ? 'error' : 'live',
+            },
+          ]}
+        />
 
         <div className="poster-status-chips" aria-label="Trạng thái hàng đợi">
           {[

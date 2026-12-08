@@ -5,6 +5,7 @@ import com.autopost.saas.entity.ViralSource;
 import com.autopost.saas.repository.ViralInboxItemRepository;
 import com.autopost.saas.repository.ViralSourceRepository;
 import com.autopost.saas.service.RedditService;
+import com.autopost.saas.service.RssFeedService;
 import com.autopost.saas.service.ViralSourceScanService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,6 +28,9 @@ public class ViralSourceController {
     private final ViralInboxItemRepository inboxRepository;
     private final ViralSourceScanService scanService;
     private final RedditService redditService;
+    private final RssFeedService rssFeedService;
+    private final com.autopost.saas.repository.SocialAccountRepository socialAccountRepository;
+    private final com.autopost.saas.repository.FacebookPageAccessRepository pageAccessRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @GetMapping
@@ -37,15 +41,80 @@ public class ViralSourceController {
     /** Thêm hoặc cập nhật nguồn (khớp theo url). */
     @PostMapping
     public ResponseEntity<?> upsert(@RequestBody Map<String, Object> body) {
+        String type0 = str(body.get("type"));
+        // Tin theo từ khoá (mọi báo): chỉ cần từ khoá
+        if ("NEWS_SEARCH".equals(type0) && str(body.get("keyword")) != null) {
+            String kw = str(body.get("keyword"));
+            body = new HashMap<>(body);
+            body.put("url", RssFeedService.newsSearchUrl(kw));
+            if (str(body.get("name")) == null) body.put("name", "Tin: " + kw);
+            if (body.get("description") == null) body.put("description", "Tin mọi báo theo từ khoá");
+        }
+        // Threads: "@tên", link threads.net/threads.com/@tên, hoặc từ khoá tìm kiếm
+        if ("THREADS".equals(type0)) {
+            String raw = str(body.get("url")) != null ? str(body.get("url")) : str(body.get("keyword"));
+            if (raw == null) return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Thiếu tài khoản hoặc từ khoá Threads"));
+            String t = raw.trim().replaceAll("(?i)threads\\.com", "threads.net");
+            String user = null;
+            java.util.regex.Matcher um = java.util.regex.Pattern.compile("(?:threads\\.net/)?@([A-Za-z0-9._]{1,40})").matcher(t);
+            if (um.find()) user = um.group(1);
+            body = new HashMap<>(body);
+            body.put("url", user != null ? "https://www.threads.net/@" + user
+                    : "https://www.threads.net/search?q=" + java.net.URLEncoder.encode(t, java.nio.charset.StandardCharsets.UTF_8) + "&serp_type=default");
+            if (str(body.get("name")) == null) body.put("name", user != null ? "Threads @" + user : "Threads: " + t);
+            if (body.get("description") == null) body.put("description", user != null ? "Tài khoản Threads" : "Tìm kiếm Threads");
+        }
         String url = str(body.get("url"));
         if (url == null) return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Thiếu link nguồn"));
+        // TikTok / Instagram / Telegram / Facebook (miễn phí, không cần nick) → feed RSSHub tự host
+        String platform = str(body.get("platform"));
+        RssFeedService.HubFeed hub = RssFeedService.rssHubFeed(url, "SOCIAL".equals(type0) ? platform : null);
+        if (hub != null) {
+            body = new HashMap<>(body);
+            body.put("type", "RSS");
+            if (body.get("description") == null || "Nguồn người dùng lưu".equals(str(body.get("description")))) body.put("description", hub.description());
+            url = hub.feedUrl();
+            try {
+                // Đọc thử 1 bài: vừa kiểm tra nguồn còn sống, vừa lấy tên thật của kênh
+                var sample = rssFeedService.fetch(url, 1);
+                String channel = sample.isEmpty() ? null : str(sample.get(0).get("author"));
+                if (str(body.get("name")) == null) body.put("name", channel != null && !channel.isBlank() ? channel : hub.name());
+            } catch (Exception e) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Không đọc được " + hub.description() + ": " + (e.getMessage() == null ? "lỗi" : e.getMessage())));
+            }
+            return ResponseEntity.ok(upsertOne(body, url));
+        }
         if ("REDDIT".equals(str(body.get("type"))) || RedditService.isRedditSource(url)) {
             url = RedditService.normalizeSourceUrl(url);
             if (url == null) return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Nguồn Reddit không hợp lệ (VD: r/cats, hoặc từ khóa tìm kiếm). Link 1 bài thì dùng ô dán link bài."));
             body = new HashMap<>(body);
             body.put("type", "REDDIT");
+        } else if (RssFeedService.isYoutubeChannel(url) || ("SITE".equals(str(body.get("type"))) && RssFeedService.isSiteHome(url))) {
+            // Kênh YouTube / trang chủ web → tìm link RSS (Atom) tương ứng, lấy tên + logo kênh
+            try {
+                RssFeedService.Resolved r = rssFeedService.resolve(url);
+                body = new HashMap<>(body);
+                body.put("type", "RSS");
+                if (str(body.get("name")) == null && r.name() != null) body.put("name", r.name());
+                if (r.logoUrl() != null) body.put("logoUrl", r.logoUrl());
+                if (body.get("description") == null || "Nguồn người dùng lưu".equals(str(body.get("description"))))
+                    body.put("description", RssFeedService.isYoutubeChannel(url) ? "Kênh YouTube" : "Trang web (RSS)");
+                url = r.feedUrl();
+            } catch (Exception e) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage() == null ? "Không đọc được trang" : e.getMessage()));
+            }
+        } else if ("RSS".equals(str(body.get("type"))) || RssFeedService.isRssUrl(url)) {
+            body = new HashMap<>(body);
+            body.put("type", "RSS");
         }
         return ResponseEntity.ok(upsertOne(body, url));
+    }
+
+    /** Lưu ảnh (còn hạn) của các bài đang chờ trong hộp về máy chủ — chạy nền. */
+    @PostMapping("/inbox/cache-images")
+    public ResponseEntity<?> cacheInboxImages() {
+        scanService.cacheInboxImagesAsync();
+        return ResponseEntity.ok(Map.of("success", true, "started", true));
     }
 
     /** Quét ngay 1 nguồn vào hộp duyệt (dùng cho nguồn Reddit — không qua worker Playwright). */
@@ -132,6 +201,7 @@ public class ViralSourceController {
         return sourceRepository.findById(id).map(s -> {
             if (body.get("autoScan") != null) s.setAutoScan(Boolean.parseBoolean(body.get("autoScan").toString()));
             if (str(body.get("name")) != null) s.setName(str(body.get("name")));
+            if (body.containsKey("laneId")) s.setLaneId(toLong(body.get("laneId")));
             return ResponseEntity.ok((Object) sourceRepository.save(s));
         }).orElse(ResponseEntity.notFound().build());
     }
@@ -168,10 +238,61 @@ public class ViralSourceController {
     }
 
     // ── Hộp bài mới chờ duyệt ──
+    /**
+     * days: chỉ lấy bài tìm thấy trong N ngày (Hộp bài mặc định 7 — hộp giữ 14 ngày, tải hết ~5MB làm trang khựng).
+     * lite: bỏ trường giao diện không dùng (id worker, cờ cũ, ảnh bìa trùng ảnh đầu) để nhẹ hơn.
+     */
     @GetMapping("/inbox")
-    public List<Map<String, Object>> inbox() {
+    public List<Map<String, Object>> inbox(@RequestParam(required = false) Integer days,
+                                           @RequestParam(defaultValue = "false") boolean lite) {
+        List<ViralInboxItem> rows = days != null && days > 0
+                ? inboxRepository.findByStatusAndFoundAtAfterOrderByFoundAtDesc("NEW", java.time.LocalDateTime.now().minusDays(days))
+                : inboxRepository.findByStatusOrderByFoundAtDesc("NEW");
+        List<Map<String, Object>> out = inboxMaps(rows);
+        if (lite) {
+            for (Map<String, Object> m : out) {
+                for (String k : List.of("id", "isAlreadyImported", "isViral", "publishedAt", "viralScore", "videoUrl", "status")) m.remove(k);
+                if (m.get("postedAt") != null) m.remove("postedTime");
+                Object imgs = m.get("images");
+                if (imgs instanceof List<?> l && !l.isEmpty() && Objects.equals(l.get(0), m.get("previewCover"))) m.remove("previewCover");
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Tin hot: gộp bài cùng sự việc từ nhiều nguồn, xếp theo số nguồn độc lập đưa tin trong 48h (HotNewsService).
+     * Tính lại mỗi lần gọi; bài đã đưa Studio/bỏ qua vẫn tính độ hot nhưng sự kiện chỉ hiện khi còn bài chưa xử lý.
+     */
+    @GetMapping("/inbox/hot")
+    public Map<String, Object> hot() {
+        long t0 = System.currentTimeMillis();
+        List<ViralInboxItem> recent = inboxRepository.findByFoundAtAfter(java.time.LocalDateTime.now().minusDays(7));
+        Set<String> own = new HashSet<>();
+        socialAccountRepository.findAll().forEach(a -> addName(own, a.getPageName()));
+        pageAccessRepository.findAll().forEach(a -> {
+            addName(own, a.getPageName());
+            addName(own, a.getProfileName());
+        });
+        List<Map<String, Object>> events = com.autopost.saas.service.HotNewsService.compute(inboxMaps(recent), own, java.time.Instant.now());
+        return Map.of("events", events, "windowHours", com.autopost.saas.service.HotNewsService.WINDOW_HOURS,
+                "scanned", recent.size(), "tookMs", System.currentTimeMillis() - t0);
+    }
+
+    private static void addName(Set<String> set, String name) {
+        if (name != null && !name.isBlank()) set.add(name.trim().toLowerCase());
+    }
+
+    private List<Map<String, Object>> inboxMaps(List<ViralInboxItem> rows) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (ViralInboxItem it : inboxRepository.findByStatusOrderByFoundAtDesc("NEW")) {
+        // Tuyến của bài = tuyến của nguồn (theo sourceId; bài cũ không có sourceId thì khớp theo tên nguồn)
+        Map<Long, Long> laneBySourceId = new HashMap<>();
+        Map<String, ViralSource> sourceByName = new HashMap<>();
+        for (ViralSource src : sourceRepository.findAll()) {
+            if (src.getLaneId() != null) laneBySourceId.put(src.getId(), src.getLaneId());
+            if (src.getName() != null) sourceByName.put(src.getName().trim().toLowerCase(), src);
+        }
+        for (ViralInboxItem it : rows) {
             Map<String, Object> m;
             try {
                 m = objectMapper.readValue(it.getPayload() == null ? "{}" : it.getPayload(), new TypeReference<Map<String, Object>>() {});
@@ -180,8 +301,16 @@ public class ViralSourceController {
                 m.put("url", it.getPostUrl());
             }
             m.put("inboxId", it.getId());
+            m.put("status", it.getStatus());
             m.put("sourceGroup", it.getSourceName());
             m.put("foundAt", it.getFoundAt() != null ? it.getFoundAt().toString() : null);
+            Long sourceId = it.getSourceId();
+            if (sourceId == null && it.getSourceName() != null) {
+                ViralSource byName = sourceByName.get(it.getSourceName().trim().toLowerCase());
+                if (byName != null) sourceId = byName.getId();
+            }
+            m.put("sourceId", sourceId);
+            m.put("laneId", sourceId != null ? laneBySourceId.get(sourceId) : null);
             out.add(m);
         }
         return out;
@@ -213,12 +342,25 @@ public class ViralSourceController {
         String name = str(body.get("name"));
         String defaultName = "REDDIT".equals(s.getType())
                 ? RedditService.defaultSourceName(url)
+                : "RSS".equals(s.getType()) ? RssFeedService.defaultName(url)
                 : ("GROUP".equals(s.getType()) ? "Group mục tiêu" : "Fanpage mục tiêu");
         s.setName(name != null ? name : defaultName);
         if (body.containsKey("description")) s.setDescription(str(body.get("description")));
         if (body.containsKey("category")) s.setCategory(str(body.get("category")));
+        if (body.containsKey("laneId")) s.setLaneId(toLong(body.get("laneId")));
+        if (str(body.get("logoUrl")) != null) s.setLogoUrl(str(body.get("logoUrl")));
         if (s.getAutoScan() == null) s.setAutoScan(true);
         return sourceRepository.save(s);
+    }
+
+    private static Long toLong(Object o) {
+        if (o == null) return null;
+        try {
+            String v = o.toString().trim();
+            return v.isEmpty() || "null".equals(v) ? null : Long.parseLong(v);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static String str(Object o) {

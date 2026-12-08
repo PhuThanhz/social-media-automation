@@ -16,6 +16,7 @@ const Connections = lazy(() => import('./pages/Connections'));
 const PlaywrightPoster = lazy(() => import('./pages/PlaywrightPoster'));
 const NewsCardStudio = lazy(() => import('./pages/NewsCardStudio'));
 const SystemLogs = lazy(() => import('./pages/SystemLogs'));
+const AiSettings = lazy(() => import('./pages/AiSettings'));
 const ViralHunter = lazy(() => import('./pages/ViralHunter'));
 const LicenseManager = lazy(() => import('./pages/LicenseManager'));
 const DesktopUsers = lazy(() => import('./pages/DesktopUsers'));
@@ -33,11 +34,11 @@ function App() {
       theme={{
         algorithm: antdTheme.darkAlgorithm,
         token: {
-          colorPrimary: '#3b82f6',
-          colorInfo: '#61a8ff',
-          colorSuccess: '#39d497',
-          colorWarning: '#f5bd54',
-          colorError: '#ff7188',
+          colorPrimary: '#0a84ff',
+          colorInfo: '#0a84ff',
+          colorSuccess: '#30d158',
+          colorWarning: '#ff9f0a',
+          colorError: '#ff453a',
           borderRadius: 12,
           controlHeight: 40,
           controlHeightSM: 32,
@@ -53,17 +54,17 @@ function App() {
           fontSizeHeading5: 16,
           fontFamily: "'Be Vietnam Pro', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
           fontFamilyCode: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
-          colorBgBase: '#080d16',
-          colorBgLayout: '#080d16',
-          colorBgContainer: 'rgba(13, 22, 38, 0.85)',
-          colorBgElevated: '#172232',
-          colorBorder: '#2b3a50',
-          colorBorderSecondary: '#202d3f',
+          colorBgBase: '#0b0b0c',
+          colorBgLayout: '#0b0b0c',
+          colorBgContainer: 'rgba(28, 28, 30, 0.85)',
+          colorBgElevated: 'rgba(12, 18, 30, 0.92)',
+          colorBorder: 'rgba(255, 255, 255, 0.12)',
+          colorBorderSecondary: '#2c2c2e',
           colorTextHeading: '#ffffff',
-          colorText: '#f1f5fb',
-          colorTextSecondary: '#cbd5e1',
-          colorTextTertiary: '#9fb1c9',
-          colorTextPlaceholder: '#8da2be',
+          colorText: '#f5f5f7',
+          colorTextSecondary: 'rgba(235, 235, 245, 0.68)',
+          colorTextTertiary: 'rgba(235, 235, 245, 0.48)',
+          colorTextPlaceholder: 'rgba(235, 235, 245, 0.36)',
           boxShadowSecondary: '0 20px 55px rgba(0, 0, 0, 0.42)',
         },
         components: {
@@ -74,7 +75,7 @@ function App() {
             contentFontSizeSM: 13,
             contentFontSizeLG: 15,
             controlHeightLG: 44,
-            primaryShadow: '0 4px 12px rgba(37, 99, 235, 0.18)',
+            primaryShadow: 'none',
           },
           Card: {
             borderRadiusLG: 14,
@@ -106,36 +107,36 @@ function App() {
             darkItemSelectedColor: '#ffffff',
           },
           Tabs: {
-            itemColor: '#cbd5e1',
+            itemColor: 'rgba(235, 235, 245, 0.68)',
             itemHoverColor: '#ffffff',
-            itemSelectedColor: '#38bdf8',
-            inkBarColor: '#38bdf8',
+            itemSelectedColor: '#0a84ff',
+            inkBarColor: '#0a84ff',
             titleFontSize: 14,
           },
           Segmented: {
-            itemSelectedBg: '#293752',
+            itemSelectedBg: 'rgba(255, 255, 255, 0.16)',
           },
           Modal: {
-            contentBg: '#0f172a',
-            headerBg: '#0f172a',
+            contentBg: 'rgba(12, 18, 30, 0.8)',
+            headerBg: 'transparent',
             borderRadiusLG: 16,
             titleFontSize: 18,
           },
           Drawer: {
-            colorBgElevated: '#0f172a',
+            colorBgElevated: '#1c1c1e',
           },
           Form: {
             labelFontSize: 13.5,
-            labelColor: '#dbe5f2',
+            labelColor: 'rgba(235, 235, 245, 0.8)',
           },
           Input: {
-            colorBgContainer: 'rgba(15, 23, 42, 0.7)',
-            activeBorderColor: '#3b82f6',
-            hoverBorderColor: '#60a5fa',
+            colorBgContainer: 'rgba(255, 255, 255, 0.06)',
+            activeBorderColor: '#0a84ff',
+            hoverBorderColor: '#409cff',
           },
           Select: {
-            colorBgContainer: 'rgba(15, 23, 42, 0.7)',
-            colorBgElevated: '#172232',
+            colorBgContainer: 'rgba(255, 255, 255, 0.06)',
+            colorBgElevated: 'rgba(12, 18, 30, 0.92)',
           },
           Alert: {
             borderRadiusLG: 14,
@@ -148,7 +149,7 @@ function App() {
       }}
     >
       <AntdApp>
-        <Suspense fallback={<div className="min-h-screen grid place-items-center bg-[#080d16]"><Spin size="large" /></div>}>
+        <Suspense fallback={<div className="min-h-screen grid place-items-center bg-[#0b0b0c]"><Spin size="large" /></div>}>
           <LicenseGuardModal />
           <AutoUpdateModal />
           <BrowserRouter>
@@ -189,6 +190,7 @@ function App() {
               <Route path="viral-hunter" element={<ViralHunter />} />
               <Route path="license" element={isTauri() ? <Navigate to="/dashboard" replace /> : <LicenseManager />} />
               <Route path="logs" element={<SystemLogs />} />
+              <Route path="ai-settings" element={<AiSettings />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

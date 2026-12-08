@@ -12,6 +12,7 @@ import {
   SearchOutlined, VerticalAlignBottomOutlined, WarningFilled,
 } from '@ant-design/icons';
 import api from '../config/axios';
+import AppTabs from '../components/common/AppTabs';
 
 type LogLevel = 'ALL' | 'ERROR' | 'WARN' | 'INFO' | 'SUCCESS';
 
@@ -195,6 +196,20 @@ const SystemLogs = () => {
         <Tabs
           activeKey={source}
           onChange={(key) => { setSource(key); setClearedAt(null); }}
+          renderTabBar={() => (
+            <AppTabs
+              ariaLabel="Nguồn log"
+              value={source}
+              onChange={(key) => { setSource(key); setClearedAt(null); }}
+              items={sources.map((item) => ({
+                value: item.id,
+                label: item.name,
+                disabled: !item.exists,
+                count: item.exists ? (source === item.id ? 'đang xem' : null) : 'chưa có',
+                tone: item.exists ? 'live' : 'default',
+              }))}
+            />
+          )}
           items={sources.map((item) => ({
             key: item.id,
             disabled: !item.exists,

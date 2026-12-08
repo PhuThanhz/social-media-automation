@@ -108,6 +108,8 @@ jobs:
   upload-drive:
     needs: [version, build-tauri]
     runs-on: ubuntu-latest
+    # Drive full must not mark the release run as failed (Release + autoupdate already published)
+    continue-on-error: true
     env:
       VERSION: ${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

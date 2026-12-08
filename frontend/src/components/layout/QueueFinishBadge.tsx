@@ -40,13 +40,13 @@ export default function QueueFinishBadge() {
       <Tooltip title={`${windowText} · bấm để cài đặt lịch đăng`} placement="bottomRight">
         <Button
           type="text"
-          className={`queue-finish-badge${late || deferred > 0 ? ' is-late' : ''}${isProcessing ? ' border-amber-500/40 bg-amber-500/10' : ''}`}
+          className={`queue-finish-badge${late || deferred > 0 ? ' is-late' : ''}${isProcessing ? ' is-live' : ''}`}
           icon={badgeIcon}
           onClick={() => setOpen(true)}
         >
-          <span className="hidden xl:inline">{label}</span>
-          <span className="xl:hidden inline text-xs font-semibold">
-            {isProcessing ? '⚡ Đang đăng' : (hasPending ? `Hàng đợi: ${queue?.totalPending}` : 'Lịch đăng')}
+          <span className="queue-finish-full">{label}</span>
+          <span className="queue-finish-short">
+            {isProcessing ? `Đang đăng ${queue?.processing}` : (hasPending ? `Hàng đợi ${queue?.totalPending}` : 'Lịch đăng')}
           </span>
         </Button>
       </Tooltip>

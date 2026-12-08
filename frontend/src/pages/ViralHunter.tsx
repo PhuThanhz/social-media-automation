@@ -1,10 +1,11 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Input,
   Button,
   Select,
   Checkbox,
   Tooltip,
+  Switch,
   App,
   InputNumber,
   Modal,
@@ -62,6 +63,10 @@ import api from '../config/axios';
 import ScheduleChoice from '../components/common/ScheduleChoice';
 import { schedulePayload, type ScheduleValue } from '../components/common/postingSchedule';
 import AiSettingsModal, { getStoredGeminiKeys } from '../components/modals/AiSettingsModal';
+import AppTabs from '../components/common/AppTabs';
+import SourceLogo, { sourceKindLabel } from './viral/SourceLogo';
+import ContentHub from './viral/ContentHub';
+import { InboxOutlined } from '@ant-design/icons';
 
 export interface HuntedPost {
   id: string;
@@ -131,7 +136,8 @@ export interface TargetSourceItem {
   id: string;
   name: string;
   url: string;
-  type: 'GROUP' | 'PAGE' | 'REDDIT';
+  type: 'GROUP' | 'PAGE' | 'REDDIT' | 'RSS' | 'THREADS' | 'NEWS_SEARCH';
+  logoUrl?: string | null;
   description?: string;
   category?: string;
   dbId?: number;
@@ -152,12 +158,17 @@ interface AutoScanStatus {
   newCount: number;
 }
 
+// Tên nguồn hiển thị không kèm emoji (VD "Đảo Mèo 🐈 Đảo Chó 🐶" → "Đảo Mèo Đảo Chó")
+const plainName = (t: string) =>
+  t.replace(/[\u{1F000}-\u{1FFFF}\u{2190}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '').replace(/\s{2,}/g, ' ').trim();
+
 const mapDbSource = (s: any): TargetSourceItem => ({
   id: String(s.id),
   dbId: s.id,
   name: s.name,
   url: s.url,
-  type: s.type === 'GROUP' || s.type === 'REDDIT' ? s.type : 'PAGE',
+  type: ['GROUP', 'REDDIT', 'RSS', 'THREADS', 'NEWS_SEARCH'].includes(s.type) ? s.type : 'PAGE',
+  logoUrl: s.logoUrl ?? null,
   description: s.description || undefined,
   category: s.category || undefined,
   autoScan: s.autoScan !== false,
@@ -216,7 +227,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     postFreqLine: 'Đăng bài review liên tục hàng ngày',
     privacy: 'Công khai',
     memberCount: 520000,
-    qualityBadge: '👑 Fanpage Review Khủng',
+    qualityBadge: 'Fanpage Review Khủng',
     qualityScore: 99,
     category: 'PHIM',
   },
@@ -228,7 +239,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     postFreqLine: 'Thảo luận & review phim cực xôm',
     privacy: 'Công khai',
     memberCount: 310000,
-    qualityBadge: '🎬 Nguồn Ý Tưởng Phim',
+    qualityBadge: 'Nguồn Ý Tưởng Phim',
     qualityScore: 98,
     category: 'PHIM',
   },
@@ -240,7 +251,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     postFreqLine: 'Hàng chục bài review mỗi ngày',
     privacy: 'Công khai',
     memberCount: 280000,
-    qualityBadge: '🎬 Nguồn Ý Tưởng Phim',
+    qualityBadge: 'Nguồn Ý Tưởng Phim',
     qualityScore: 97,
     category: 'PHIM',
   },
@@ -252,7 +263,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     postFreqLine: 'Cập nhật phim bộ & phim hot liên tục',
     privacy: 'Công khai',
     memberCount: 195000,
-    qualityBadge: '🎬 Nguồn Ý Tưởng Phim',
+    qualityBadge: 'Nguồn Ý Tưởng Phim',
     qualityScore: 96,
     category: 'PHIM',
   },
@@ -264,7 +275,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     postFreqLine: 'Phân tích cốt truyện & nhân vật',
     privacy: 'Công khai',
     memberCount: 150000,
-    qualityBadge: '🎬 Nguồn Ý Tưởng Phim',
+    qualityBadge: 'Nguồn Ý Tưởng Phim',
     qualityScore: 95,
     category: 'PHIM',
   },
@@ -277,7 +288,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     privacy: 'Công khai',
     memberCount: 206000,
     postsPerDay: 15,
-    qualityBadge: '🎬 Nguồn Ý Tưởng Phim',
+    qualityBadge: 'Nguồn Ý Tưởng Phim',
     qualityScore: 94,
     category: 'PHIM',
   },
@@ -289,7 +300,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     postFreqLine: 'Ý kiến khán giả & review sau khi xem',
     privacy: 'Công khai',
     memberCount: 120000,
-    qualityBadge: '🎬 Nguồn Ý Tưởng Phim',
+    qualityBadge: 'Nguồn Ý Tưởng Phim',
     qualityScore: 93,
     category: 'PHIM',
   },
@@ -301,7 +312,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     postFreqLine: 'Doanh thu phòng vé, lịch chiếu & hậu trường',
     privacy: 'Công khai',
     memberCount: 95000,
-    qualityBadge: '🎬 Nguồn Ý Tưởng Phim',
+    qualityBadge: 'Nguồn Ý Tưởng Phim',
     qualityScore: 95,
     category: 'PHIM',
   },
@@ -313,7 +324,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     postFreqLine: 'Thảo luận điện ảnh, review phim & phòng vé',
     privacy: 'Công khai',
     memberCount: 85000,
-    qualityBadge: '🎬 Nguồn Ý Tưởng Phim',
+    qualityBadge: 'Nguồn Ý Tưởng Phim',
     qualityScore: 95,
     category: 'PHIM',
   },
@@ -326,7 +337,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     privacy: 'TikTok Channel',
     memberCount: 462300,
     postsPerDay: 20,
-    qualityBadge: '👑 Kênh TikTok Triệu View',
+    qualityBadge: 'Kênh TikTok Triệu View',
     qualityScore: 100,
     category: 'PHIM',
   },
@@ -339,7 +350,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     privacy: 'TikTok Channel',
     memberCount: 26900,
     postsPerDay: 10,
-    qualityBadge: '🔥 Kênh TikTok Hot',
+    qualityBadge: 'Kênh TikTok Hot',
     qualityScore: 92,
     category: 'PHIM',
   },
@@ -352,7 +363,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     privacy: 'Công khai',
     memberCount: 646000,
     postsPerDay: 90,
-    qualityBadge: '👑 Siêu Group Khủng',
+    qualityBadge: 'Siêu Group Khủng',
     qualityScore: 100,
     category: 'PHIM',
   },
@@ -365,34 +376,34 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     privacy: 'Công khai',
     memberCount: 471000,
     postsPerDay: 90,
-    qualityBadge: '👑 Siêu Group Khủng',
+    qualityBadge: 'Siêu Group Khủng',
     qualityScore: 95,
     category: 'PHIM',
   },
   // ── KHU VỰC CHUYÊN ĐỀ: THÚ CƯNG / CHÓ MÈO ──
   {
     id: 'daomeo_official',
-    name: 'ĐẢO MÈO 🐱 (Cộng đồng Đảo Mèo lớn nhất)',
+    name: 'ĐẢO MÈO (Cộng đồng Đảo Mèo lớn nhất)',
     url: 'https://www.facebook.com/groups/daomeo/',
     memberLine: '2.5M thành viên',
     postFreqLine: 'Hàng trăm bài viết hot/ngày',
     privacy: 'Công khai',
     memberCount: 2500000,
     postsPerDay: 150,
-    qualityBadge: '👑 Siêu Group Triệu Member',
+    qualityBadge: 'Siêu Group Triệu Member',
     qualityScore: 100,
     category: 'PETS',
   },
   {
     id: 'yeuchomeovn',
-    name: 'Đảo Mèo 🐈 Đảo Chó 🐶 (Cộng đồng thú cưng lớn nhất)',
+    name: 'Đảo Mèo Đảo Chó (Cộng đồng thú cưng lớn nhất)',
     url: 'https://www.facebook.com/groups/yeuchomeovn/',
     memberLine: '706K thành viên',
     postFreqLine: '70+ bài viết/ngày',
     privacy: 'Công khai',
     memberCount: 706000,
     postsPerDay: 70,
-    qualityBadge: '🔥 Top Cộng Đồng Lớn',
+    qualityBadge: 'Top Cộng Đồng Lớn',
     qualityScore: 99,
     category: 'PETS',
   },
@@ -405,7 +416,7 @@ const INITIAL_GROUPS: DiscoveredGroup[] = [
     privacy: 'Công khai',
     memberCount: 419000,
     postsPerDay: 70,
-    qualityBadge: '🔥 Top Cộng Đồng Lớn',
+    qualityBadge: 'Top Cộng Đồng Lớn',
     qualityScore: 92,
     category: 'PETS',
   },
@@ -455,7 +466,9 @@ export default function ViralHunter() {
   const navigate = useNavigate();
 
   // Mode: Khám phá nhóm chất lượng vs Săn bài viết vs Cào nguồn mục tiêu chỉ định
-  const [hunterMode, setHunterMode] = useState<'DISCOVER_GROUPS' | 'HUNT_POSTS' | 'TARGET_SOURCES'>('DISCOVER_GROUPS');
+  const [hunterMode, setHunterMode] = useState<'INBOX' | 'DISCOVER_GROUPS' | 'HUNT_POSTS' | 'TARGET_SOURCES'>('INBOX');
+  // Từ ô nhập chung của Hộp bài: chuyển chế độ rồi tự chạy luôn ở lần render sau (khi state từ khoá đã cập nhật)
+  const autoRunRef = useRef<'HUNT' | 'GROUPS' | null>(null);
 
   // ── Tab 3: Cào theo Mục Tiêu (Group / Fanpage chỉ định) ──
   const [targetSourceUrl, setTargetSourceUrl] = useState('');
@@ -468,8 +481,8 @@ export default function ViralHunter() {
   const [targetKeywordFilter, setTargetKeywordFilter] = useState('');
   const [targetSources, setTargetSources] = useState<TargetSourceItem[]>(() => {
     const defaultList: TargetSourceItem[] = [
-      { id: 'daomeo_official', name: 'ĐẢO MÈO 🐱 (Cộng đồng lớn nhất)', url: 'https://www.facebook.com/groups/daomeo/', type: 'GROUP', description: 'Cộng đồng Đảo Mèo 2.5M thành viên lớn nhất Việt Nam', category: 'PETS' },
-      { id: 'yeuchomeovn', name: 'Đảo Mèo 🐈 Đảo Chó 🐶', url: 'https://www.facebook.com/groups/yeuchomeovn/', type: 'GROUP', description: 'Cộng đồng thú cưng vui nhộn', category: 'PETS' },
+      { id: 'daomeo_official', name: 'ĐẢO MÈO (Cộng đồng lớn nhất)', url: 'https://www.facebook.com/groups/daomeo/', type: 'GROUP', description: 'Cộng đồng Đảo Mèo 2.5M thành viên lớn nhất Việt Nam', category: 'PETS' },
+      { id: 'yeuchomeovn', name: 'Đảo Mèo Đảo Chó ', url: 'https://www.facebook.com/groups/yeuchomeovn/', type: 'GROUP', description: 'Cộng đồng thú cưng vui nhộn', category: 'PETS' },
       { id: 'chikhenphimhay', name: 'Khen Phim Hay - Chê Phim Dở', url: 'https://www.facebook.com/groups/chikhenphimhay', type: 'GROUP', description: 'Review phim & điện ảnh', category: 'PHIM' },
       { id: 'cuongphimreview', name: 'Cuồng Phim Review (Fanpage)', url: 'https://www.facebook.com/cuongphimreview', type: 'PAGE', description: 'Review phim hot & điện ảnh chiếu rạp', category: 'PHIM' },
       { id: 'xemphimgixemvoi', name: 'Xem phim gì? Xem với!', url: 'https://www.facebook.com/groups/xemphimgixemvoi/', type: 'GROUP', description: 'Cộng đồng mọt phim', category: 'PHIM' },
@@ -676,7 +689,7 @@ export default function ViralHunter() {
       });
       if (res.data?.success && Array.isArray(res.data?.groups) && res.data.groups.length > 0) {
         setDiscoveredGroups(res.data.groups);
-        message.success(`🎯 Đã tìm thấy ${res.data.groups.length} nhóm Facebook chất lượng cho từ khoá "${q}"!`);
+        message.success(`Đã tìm thấy ${res.data.groups.length} nhóm Facebook chất lượng cho từ khoá "${q}"!`);
       } else {
         message.warning('Không tìm thấy thêm nhóm nào khớp với từ khoá này. Bạn có thể thử từ khoá khác!');
       }
@@ -699,7 +712,7 @@ export default function ViralHunter() {
       return `${idx + 1}. ${g.url} - ${g.name} - ${mem} (${priv})`;
     });
     navigator.clipboard.writeText(lines.join('\n'));
-    message.success(`📋 Đã sao chép ${filteredGroups.length} nhóm (Link - Tên - Member) vào Clipboard!`);
+    message.success(`Đã sao chép ${filteredGroups.length} nhóm (Link - Tên - Member) vào Clipboard!`);
   };
 
   // Sao chép dạng Bảng Tab để dán thẳng vào Excel / Google Sheets
@@ -715,7 +728,7 @@ export default function ViralHunter() {
       return `${idx + 1}\t${g.url}\t${g.name}\t${mem}\t${priv}`;
     }).join('\n');
     navigator.clipboard.writeText(header + rows);
-    message.success(`📊 Đã sao chép bảng ${filteredGroups.length} nhóm (Dán Ctrl+V thẳng vào Excel/Sheets)!`);
+    message.success(`Đã sao chép bảng ${filteredGroups.length} nhóm (Dán Ctrl+V thẳng vào Excel/Sheets)!`);
   };
 
   // Xuất trực tiếp file Excel (.xlsx) tải về máy tính
@@ -754,7 +767,7 @@ export default function ViralHunter() {
       const safeKw = (groupKeyword || 'groups').trim().replace(/[^\p{L}\p{N}_-]/gu, '_');
       const filename = `DS_Group_${safeKw}_${dayjs().format('YYYYMMDD_HHmm')}.xlsx`;
       writeFile(workbook, filename);
-      message.success(`📥 Đã xuất file Excel thành công: ${filename} (${filteredGroups.length} nhóm)!`);
+      message.success(`Đã xuất file Excel thành công: ${filename} (${filteredGroups.length} nhóm)!`);
     } catch (err: any) {
       message.error(`Lỗi khi xuất file Excel: ${err?.message || 'Không thể tạo file'}`);
     }
@@ -812,7 +825,7 @@ export default function ViralHunter() {
         message.info(`Đã bỏ lưu nhóm "${group.name}"`);
       } else {
         updated = [group, ...prev];
-        message.success(`⭐ Đã lưu nhóm "${group.name}" vào danh sách nhóm yêu thích!`);
+        message.success(`Đã lưu nhóm "${group.name}" vào danh sách nhóm yêu thích!`);
       }
       localStorage.setItem('toolzutter_saved_hunted_groups', JSON.stringify(updated));
       return updated;
@@ -834,7 +847,7 @@ export default function ViralHunter() {
     }
     setAiCurating(true);
     message.loading({
-      content: '💎 Đang dùng Gemini API thẩm định, chấm điểm chất lượng (1-100) và lọc bài rác...',
+      content: 'Đang dùng Gemini API thẩm định, chấm điểm chất lượng (1-100) và lọc bài rác...',
       key: 'gemini-curate-action',
       duration: 6,
     });
@@ -856,7 +869,7 @@ export default function ViralHunter() {
           setSelectedIds(new Set(topQualityIds));
         }
         message.success({
-          content: `💎 Gemini đã thẩm định xong ${curatedList.length} bài! Các bài chất lượng cao & hook gợi ý đã sẵn sàng.`,
+          content: `Gemini đã thẩm định xong ${curatedList.length} bài! Các bài chất lượng cao & hook gợi ý đã sẵn sàng.`,
           key: 'gemini-curate-action',
         });
       } else {
@@ -891,7 +904,7 @@ export default function ViralHunter() {
         return p;
       })
     );
-    message.success('🎣 Đã chèn Hook mở đầu của Gemini vào bài viết!');
+    message.success('Đã chèn Hook mở đầu của Gemini vào bài viết!');
   };
 
   // Trigger Hunt Posts directly from a selected group or TikTok channel
@@ -906,7 +919,7 @@ export default function ViralHunter() {
     if (group.url.includes('tiktok.com') || group.privacy === 'TikTok Channel') {
       setPlatformFilter('TIKTOK');
       message.loading({
-        content: `🔥 Đang kết nối vào kênh TikTok "${group.name}" và cào các video triệu view mới nhất...`,
+        content: `Đang kết nối vào kênh TikTok "${group.name}" và cào các video triệu view mới nhất...`,
         key: 'scan-group-action',
         duration: 3,
       });
@@ -945,7 +958,7 @@ export default function ViralHunter() {
           setSelectedIds(new Set((validNewPosts.length > 0 ? validNewPosts : tiktokItems).slice(0, 10).map((it) => it.id)));
           const dupCount = Number(res.data.alreadyImportedCount) || (tiktokItems.length - validNewPosts.length);
           message.success({
-            content: `🎉 Đã cào được ${tiktokItems.length} video từ kênh TikTok "${group.name}"!${dupCount > 0 ? ` (Tự động bỏ chọn ${dupCount} video đã từng đăng)` : ''}`,
+            content: `Đã cào được ${tiktokItems.length} video từ kênh TikTok "${group.name}"!${dupCount > 0 ? ` (Tự động bỏ chọn ${dupCount} video đã từng đăng)` : ''}`,
             key: 'scan-group-action',
           });
           if (autoGeminiCurate) {
@@ -970,7 +983,7 @@ export default function ViralHunter() {
 
     setPlatformFilter('FACEBOOK');
     message.loading({
-      content: `🔥 Đang kết nối vào "${group.name}" và cào các bài viết mới & tương tác cao nhất...`,
+      content: `Đang kết nối vào "${group.name}" và cào các bài viết mới & tương tác cao nhất...`,
       key: 'scan-group-action',
       duration: 3,
     });
@@ -1001,7 +1014,7 @@ export default function ViralHunter() {
         setSelectedIds(new Set((validNewPosts.length > 0 ? validNewPosts : fbItems).slice(0, 10).map((it) => it.id)));
         const dupCount = fbItems.length - validNewPosts.length;
         message.success({
-          content: `🎉 Đã cào được ${fbItems.length} bài viết từ nhóm "${group.name}"!${dupCount > 0 ? ` (Tự động bỏ chọn ${dupCount} bài đã từng đăng)` : ''}`,
+          content: `Đã cào được ${fbItems.length} bài viết từ nhóm "${group.name}"!${dupCount > 0 ? ` (Tự động bỏ chọn ${dupCount} bài đã từng đăng)` : ''}`,
           key: 'scan-group-action',
         });
         if (autoGeminiCurate) {
@@ -1165,7 +1178,7 @@ export default function ViralHunter() {
         const viralCount = combinedItems.filter((it) => it.isViral || (it.viralScore || 0) > 20).length;
         const dupCount = combinedItems.length - validNew.length;
         message.success(
-          `🔥 Đã tìm thấy ${combinedItems.length} bài viết khớp từ khoá "${q || 'Hot'}"! Có ${viralCount} bài tương tác cao.${
+          `Đã tìm thấy ${combinedItems.length} bài viết khớp từ khoá "${q || 'Hot'}"! Có ${viralCount} bài tương tác cao.${
             dupCount > 0 ? ` (Tự động bỏ chọn ${dupCount} bài đã từng đăng)` : ''
           }`
         );
@@ -1189,6 +1202,12 @@ export default function ViralHunter() {
       message.warning('Vui lòng nhập link Facebook Group hoặc Fanpage mục tiêu!');
       return;
     }
+    // Báo RSS: backend đọc thẳng, không qua worker
+    const rssSource = targetSources.find((s) => ['RSS', 'THREADS', 'NEWS_SEARCH'].includes(s.type) && s.url === rawUrl);
+    if (rssSource) {
+      await handleScanRedditSource(rssSource);
+      return;
+    }
     // Subreddit không cào qua worker Playwright: lưu vào Kho Nguồn rồi để backend lấy qua Reddit API
     if (overrideUrl === undefined ? targetPlatform === 'REDDIT' || isRedditSourceInput(rawUrl) : isRedditSourceInput(rawUrl)) {
       const existing = targetSources.find((s) => s.type === 'REDDIT' && s.url === rawUrl);
@@ -1210,7 +1229,7 @@ export default function ViralHunter() {
     const nameToDisplay = overrideName || targetSourceName || rawUrl;
     setLoading(true);
     message.loading({
-      content: `🔥 Đang kết nối vào "${nameToDisplay}" và cào các bài viết mới nhất...`,
+      content: `Đang kết nối vào "${nameToDisplay}" và cào các bài viết mới nhất...`,
       key: 'scan-target-action',
       duration: 3,
     });
@@ -1268,14 +1287,14 @@ export default function ViralHunter() {
         const dupCount = fbItems.length - validNewPosts.length;
         const timeNote = targetTimeRange === 'TODAY' ? ' (trong hôm nay)' : targetTimeRange === '3_DAYS' ? ' (3 ngày qua)' : '';
         message.success({
-          content: `🎉 Đã cào được ${fbItems.length} bài viết từ "${nameToDisplay}"${timeNote}!${dupCount > 0 ? ` (Tự động bỏ chọn ${dupCount} bài đã từng đăng)` : ''}`,
+          content: `Đã cào được ${fbItems.length} bài viết từ "${nameToDisplay}"${timeNote}!${dupCount > 0 ? ` (Tự động bỏ chọn ${dupCount} bài đã từng đăng)` : ''}`,
           key: 'scan-target-action',
           duration: 4,
         });
 
         if (targetTimeRange === 'TODAY' && fbItems.length <= 2) {
           message.info({
-            content: `💡 Nguồn này hôm nay mới đăng ${fbItems.length} bài. Nếu muốn lấy thêm các bài cũ hơn hôm qua/hôm kia, anh có thể chọn ô "Lấy bài" sang "3 ngày gần đây" hoặc "Tất cả bài" nhé!`,
+            content: `Nguồn này hôm nay mới đăng ${fbItems.length} bài. Nếu muốn lấy thêm các bài cũ hơn hôm qua/hôm kia, anh có thể chọn ô "Lấy bài" sang "3 ngày gần đây" hoặc "Tất cả bài" nhé!`,
             duration: 6,
           });
         }
@@ -1326,8 +1345,8 @@ export default function ViralHunter() {
         const mapped = list.map(mapDbSource);
         const existingUrls = new Set(mapped.map((it) => it.url));
         const missingHardcoded = [
-          { id: 'daomeo_official', name: 'ĐẢO MÈO 🐱 (Cộng đồng lớn nhất)', url: 'https://www.facebook.com/groups/daomeo/', type: 'GROUP' as const, description: 'Cộng đồng Đảo Mèo 2.5M thành viên lớn nhất Việt Nam', category: 'PETS' },
-          { id: 'yeuchomeovn', name: 'Đảo Mèo 🐈 Đảo Chó 🐶', url: 'https://www.facebook.com/groups/yeuchomeovn/', type: 'GROUP' as const, description: 'Cộng đồng thú cưng vui nhộn', category: 'PETS' },
+          { id: 'daomeo_official', name: 'ĐẢO MÈO (Cộng đồng lớn nhất)', url: 'https://www.facebook.com/groups/daomeo/', type: 'GROUP' as const, description: 'Cộng đồng Đảo Mèo 2.5M thành viên lớn nhất Việt Nam', category: 'PETS' },
+          { id: 'yeuchomeovn', name: 'Đảo Mèo Đảo Chó ', url: 'https://www.facebook.com/groups/yeuchomeovn/', type: 'GROUP' as const, description: 'Cộng đồng thú cưng vui nhộn', category: 'PETS' },
         ].filter((d) => !existingUrls.has(d.url));
 
         const finalMerged = [...missingHardcoded, ...mapped];
@@ -1339,8 +1358,8 @@ export default function ViralHunter() {
         }
       } else {
         const defaults = [
-          { name: 'ĐẢO MÈO 🐱 (Cộng đồng lớn nhất)', url: 'https://www.facebook.com/groups/daomeo/', type: 'GROUP', description: 'Cộng đồng Đảo Mèo 2.5M thành viên lớn nhất Việt Nam', category: 'PETS' },
-          { name: 'Đảo Mèo 🐈 Đảo Chó 🐶', url: 'https://www.facebook.com/groups/yeuchomeovn/', type: 'GROUP', description: 'Cộng đồng thú cưng vui nhộn', category: 'PETS' },
+          { name: 'ĐẢO MÈO (Cộng đồng lớn nhất)', url: 'https://www.facebook.com/groups/daomeo/', type: 'GROUP', description: 'Cộng đồng Đảo Mèo 2.5M thành viên lớn nhất Việt Nam', category: 'PETS' },
+          { name: 'Đảo Mèo Đảo Chó ', url: 'https://www.facebook.com/groups/yeuchomeovn/', type: 'GROUP', description: 'Cộng đồng thú cưng vui nhộn', category: 'PETS' },
           { name: 'Cuồng Phim Review (Fanpage)', url: 'https://www.facebook.com/cuongphimreview', type: 'PAGE', description: 'Review phim hot & điện ảnh chiếu rạp', category: 'PHIM' },
         ];
         await api.post('/viral-sources/import', defaults).catch(() => {});
@@ -1579,7 +1598,7 @@ export default function ViralHunter() {
 
   const handleScanRedditSource = async (source: TargetSourceItem) => {
     if (!source.dbId) return;
-    if (!redditConfig?.configured) {
+    if (source.type === 'REDDIT' && !redditConfig?.configured) {
       openRedditModal();
       message.info('Dán cookie Reddit trước khi quét subreddit.');
       return;
@@ -1731,7 +1750,7 @@ export default function ViralHunter() {
     if (currentTinderPost) {
       setSelectedIds((prev) => new Set([...prev, currentTinderPost.id]));
       message.success({
-        content: `💚 Đã chọn bài #${tinderIndex + 1}!`,
+        content: `Đã chọn bài #${tinderIndex + 1}!`,
         key: 'tinder-approve',
         duration: 1.5,
       });
@@ -1739,7 +1758,7 @@ export default function ViralHunter() {
     if (tinderIndex < filteredPosts.length - 1) {
       setTinderIndex((prev) => prev + 1);
     } else {
-      message.success('🎉 Đã duyệt hết danh sách bài viết!');
+      message.success('Đã duyệt hết danh sách bài viết!');
       setTinderModalOpen(false);
     }
   };
@@ -1797,7 +1816,7 @@ export default function ViralHunter() {
     localStorage.setItem('toolzutter_prefill_playwright_urls', urls);
     markInboxPosts(selectedPosts, 'QUEUED');
     navigate('/dashboard/playwright');
-    message.success(`🚀 Đã chuyển ${selectedPosts.length} bài sang Đăng tự động!`);
+    message.success(`Đã chuyển ${selectedPosts.length} bài sang Đăng tự động!`);
   };
 
   const handleCopyLinks = () => {
@@ -1807,7 +1826,7 @@ export default function ViralHunter() {
     }
     const text = selectedPosts.map((p) => p.url).join('\n');
     navigator.clipboard.writeText(text);
-    message.success(`📋 Đã copy link của ${selectedPosts.length} bài viết!`);
+    message.success(`Đã copy link của ${selectedPosts.length} bài viết!`);
   };
 
   const handleBatchAddToQueue = async () => {
@@ -1866,7 +1885,7 @@ export default function ViralHunter() {
       });
       if (res.data?.success && res.data?.rewritten) {
         setAiResultText(res.data.rewritten);
-        message.success('✨ Gemini đã viết lại nội dung thành công!');
+        message.success('Gemini đã viết lại nội dung thành công!');
       } else {
         message.error(res.data?.error || 'Không nhận được kết quả từ Gemini AI');
       }
@@ -1955,62 +1974,64 @@ export default function ViralHunter() {
 
     setBatchAiLoading(false);
     setBatchAiModalOpen(false);
-    message.success(`🎉 Gemini đã xào xong ${updatedCount} bài viết đã chọn!`);
+    message.success(`Gemini đã xào xong ${updatedCount} bài viết đã chọn!`);
   };
 
+  useEffect(() => {
+    const run = autoRunRef.current;
+    if (!run) return;
+    autoRunRef.current = null;
+    if (run === 'HUNT' && hunterMode === 'HUNT_POSTS') handleHunt();
+    if (run === 'GROUPS' && hunterMode === 'DISCOVER_GROUPS') handleSearchGroups(groupKeyword);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hunterMode]);
+
+  const modeRow = (
+    <div className="vh-mode-row">
+      <AppTabs<typeof hunterMode>
+        ariaLabel="Chế độ săn bài"
+        value={hunterMode}
+        onChange={setHunterMode}
+        items={[
+          { value: 'INBOX', icon: <InboxOutlined />, label: 'Hộp bài' },
+          { value: 'HUNT_POSTS', icon: <FireOutlined />, label: 'Săn theo từ khoá' },
+          { value: 'DISCOVER_GROUPS', icon: <CompassOutlined />, label: 'Tìm nguồn mới' },
+          { value: 'TARGET_SOURCES', icon: <AimOutlined />, label: 'Kho nguồn' },
+        ]}
+      />
+      {activeCookieAcc && (
+        <span className="vh-cookie" title="Nick dùng cookie để quét">
+          <span className="vh-cookie-dot" />
+          {activeCookieAcc.pageName}
+        </span>
+      )}
+    </div>
+  );
+
+  if (hunterMode === 'INBOX') {
+    return (
+      <ContentHub
+        modeTabs={modeRow}
+        onKeywordHunt={(kw) => {
+          setKeyword(kw);
+          autoRunRef.current = 'HUNT';
+          setHunterMode('HUNT_POSTS');
+        }}
+        onFindSources={(kw) => {
+          if (kw) setGroupKeyword(kw);
+          autoRunRef.current = kw ? 'GROUPS' : null;
+          setHunterMode('DISCOVER_GROUPS');
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="group-hunter-content pb-12 animate-fade-in">
+    <div className="group-hunter-content vh-page pb-12 animate-fade-in">
+      {/* Hàng tab chế độ đặt ngoài khung — giống hệt tab Hộp bài */}
+      <div className="ch-top">{modeRow}</div>
       {/* Box Săn Bài & Tìm Nhóm Chính */}
       <section className="group-hunter-setup">
-        {/* Chế độ + cookie đang dùng — 1 hàng gọn, không lặp lại tiêu đề trang */}
-        <div className="vh-mode-row">
-          <div className="inline-flex p-1 rounded-xl bg-slate-950/80 border border-slate-800/80 backdrop-blur-md gap-1 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setHunterMode('DISCOVER_GROUPS')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer ${
-                hunterMode === 'DISCOVER_GROUPS'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'
-              }`}
-            >
-              <CompassOutlined className={hunterMode === 'DISCOVER_GROUPS' ? 'text-white' : 'text-slate-400'} />
-              <span>Khám phá Group</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setHunterMode('HUNT_POSTS')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer ${
-                hunterMode === 'HUNT_POSTS'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'
-              }`}
-            >
-              <FireOutlined className={hunterMode === 'HUNT_POSTS' ? 'text-white' : 'text-slate-400'} />
-              <span>Săn bài viết</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setHunterMode('TARGET_SOURCES')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer ${
-                hunterMode === 'TARGET_SOURCES'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'
-              }`}
-            >
-              <AimOutlined className={hunterMode === 'TARGET_SOURCES' ? 'text-white' : 'text-slate-400'} />
-              <span>Nguồn chỉ định</span>
-            </button>
-          </div>
-          {activeCookieAcc && (
-            <span className="vh-cookie" title="Nick dùng cookie để quét">
-              <span className="vh-cookie-dot" />
-              {activeCookieAcc.pageName}
-            </span>
-          )}
-        </div>
 
         {/* ────────── CHẾ ĐỘ 1: TÌM KIẾM GROUP THEO KEYWORD ────────── */}
         {hunterMode === 'DISCOVER_GROUPS' && (
@@ -2181,7 +2202,6 @@ export default function ViralHunter() {
               {/* Header của khối cào: Tiêu đề + Nền tảng + Chọn Fanpage */}
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-                  <LinkOutlined className="text-blue-400" />
                   {targetPlatform === 'REDDIT'
                     ? 'Nhập subreddit, từ khóa hoặc link Reddit:'
                     : 'Nhập link Facebook Group hoặc Fanpage:'}
@@ -2206,7 +2226,7 @@ export default function ViralHunter() {
                       options={connections
                         .filter((c: any) => c.platform !== 'FACEBOOK_GROUP')
                         .map((c: any) => ({
-                          label: `📘 ${c.pageName || c.platformAccountId}`,
+                          label: `${c.pageName || c.platformAccountId}`,
                           value: c.platformAccountId || c.id,
                         }))}
                     />
@@ -2229,8 +2249,7 @@ export default function ViralHunter() {
                 <div className="flex-1 relative">
                   <Input
                     size="large"
-                    prefix={targetPlatform === 'REDDIT' ? undefined : <FacebookFilled className="text-blue-400 mr-1" />}
-                    onPressEnter={() => handleScanTargetSource()}
+                                        onPressEnter={() => handleScanTargetSource()}
                     placeholder={targetPlatform === 'REDDIT'
                       ? 'VD: r/cats · cute cats · hoặc dán link bài Reddit...'
                       : 'Dán link Group hoặc Fanpage (VD: https://facebook.com/groups/...)'}
@@ -2255,17 +2274,17 @@ export default function ViralHunter() {
                   <Tooltip title="Lưu nguồn này vào kho mục tiêu bên dưới">
                     <Button
                       size="large"
-                      icon={<StarOutlined className="text-amber-400 text-base" />}
                       onClick={handleSaveTargetSource}
-                      className="!h-11 px-3.5 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-amber-300 border-slate-700 hover:border-amber-500/50 cursor-pointer"
-                    />
+                      className="!h-11 px-4 rounded-xl"
+                    >
+                      Lưu nguồn
+                    </Button>
                   </Tooltip>
                 )}
 
                 <Button
                   type="primary"
                   size="large"
-                  icon={<RocketOutlined />}
                   loading={loading}
                   onClick={() => handleScanTargetSource()}
                   disabled={!targetSourceUrl.trim()}
@@ -2382,11 +2401,11 @@ export default function ViralHunter() {
                   ]}
                 />
 
-                <span className="text-xs text-slate-400 font-mono">
+                <span className="text-xs text-slate-400">
                   {autoScan?.running
-                    ? `⚡ Đang quét: ${autoScan.currentSource || '...'}`
+                    ? `Đang quét: ${autoScan.currentSource || '...'}`
                     : autoScan?.enabled && autoScan?.nextRunAt
-                      ? `⏰ Lần quét tiếp: ${formatScanTime(autoScan.nextRunAt)}`
+                      ? `Lần quét tiếp: ${formatScanTime(autoScan.nextRunAt)}`
                       : autoScan?.lastRunAt
                         ? `Lần gần nhất: ${formatScanTime(autoScan.lastRunAt)}`
                         : ''}
@@ -2417,11 +2436,11 @@ export default function ViralHunter() {
                 <Button
                   size="small"
                   type="primary"
-                  onClick={handleOpenInbox}
+                  onClick={() => setHunterMode('INBOX')}
                   loading={inboxLoading}
-                  className="text-xs h-7.5 rounded-lg font-bold bg-blue-600 hover:bg-blue-500 text-white border-none shadow-sm"
+                  className="text-xs h-7.5 rounded-lg"
                 >
-                  📥 Bài mới chờ duyệt ({autoScan?.newCount ?? 0})
+                  Bài mới chờ duyệt ({autoScan?.newCount ?? 0})
                 </Button>
               </div>
             </div>
@@ -2430,7 +2449,6 @@ export default function ViralHunter() {
             <div className="space-y-3">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-2">
-                  <StarFilled className="text-amber-400 text-sm" />
                   <span className="text-xs font-bold text-white uppercase tracking-wider">
                     Kho nguồn đã lưu ({targetSources.length})
                   </span>
@@ -2438,14 +2456,14 @@ export default function ViralHunter() {
 
                 <div className="flex items-center gap-2 bg-slate-900/90 px-3 py-1.5 rounded-xl border border-slate-800">
                   <span className="text-xs text-slate-300 font-semibold flex items-center gap-1">
-                    <ClockCircleOutlined className="text-amber-400" /> Lấy bài:
+                    Lấy bài:
                   </span>
                   <Select
                     size="small"
                     value={targetTimeRange}
                     onChange={setTargetTimeRange}
                     variant="borderless"
-                    className="text-xs font-bold text-amber-300 min-w-[130px] !p-0"
+                    className="text-xs min-w-[130px] !p-0"
                     options={[
                       { label: 'Tất cả bài mới nhất', value: 'ALL' },
                       { label: 'Hôm nay (24h qua)', value: 'TODAY' },
@@ -2456,93 +2474,64 @@ export default function ViralHunter() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="vh-src-table">
+                <div className="vh-src-row is-head">
+                  <span>Nguồn</span>
+                  <span>Loại</span>
+                  <span>Lần quét gần nhất</span>
+                  <span>Tự quét</span>
+                  <span />
+                </div>
                 {targetSources.map((source) => (
-                  <div
-                    key={source.url}
-                    className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-purple-500/50 hover:bg-slate-900 transition-all flex flex-col justify-between gap-3 group relative overflow-hidden"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <Tag
-                          color={source.type === 'REDDIT' ? 'orange' : source.type === 'PAGE' ? 'geekblue' : 'purple'}
-                          className="!text-xs font-bold !m-0"
-                        >
-                          {source.type === 'REDDIT' ? 'Reddit' : source.type === 'PAGE' ? '📘 Fanpage' : '👥 Group'}
-                        </Tag>
-                        <Popconfirm
-                          title="Xóa nguồn này?"
-                          description={`Bạn có chắc muốn xóa "${source.name}" khỏi Kho Nguồn không?`}
-                          onConfirm={(e) => {
-                            e?.stopPropagation();
-                            handleDeleteTargetSource(source.url);
-                          }}
-                          onCancel={(e) => e?.stopPropagation()}
-                          okText="Xóa"
-                          cancelText="Hủy"
-                          okButtonProps={{ danger: true, size: 'small' }}
-                          cancelButtonProps={{ size: 'small' }}
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => e.stopPropagation()}
-                            className="text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 text-xs p-1 rounded-md transition-colors cursor-pointer flex items-center justify-center"
-                            title="Xóa nguồn này khỏi kho"
-                          >
-                            <DeleteOutlined />
-                          </button>
-                        </Popconfirm>
-                      </div>
-                      <h5 className="font-bold text-slate-100 text-[13px] truncate mt-1" title={source.name}>
-                        {source.name}
-                      </h5>
-                      {source.description && (
-                        <p className="text-xs text-slate-300 line-clamp-1">
-                          {source.description}
-                        </p>
-                      )}
-                    </div>
-
-                    {source.dbId && (
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <Checkbox
-                          checked={source.autoScan !== false}
-                          onChange={(e) => handleToggleSourceAutoScan(source, e.target.checked)}
-                          className="text-xs text-slate-300"
-                        >
-                          Tự quét
-                        </Checkbox>
-                        {source.lastScannedAt && (
-                          <Tooltip title={source.lastScanStatus === 'ERROR' ? source.lastScanError : undefined}>
-                            <span className={source.lastScanStatus === 'ERROR' ? 'text-rose-400' : 'text-slate-300'}>
-                              {source.lastScanStatus === 'ERROR'
-                                ? `Lỗi lúc ${formatScanTime(source.lastScannedAt)}`
-                                : `${formatScanTime(source.lastScannedAt)} · ${source.lastNewCount ?? 0} bài mới`}
-                            </span>
-                          </Tooltip>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                      <a
-                        href={source.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs text-slate-300 hover:text-white flex items-center gap-1 truncate max-w-[120px]"
-                      >
-                        <LinkOutlined /> Mở link
+                  <div key={source.url} className="vh-src-row">
+                    <div className="vh-src-cell">
+                    <SourceLogo url={source.url} type={source.type} logoUrl={source.logoUrl} name={source.name} size={28} />
+                    <div className="vh-src-name">
+                      <a href={source.url.startsWith('http') ? source.url : `https://www.reddit.com/${source.url}`} target="_blank" rel="noreferrer" title={source.url}>
+                        {plainName(source.name)}
                       </a>
+                      {source.description && <small>{plainName(source.description)}</small>}
+                    </div>
+                    </div>
+                    <span className="vh-src-type">
+                      {sourceKindLabel(source.type, source.url)}
+                    </span>
+                    <span className={`vh-src-scan ${source.lastScanStatus === 'ERROR' ? 'is-err' : ''}`}>
+                      {source.lastScannedAt ? (
+                        <Tooltip title={source.lastScanStatus === 'ERROR' ? source.lastScanError : undefined}>
+                          {source.lastScanStatus === 'ERROR'
+                            ? `Lỗi lúc ${formatScanTime(source.lastScannedAt)}`
+                            : `${formatScanTime(source.lastScannedAt)} · ${source.lastNewCount ?? 0} bài mới`}
+                        </Tooltip>
+                      ) : (
+                        'Chưa quét'
+                      )}
+                    </span>
+                    <span>
+                      {source.dbId ? (
+                        <Switch size="small" checked={source.autoScan !== false} onChange={(v) => handleToggleSourceAutoScan(source, v)} />
+                      ) : null}
+                    </span>
+                    <span className="vh-src-actions">
                       <Button
-                        size="middle"
-                        type="primary"
+                        size="small"
                         loading={redditScanningUrl === source.url}
                         onClick={() => (source.type === 'REDDIT' ? handleScanRedditSource(source) : handleScanTargetSource(source.url, source.name))}
-                        className="bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs px-3 rounded-lg border-none flex items-center gap-1 shadow-sm"
                       >
-                        ⚡ Cào ngay
+                        Cào ngay
                       </Button>
-                    </div>
+                      <Popconfirm
+                        title="Xoá nguồn này?"
+                        description={`Xoá "${plainName(source.name)}" khỏi Kho nguồn?`}
+                        onConfirm={() => handleDeleteTargetSource(source.url)}
+                        okText="Xoá"
+                        cancelText="Huỷ"
+                        okButtonProps={{ danger: true, size: 'small' }}
+                        cancelButtonProps={{ size: 'small' }}
+                      >
+                        <Button size="small" type="text" danger>Xoá</Button>
+                      </Popconfirm>
+                    </span>
                   </div>
                 ))}
               </div>
@@ -2556,7 +2545,7 @@ export default function ViralHunter() {
             {currentScanningGroup && (
               <div className="p-3 bg-blue-500/10 border border-blue-500/30 rounded-xl flex items-center justify-between flex-wrap gap-2 text-xs">
                 <div className="flex items-center gap-2">
-                  <span className="text-blue-400 font-bold">🎯 Đang quét nhóm:</span>
+                  <span className="text-blue-400 font-bold">Đang quét nhóm:</span>
                   <strong className="text-white">{currentScanningGroup.name}</strong>
                   <span className="text-slate-400">({currentScanningGroup.memberLine})</span>
                 </div>
@@ -3071,7 +3060,7 @@ export default function ViralHunter() {
                   }}
                   className="text-xs font-bold bg-gradient-to-r from-pink-600/30 to-rose-600/30 border-pink-500/50 text-pink-300 hover:text-white hover:from-pink-600 hover:to-rose-600 shadow-md shadow-pink-950/40 flex items-center gap-1.5"
                 >
-                  📱 Duyệt Kiểu Tinder
+                  Duyệt Kiểu Tinder
                 </Button>
 
                 <Button
@@ -3081,7 +3070,7 @@ export default function ViralHunter() {
                   loading={aiCurating}
                   className="text-xs font-bold bg-amber-500/20 text-amber-300 border-amber-500/50 hover:bg-amber-500/30 shadow-md"
                 >
-                  💎 Gemini Thẩm Định &amp; Lọc ({posts.length})
+                  Gemini Thẩm Định &amp; Lọc ({posts.length})
                 </Button>
 
                 <Button
@@ -3112,7 +3101,7 @@ export default function ViralHunter() {
                   disabled={selectedPosts.length === 0}
                   className="text-xs font-bold bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700"
                 >
-                  ✨ Viết lại ({selectedPosts.length})
+                  Viết lại ({selectedPosts.length})
                 </Button>
 
                 <Button
@@ -3122,7 +3111,7 @@ export default function ViralHunter() {
                   disabled={selectedPosts.length === 0}
                   className="text-xs"
                 >
-                  ⚡ Đưa vào Lịch ({selectedPosts.length})
+                  Đưa vào Lịch ({selectedPosts.length})
                 </Button>
 
                 <Button
@@ -3142,7 +3131,7 @@ export default function ViralHunter() {
                   disabled={selectedPosts.length === 0}
                   className="group-hunter-import !min-w-0 px-4 text-xs font-bold"
                 >
-                  🚀 Đăng Tự Động ({selectedPosts.length})
+                  Đăng Tự Động ({selectedPosts.length})
                 </Button>
               </div>
             </div>
@@ -3155,14 +3144,14 @@ export default function ViralHunter() {
                   onChange={(e) => setHideAlreadyImported(e.target.checked)}
                   className="text-slate-300 font-semibold text-xs"
                 >
-                  🚫 Ẩn bài viết / video đã đăng ({posts.filter((p) => p.isAlreadyImported).length})
+                  Ẩn bài viết / video đã đăng ({posts.filter((p) => p.isAlreadyImported).length})
                 </Checkbox>
                 <Checkbox
                   checked={onlyShowHighQualityAi}
                   onChange={(e) => setOnlyShowHighQualityAi(e.target.checked)}
                   className="text-amber-300 font-semibold text-xs"
                 >
-                  💎 Chỉ hiện bài AI chấm điểm cao (Score &ge; 70 &amp; Sạch rác)
+                  Chỉ hiện bài AI chấm điểm cao (Score &ge; 70 &amp; Sạch rác)
                 </Checkbox>
 
                 <div className="flex items-center gap-1.5 bg-slate-900/80 px-2.5 py-1 rounded-xl border border-slate-700/70">
@@ -3177,9 +3166,9 @@ export default function ViralHunter() {
                     className="text-xs !p-0 font-bold text-purple-300 min-w-[130px]"
                     options={[
                       { label: 'Tất cả bài', value: 'ALL' },
-                      { label: '⚡ Hôm nay (24h)', value: 'TODAY' },
-                      { label: '📅 3 ngày gần nhất', value: '3_DAYS' },
-                      { label: '📅 7 ngày gần nhất', value: '7_DAYS' },
+                      { label: 'Hôm nay (24h)', value: 'TODAY' },
+                      { label: '3 ngày gần nhất', value: '3_DAYS' },
+                      { label: '7 ngày gần nhất', value: '7_DAYS' },
                     ]}
                   />
                 </div>
@@ -3193,7 +3182,7 @@ export default function ViralHunter() {
                     getStoredGeminiKeys() ? 'text-emerald-400 hover:text-emerald-300' : 'text-amber-400 hover:text-amber-300'
                   }`}
                 >
-                  {getStoredGeminiKeys() ? '✅ Đã kích hoạt' : '⚠️ Chưa nhập (Bấm để cài đặt)'}
+                  {getStoredGeminiKeys() ? 'Đã kích hoạt' : 'Chưa nhập (Bấm để cài đặt)'}
                 </button>
               </span>
             </div>
@@ -3238,15 +3227,15 @@ export default function ViralHunter() {
                           color={post.sourcePlatform === 'REDDIT' ? 'orange' : post.platform === 'THREADS' ? 'purple' : post.platform === 'TIKTOK' ? 'magenta' : 'blue'}
                           className="!text-xs !px-2 !py-0.5 font-bold border-none"
                         >
-                          {post.sourcePlatform === 'REDDIT' ? `Reddit ${post.subreddit || ''}` : post.platform === 'THREADS' ? '🧵 Threads' : post.platform === 'TIKTOK' ? '🎵 TikTok' : '📘 Facebook'}
+                          {post.sourcePlatform === 'REDDIT' ? `Reddit ${post.subreddit || ''}` : post.platform === 'THREADS' ? 'Threads' : post.platform === 'TIKTOK' ? 'TikTok' : 'Facebook'}
                         </Tag>
                         {post.isAlreadyImported ? (
                           <Tag color="error" className="!text-xs !px-2 !py-0.5 font-bold">
-                            {post.postStatus === 'PUBLISHED' ? '⛔ Đã từng đăng' : '📅 Đã có trong lịch'}
+                            {post.postStatus === 'PUBLISHED' ? 'Đã từng đăng' : 'Đã có trong lịch'}
                           </Tag>
                         ) : (
                           <Tag className="!text-xs !px-2 !py-0.5 font-bold !bg-emerald-500/15 !text-emerald-400 !border !border-emerald-500/30">
-                            ✨ Chưa đăng
+                            Chưa đăng
                           </Tag>
                         )}
                       </div>
@@ -3290,11 +3279,11 @@ export default function ViralHunter() {
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {post.aiScore !== undefined && post.aiScore >= 80 ? (
                           <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 to-yellow-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1 shadow-sm">
-                            💎 Cực Phẩm ({post.aiScore}/100)
+                            Cực Phẩm ({post.aiScore}/100)
                           </span>
                         ) : post.aiScore !== undefined && post.aiScore >= 65 ? (
                           <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                            ⭐ Chất Lượng ({post.aiScore}/100)
+                            Chất Lượng ({post.aiScore}/100)
                           </span>
                         ) : (
                           <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
@@ -3303,7 +3292,7 @@ export default function ViralHunter() {
                         )}
                         {post.isSpam && (
                           <span className="text-xs font-bold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                            ⚠️ AI Báo: Rác / Spam
+                            AI Báo: Rác / Spam
                           </span>
                         )}
                         {post.qualityVerdict && (
@@ -3317,7 +3306,7 @@ export default function ViralHunter() {
                     {/* Author & Group Source & Time */}
                     <div className="text-xs text-slate-300 flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-1.5 truncate max-w-[220px]">
-                        <span className="font-semibold text-slate-200 truncate">👤 {post.author || 'Tác giả'}</span>
+                        <span className="font-semibold text-slate-200 truncate">{post.author || 'Tác giả'}</span>
                         {post.sourceGroup && (
                           <span className="text-xs text-blue-400 truncate">({post.sourceGroup})</span>
                         )}
@@ -3387,13 +3376,13 @@ export default function ViralHunter() {
                     {/* Gemini Viral Angle & Suggested Hook */}
                     {post.viralAngle && (
                       <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200">
-                        <span className="font-bold text-amber-400">💡 Vì sao Viral:</span> {post.viralAngle}
+                        <span className="font-bold text-amber-400">Vì sao Viral:</span> {post.viralAngle}
                       </div>
                     )}
                     {post.suggestedHook && (
                       <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-blue-200 flex items-start justify-between gap-2">
                         <div>
-                          <span className="font-bold text-blue-400">🎣 Hook gợi ý:</span> "{post.suggestedHook}"
+                          <span className="font-bold text-blue-400">Hook gợi ý:</span> "{post.suggestedHook}"
                         </div>
                         <Button
                           size="small"
@@ -3426,7 +3415,7 @@ export default function ViralHunter() {
 
                     <div className="flex items-center gap-1">
                       <span className="text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                        🔥 {post.viralScore || 0} pts
+                        {post.viralScore || 0} pts
                       </span>
                     </div>
                   </div>
@@ -3441,7 +3430,7 @@ export default function ViralHunter() {
       {(hunterMode === 'HUNT_POSTS' || hunterMode === 'TARGET_SOURCES') && filteredPosts.length === 0 && !loading && (
         <div className="group-hunter-empty mt-6">
           <div className="group-hunter-empty-icon">
-            {hunterMode === 'TARGET_SOURCES' ? <AimOutlined className="text-purple-400" /> : <SearchOutlined />}
+            {hunterMode === 'TARGET_SOURCES' ? <AimOutlined /> : <SearchOutlined />}
           </div>
           <h4>
             {hunterMode === 'TARGET_SOURCES'
@@ -3466,9 +3455,8 @@ export default function ViralHunter() {
                   setHunterMode('DISCOVER_GROUPS');
                 }
               }}
-              className={hunterMode === 'TARGET_SOURCES' ? 'bg-purple-600 hover:bg-purple-500 text-white font-bold' : 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold'}
             >
-              {hunterMode === 'TARGET_SOURCES' ? '🎯 Cào Thử Nguồn Gợi Ý Ngay' : '🎯 Mở Tìm Nhóm Chất Lượng Ngay'}
+              {hunterMode === 'TARGET_SOURCES' ? 'Cào thử nguồn đầu tiên' : 'Tìm nhóm chất lượng'}
             </Button>
           </div>
         </div>
@@ -3600,7 +3588,7 @@ export default function ViralHunter() {
             disabled={!aiResultText.trim()}
             className="bg-green-600 hover:bg-green-500 font-bold"
           >
-            ✅ Áp dụng nội dung này
+            Áp dụng nội dung này
           </Button>,
         ]}
         width={750}
@@ -3616,11 +3604,11 @@ export default function ViralHunter() {
                 className="w-full"
                 options={[
                   { value: 'TRANSLATE', label: 'Dịch sang tiếng Việt (bài Reddit / tiếng nước ngoài)' },
-                  { value: 'HOOK', label: '🔥 Tạo Hook giật tít gây tò mò' },
-                  { value: 'REWRITE', label: '✍️ Viết lại phong cách tự nhiên (Anti-copy)' },
-                  { value: 'STORYTELLING', label: '📖 Kể chuyện cảm xúc (Storytelling)' },
-                  { value: 'ENGAGEMENT', label: '💬 Kêu gọi tương tác cao (CTA)' },
-                  { value: 'SHORTEN', label: '⚡ Tóm tắt ngắn gọn súc tích' },
+                  { value: 'HOOK', label: 'Tạo Hook giật tít gây tò mò' },
+                  { value: 'REWRITE', label: 'Viết lại phong cách tự nhiên (Anti-copy)' },
+                  { value: 'STORYTELLING', label: 'Kể chuyện cảm xúc (Storytelling)' },
+                  { value: 'ENGAGEMENT', label: 'Kêu gọi tương tác cao (CTA)' },
+                  { value: 'SHORTEN', label: 'Tóm tắt ngắn gọn súc tích' },
                 ]}
               />
             </div>
@@ -3630,8 +3618,8 @@ export default function ViralHunter() {
                 value={aiTargetPlatform}
                 onChange={(v) => setAiTargetPlatform(v as any)}
                 options={[
-                  { label: '📘 Facebook', value: 'FACEBOOK' },
-                  { label: '🧵 Threads', value: 'THREADS' },
+                  { label: 'Facebook', value: 'FACEBOOK' },
+                  { label: 'Threads', value: 'THREADS' },
                 ]}
                 className="w-full bg-slate-900 border border-slate-700"
               />
@@ -3653,7 +3641,7 @@ export default function ViralHunter() {
               onClick={handleExecuteAiRewrite}
               className="bg-gradient-to-r from-amber-500 to-orange-500 border-none font-bold text-white px-8 h-10 shadow-lg shadow-orange-500/20"
             >
-              ✨ Bấm để Gemini viết lại ngay
+              Bấm để Gemini viết lại ngay
             </Button>
           </div>
 
@@ -3697,7 +3685,7 @@ export default function ViralHunter() {
             onClick={handleExecuteBatchAiRewrite}
             className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold"
           >
-            🚀 Bắt đầu xào bài hàng loạt
+            Bắt đầu xào bài hàng loạt
           </Button>,
         ]}
         width={550}
@@ -3716,11 +3704,11 @@ export default function ViralHunter() {
               className="w-full"
               options={[
                 { value: 'TRANSLATE', label: 'Dịch sang tiếng Việt (bài Reddit / tiếng nước ngoài)' },
-                { value: 'HOOK', label: '🔥 Tạo Hook giật tít gây tò mò' },
-                { value: 'REWRITE', label: '✍️ Viết lại phong cách tự nhiên (Anti-copy)' },
-                { value: 'STORYTELLING', label: '📖 Kể chuyện cảm xúc (Storytelling)' },
-                { value: 'ENGAGEMENT', label: '💬 Kêu gọi tương tác cao (CTA)' },
-                { value: 'SHORTEN', label: '⚡ Tóm tắt ngắn gọn súc tích' },
+                { value: 'HOOK', label: 'Tạo Hook giật tít gây tò mò' },
+                { value: 'REWRITE', label: 'Viết lại phong cách tự nhiên (Anti-copy)' },
+                { value: 'STORYTELLING', label: 'Kể chuyện cảm xúc (Storytelling)' },
+                { value: 'ENGAGEMENT', label: 'Kêu gọi tương tác cao (CTA)' },
+                { value: 'SHORTEN', label: 'Tóm tắt ngắn gọn súc tích' },
               ]}
             />
           </div>
@@ -3731,8 +3719,8 @@ export default function ViralHunter() {
               value={batchAiPlatform}
               onChange={(v) => setBatchAiPlatform(v as any)}
               options={[
-                { label: '📘 Facebook', value: 'FACEBOOK' },
-                { label: '🧵 Threads', value: 'THREADS' },
+                { label: 'Facebook', value: 'FACEBOOK' },
+                { label: 'Threads', value: 'THREADS' },
               ]}
               className="w-full bg-slate-900 border border-slate-700"
             />
@@ -3798,18 +3786,18 @@ export default function ViralHunter() {
           <div className="flex flex-col gap-2 w-full pr-6 pt-1">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="text-xl">🔥</span>
+                <span className="text-xl"></span>
                 <span className="font-extrabold text-base text-slate-100">Duyệt bài kiểu Tinder</span>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">
                   {filteredPosts.length > 0 ? `${tinderIndex + 1} / ${filteredPosts.length}` : '0 / 0'}
                 </span>
                 {currentTinderPost?.isAlreadyImported ? (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                    ⛔ ĐÃ TỪNG ĐĂNG (TRÙNG)
+                    ĐÃ TỪNG ĐĂNG (TRÙNG)
                   </span>
                 ) : (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                    ✨ BÀI MỚI CHƯA ĐĂNG
+                    BÀI MỚI CHƯA ĐĂNG
                   </span>
                 )}
               </div>
@@ -3876,7 +3864,7 @@ export default function ViralHunter() {
                 ) : (
                   <div className="text-center p-8 space-y-3">
                     <div className="w-16 h-16 mx-auto rounded-2xl bg-slate-900 flex items-center justify-center text-slate-500 text-2xl border border-slate-800">
-                      📝
+                      
                     </div>
                     <p className="text-sm font-semibold text-slate-400">Bài viết dạng văn bản (Không kèm ảnh)</p>
                   </div>
@@ -3924,7 +3912,7 @@ export default function ViralHunter() {
                   {/* Duplicate warning banner */}
                   {currentTinderPost.isAlreadyImported && (
                     <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
-                      <span className="text-base shrink-0">⚠️</span>
+                      <span className="text-base shrink-0"></span>
                       <div className="leading-snug">
                         <b>Link này đã có trong lịch đăng!</b> Bạn có thể bấm bỏ qua để né đăng trùng lặp.
                       </div>
@@ -4000,7 +3988,7 @@ export default function ViralHunter() {
                       onClick={() => handleSendToNewsStudio(currentTinderPost)}
                       className="border-cyan-500/40 text-cyan-300 hover:text-cyan-200 bg-cyan-500/10 text-xs rounded-lg font-semibold"
                     >
-                      🖼️ Studio Ảnh Tin
+                      Studio Ảnh Tin
                     </Button>
                     {selectedIds.has(currentTinderPost.id) ? (
                       <span className="text-xs text-emerald-400 font-bold flex items-center gap-1 ml-auto">
@@ -4061,7 +4049,7 @@ export default function ViralHunter() {
           </div>
         ) : (
           <div className="py-12 text-center space-y-4">
-            <div className="text-4xl">🎉</div>
+            <div className="text-4xl"></div>
             <h4 className="text-base font-bold text-slate-200">Bạn đã duyệt hết bài viết!</h4>
             <p className="text-xs text-slate-400">
               Đã duyệt qua toàn bộ bài viết trong bộ lọc hiện tại. Tổng bài đang chọn: <b className="text-emerald-400">{selectedIds.size}</b> bài.

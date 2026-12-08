@@ -1,0 +1,1515 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Button, Checkbox, Dropdown, Empty, Input, Modal, Popconfirm, Select, Spin, Switch, Tooltip, message } from 'antd';
+import {
+  ArrowRightOutlined,
+  CloseOutlined,
+  CommentOutlined,
+  CompassOutlined,
+  DeleteOutlined,
+  EllipsisOutlined,
+  ExportOutlined,
+  HeartFilled,
+  PictureOutlined,
+  PlayCircleFilled,
+  PlusOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  ShareAltOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
+import dayjs from 'dayjs';
+import relativeTime from 'dayjs/plugin/relativeTime';
+import 'dayjs/locale/vi';
+import api from '../../config/axios';
+import { runtime } from '../../config/runtime';
+import AppTabs from '../../components/common/AppTabs';
+import ScheduleChoice from '../../components/common/ScheduleChoice';
+import { schedulePayload, type ScheduleValue } from '../../components/common/postingSchedule';
+import { NEWS_AREAS, NEWS_FEEDS, feedName, type NewsArea } from './newsFeeds';
+import SourceLogo, { sourceKindLabel } from './SourceLogo';
+import HotNewsView, { type HotEvent } from './HotNewsView';
+
+dayjs.extend(relativeTime);
+
+/* ──────────────────────────── Kiểu dữ liệu ──────────────────────────── */
+
+interface InboxPost {
+  inboxId: number;
+  url: string;
+  caption?: string;
+  author?: string;
+  sourceGroup?: string;
+  sourceId?: number | null;
+  laneId?: number | null;
+  images?: string[];
+  previewCover?: string;
+  mediaType?: 'IMAGE' | 'VIDEO' | 'TEXT' | string;
+  mediaCount?: number;
+  reactions?: number;
+  comments?: number;
+  shares?: number;
+  foundAt?: string;
+  postedAt?: string | null;
+  postedTime?: string;
+  matchedKeyword?: string;
+  /** NEWS = bài báo từ RSS */
+  kind?: string;
+  title?: string;
+}
+
+interface Source {
+  id: number;
+  name: string;
+  url: string;
+  type: 'GROUP' | 'PAGE' | 'REDDIT' | string;
+  category?: string | null;
+  laneId?: number | null;
+  logoUrl?: string | null;
+  autoScan?: boolean;
+  lastScannedAt?: string | null;
+  lastScanStatus?: string | null;
+  lastScanError?: string | null;
+}
+
+/** Tuyến content — lưu ở backend (/api/content-lanes). */
+interface Lane {
+  id: number;
+  name: string;
+  keywords?: string | null;
+  targetFanpageId?: string | null;
+  targetFanpageName?: string | null;
+  studioChannelId?: string | null;
+  studioChannelName?: string | null;
+  scanIntervalHours?: number | null;
+  autoScan: boolean;
+  lastScanAt?: string | null;
+}
+
+interface AutoScanState {
+  enabled: boolean;
+  intervalHours: number;
+  nextRunAt?: string | null;
+  running?: boolean;
+  currentSource?: string | null;
+  newCount?: number;
+}
+
+interface Connection {
+  id: number;
+  pageName: string;
+  platform: string;
+  accountType: string;
+  platformAccountId: string;
+  paused?: boolean | null;
+}
+
+interface StudioChannel {
+  id: string;
+  name: string;
+}
+
+type MediaFilter = 'ALL' | 'ARTICLE' | 'IMAGE' | 'VIDEO' | 'TEXT';
+type SortBy = 'VIRAL' | 'NEW';
+type TimeFilter = 'ALL' | '1' | '3' | '7';
+
+const NO_LANE = 'NONE';
+const PAGE_SIZE = 48;
+
+/* ── Chuyển tuyến tạm của Bước 1 (localStorage + nhãn nguồn) lên backend, chỉ chạy 1 lần ── */
+const OLD_LANES_KEY = 'viralHub.lanes';
+const OLD_SOURCE_LANE_KEY = 'viralHub.sourceLane';
+const MIGRATED_KEY = 'viralHub.lanesMigrated';
+const CATEGORY_NAMES: Record<string, string> = { PHIM: 'Phim', PETS: 'Thú cưng', FOOD: 'Ẩm thực', GENERAL: 'Tổng hợp' };
+const STUDIO_CHANNELS_KEY = 'newsCardStudio.customFrames.v1';
+
+// Một lần chuyển dữ liệu cho cả phiên (StrictMode gắn component 2 lần → không được gửi import 2 lần)
+let migrationOnce: Promise<Lane[] | null> | null = null;
+
+const readJson = <T,>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const fmt = (n?: number) => {
+  const v = n || 0;
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(v);
+};
+
+// Ảnh đã lưu trên máy chủ ("/uploads/viral/…") → ghép địa chỉ backend
+const mediaUrl = (u?: string) => (u && u.startsWith('/uploads/') ? `${runtime.backendBase}${u}` : u || '');
+/**
+ * Tải hộp bài (bản gọn). Mặc định chỉ bài 7 ngày gần đây; gom các lần gọi trùng lúc (React dev chạy effect 2 lần,
+ * tải lại sau khi thêm nguồn…) thành 1 request — mỗi lần tải vài MB nên tải trùng làm trang khựng.
+ */
+let inboxInflight: { key: string; promise: Promise<{ data: unknown }> } | null = null;
+const fetchInbox = (days: number | null) => {
+  const key = String(days);
+  if (inboxInflight && inboxInflight.key === key) return inboxInflight.promise;
+  const promise = api.get('/viral-sources/inbox', { params: { lite: true, ...(days ? { days } : {}) } }).finally(() => {
+    if (inboxInflight?.promise === promise) inboxInflight = null;
+  });
+  inboxInflight = { key, promise };
+  return promise;
+};
+
+const withMedia = (p: InboxPost): InboxPost => ({
+  ...p,
+  // Bản gọn (lite) bỏ ảnh bìa khi trùng ảnh đầu → lấy lại từ images
+  previewCover: p.previewCover || p.images?.[0] ? mediaUrl(p.previewCover || p.images?.[0]) : undefined,
+  images: p.images?.map((u) => mediaUrl(u)),
+});
+
+type AddKind = 'NEWS' | 'NEWS_SEARCH' | 'THREADS' | 'YOUTUBE' | 'TIKTOK' | 'INSTAGRAM' | 'TELEGRAM' | 'REDDIT' | 'FB_FREE' | 'FACEBOOK' | 'WEB';
+/** Nhãn thẻ bài không có số tương tác (báo, YouTube, bài qua RSSHub). */
+const KIND_BADGE: Record<string, string> = { NEWS: 'Báo', YOUTUBE: 'YouTube', TIKTOK: 'TikTok', INSTAGRAM: 'Instagram', TELEGRAM: 'Telegram', FACEBOOK: 'Facebook' };
+/** Loại nguồn đi qua RSSHub tự host (miễn phí, không cần nick) → platform gửi cho backend. */
+const HUB_PLATFORM: Partial<Record<AddKind, string>> = { TIKTOK: 'TIKTOK', INSTAGRAM: 'INSTAGRAM', TELEGRAM: 'TELEGRAM', FB_FREE: 'FACEBOOK' };
+const KIND_DOMAIN: Partial<Record<AddKind, string>> = { THREADS: 'threads.net', YOUTUBE: 'youtube.com', TIKTOK: 'tiktok.com', INSTAGRAM: 'instagram.com', TELEGRAM: 'telegram.org', REDDIT: 'reddit.com', FB_FREE: 'facebook.com', FACEBOOK: 'facebook.com', NEWS_SEARCH: 'bing.com' };
+const ADD_KINDS: { value: AddKind; label: string; placeholder?: string; hint?: string }[] = [
+  { value: 'NEWS', label: 'Báo' },
+  { value: 'NEWS_SEARCH', label: 'Tin theo từ khoá', placeholder: 'VD: Quảng Ninh, giá vàng, bệnh viện Chợ Rẫy', hint: 'Gom tin của mọi báo có nhắc từ khoá (qua Bing News). Miễn phí, hợp cho tin địa phương.' },
+  { value: 'THREADS', label: 'Threads', placeholder: '@tentaikhoan, link threads.net/@… hoặc từ khoá', hint: 'Quét bằng worker (không cần nick Threads). Tốn worker hơn báo, nên đặt lịch thưa.' },
+  { value: 'YOUTUBE', label: 'YouTube', placeholder: 'Link kênh: youtube.com/@tenkenh', hint: 'Tự lấy tên + ảnh đại diện kênh, video mới vào hộp. Miễn phí.' },
+  { value: 'TIKTOK', label: 'TikTok', placeholder: '@tenkenh hoặc link tiktok.com/@…', hint: 'Video mới của kênh (ảnh bìa + caption). Miễn phí, không cần nick.' },
+  { value: 'INSTAGRAM', label: 'Instagram', placeholder: '@taikhoan hoặc link instagram.com/…', hint: 'Bài mới của tài khoản công khai. Miễn phí, không cần nick.' },
+  { value: 'TELEGRAM', label: 'Telegram', placeholder: '@kenh hoặc link t.me/…', hint: 'Kênh công khai (xem được ở t.me/s/tênkênh). Miễn phí.' },
+  { value: 'REDDIT', label: 'Reddit', placeholder: 'r/tênsubreddit hoặc từ khoá', hint: 'Cần kết nối Reddit một lần ở tab Kho nguồn.' },
+  { value: 'FB_FREE', label: 'Facebook miễn phí', placeholder: 'Link fanpage hoặc group công khai', hint: 'Không tốn nick/worker, lấy bài mới ngay. Không có số like/share nên không xếp được theo độ viral.' },
+  { value: 'FACEBOOK', label: 'Facebook (nick)', placeholder: 'Link group hoặc fanpage', hint: 'Quét bằng worker + nick cookie, có số like/share để lọc bài viral. Tốn nhất, quét theo lịch.' },
+  { value: 'WEB', label: 'Trang web', placeholder: 'Link trang chủ (https://genk.vn) hoặc link RSS', hint: 'Tự dò link RSS của trang. Miễn phí.' },
+];
+
+const coverOf = (p: InboxPost) => p.previewCover || p.images?.[0] || '';
+const viralOf = (p: InboxPost) => (p.reactions || 0) + (p.comments || 0) * 2 + (p.shares || 0) * 3;
+const whenOf = (p: InboxPost) => {
+  // Bỏ ngày đăng sai (VD năm 0026 do báo ghi năm 2 chữ số) → dùng lúc tìm thấy
+  const posted = p.postedAt && dayjs(p.postedAt).year() >= 2000 ? p.postedAt : null;
+  const t = posted || p.foundAt;
+  return t ? dayjs(t).locale('vi').fromNow() : p.postedTime || '';
+};
+const laneKey = (id?: number | null) => (id ? String(id) : NO_LANE);
+const keywordsOf = (l?: Lane | null) => (l?.keywords || '').split(/\n|,/).map((k) => k.trim()).filter(Boolean);
+const connValue = (c: Connection) => `${c.platformAccountId}:${c.accountType}:${c.id}`;
+
+/** Phân loại thứ người dùng dán vào ô nhập chung. */
+const isRssUrl = (s: string) => /^https?:\/\//i.test(s) && /(\.rss$|\/rss\/|\/rss$|\/feed\/?$|\.xml$)/i.test(s);
+
+const isYoutubeChannel = (s: string) => /youtube\.com\/(@|channel\/|c\/|user\/)/i.test(s) && !/\/(watch|shorts)/i.test(s);
+// Trang chủ một website (không có đường dẫn bài) → backend tự dò link RSS của trang
+const isSiteHome = (s: string) => /^https?:\/\/[^/]+\/?$/i.test(s) && !/facebook\.com|reddit\.com|youtube\.com/i.test(s);
+
+const classifyInput = (raw: string): 'KEYWORD' | 'SOURCE' | 'REDDIT_SOURCE' | 'RSS_SOURCE' | 'YOUTUBE_SOURCE' | 'THREADS_SOURCE' | 'SITE_SOURCE' | 'ARTICLE' => {
+  const s = raw.trim();
+  if (isRssUrl(s)) return 'RSS_SOURCE';
+  if (isYoutubeChannel(s)) return 'YOUTUBE_SOURCE';
+  if (/threads\.(net|com)\/@/i.test(s) && !/\/post\//i.test(s)) return 'THREADS_SOURCE';
+  if (isSiteHome(s)) return 'SITE_SOURCE';
+  if (/^\/?r\/[A-Za-z0-9_]{2,21}\/?$/.test(s)) return 'REDDIT_SOURCE';
+  if (!/^https?:\/\//i.test(s) && !/^(www\.)?[a-z0-9-]+\.[a-z]{2,}\//i.test(s)) return 'KEYWORD';
+  if (/reddit\.com\/r\/[^/]+\/?(hot|new|top)?\/?$/i.test(s) || /reddit\.com\/search/i.test(s)) return 'REDDIT_SOURCE';
+  if (/facebook\.com\//i.test(s)) {
+    const isPost = /\/(posts|permalink|videos|reel|photos?|story\.php)|story_fbid|\/p\//i.test(s);
+    return isPost ? 'ARTICLE' : 'SOURCE';
+  }
+  return 'ARTICLE';
+};
+
+/* ──────────────────────────── Component ──────────────────────────── */
+
+interface ContentHubProps {
+  /** Hàng tab chế độ của trang (đặt trên cùng). */
+  modeTabs: ReactNode;
+  /** Gõ từ khoá → chuyển sang chế độ săn bài theo từ khoá và chạy luôn. */
+  onKeywordHunt: (keyword: string) => void;
+  /** "Tìm nguồn mới" → chuyển sang chế độ Khám phá Group với từ khoá gợi ý. */
+  onFindSources: (keyword: string) => void;
+}
+
+const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps) => {
+  const navigate = useNavigate();
+
+  const [posts, setPosts] = useState<InboxPost[]>([]);
+  const [sources, setSources] = useState<Source[]>([]);
+  const [lanes, setLanes] = useState<Lane[]>([]);
+  const [autoScan, setAutoScan] = useState<AutoScanState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [connections, setConnections] = useState<Connection[]>([]);
+
+  const [laneFilter, setLaneFilter] = useState<string>('ALL');
+  const [sourceFilter, setSourceFilter] = useState<number | null>(null);
+
+  const [query, setQuery] = useState('');
+  const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
+  /** Bài = lưới từng bài; HOT = gộp sự kiện nhiều nguồn cùng đưa, xếp theo độ hot. */
+  const [view, setView] = useState<'POSTS' | 'HOT'>('POSTS');
+  const [hotEvents, setHotEvents] = useState<HotEvent[]>([]);
+  const [hotLoading, setHotLoading] = useState(false);
+  const [hotWindow, setHotWindow] = useState(48);
+  const [sortBy, setSortBy] = useState<SortBy>('VIRAL');
+  const [minReactions, setMinReactions] = useState(0);
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>('7');
+  /** Chỉ tải bài 7 ngày; chọn "Cả bài cũ" mới tải hết hộp (14 ngày). */
+  const inboxDays = timeFilter === 'ALL' ? null : 7;
+  const [limit, setLimit] = useState(PAGE_SIZE);
+
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [checked, setChecked] = useState<Set<number>>(new Set());
+  const [imgIdx, setImgIdx] = useState(0);
+  // Link ảnh FB có hạn dùng — ảnh hỏng thì hiện chữ của bài thay vì ô đen
+  const [brokenImg, setBrokenImg] = useState<Set<string>>(new Set());
+  const markBroken = (u: string) => setBrokenImg((prev) => (prev.has(u) ? prev : new Set(prev).add(u)));
+
+  const [entry, setEntry] = useState('');
+  const [entryBusy, setEntryBusy] = useState(false);
+  const [queueTarget, setQueueTarget] = useState<InboxPost[] | null>(null);
+  const [queueSchedule, setQueueSchedule] = useState<ScheduleValue>({ mode: 'QUEUE' });
+  const [queueFanpage, setQueueFanpage] = useState<string | undefined>();
+  const [queueBusy, setQueueBusy] = useState(false);
+  const [newLaneOpen, setNewLaneOpen] = useState(false);
+  const [newLaneName, setNewLaneName] = useState('');
+  const [editLane, setEditLane] = useState<Lane | null>(null);
+  const [laneSaving, setLaneSaving] = useState(false);
+  // Danh bạ báo: tick chọn chuyên mục báo để thêm vào tuyến
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalogArea, setCatalogArea] = useState<NewsArea | 'ALL'>('ALL');
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogPick, setCatalogPick] = useState<Set<string>>(new Set());
+  const [catalogLane, setCatalogLane] = useState<number | null>(null);
+  const [catalogBusy, setCatalogBusy] = useState(false);
+  const [addKind, setAddKind] = useState<AddKind>('NEWS');
+  const [addInput, setAddInput] = useState('');
+
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  const studioChannels: StudioChannel[] = useMemo(
+    () => readJson<any[]>(STUDIO_CHANNELS_KEY, []).filter((c) => c?.id && c?.name).map((c) => ({ id: String(c.id), name: String(c.name) })),
+    // đọc lại mỗi lần mở cài đặt tuyến (kênh Studio có thể vừa được thêm)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editLane],
+  );
+
+  /* ── Chuyển tuyến tạm (Bước 1) lên backend nếu CSDL chưa có tuyến nào ── */
+  const migrateIfNeeded = (srcList: Source[], laneList: Lane[]): Promise<Lane[] | null> => {
+    if (migrationOnce) return migrationOnce;
+    if (laneList.length > 0 || localStorage.getItem(MIGRATED_KEY)) return Promise.resolve(null);
+    migrationOnce = runMigration(srcList);
+    return migrationOnce;
+  };
+
+  const runMigration = async (srcList: Source[]): Promise<Lane[] | null> => {
+    try {
+      const custom = readJson<{ key: string; name: string }[]>(OLD_LANES_KEY, []);
+      const assigned = readJson<Record<string, string>>(OLD_SOURCE_LANE_KEY, {});
+      const nameOfKey = (k: string) => custom.find((c) => c.key === k)?.name || CATEGORY_NAMES[k];
+      const groups = new Map<string, { key: string; name: string; sourceIds: number[] }>();
+      custom.forEach((c) => groups.set(c.key, { key: c.key, name: c.name, sourceIds: [] }));
+      srcList.forEach((s) => {
+        const k = assigned[String(s.id)] || s.category || '';
+        const name = k ? nameOfKey(k) : undefined;
+        if (!k || !name) return;
+        if (!groups.has(k)) groups.set(k, { key: k, name, sourceIds: [] });
+        groups.get(k)!.sourceIds.push(s.id);
+      });
+      const payload = [...groups.values()];
+      if (payload.length === 0) {
+        localStorage.setItem(MIGRATED_KEY, '1');
+        return null;
+      }
+      const res = await api.post('/content-lanes/import', payload);
+      localStorage.setItem(MIGRATED_KEY, '1');
+      localStorage.removeItem(OLD_LANES_KEY);
+      localStorage.removeItem(OLD_SOURCE_LANE_KEY);
+      message.success(`Đã lưu ${payload.length} tuyến content lên máy chủ.`);
+      return Array.isArray(res.data?.lanes) ? res.data.lanes : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /* ── Tải dữ liệu ── */
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [inbox, src, scan, laneRes] = await Promise.all([
+        fetchInbox(inboxDays),
+        api.get('/viral-sources'),
+        api.get('/viral-sources/auto-scan').catch(() => null),
+        api.get('/content-lanes').catch(() => ({ data: [] })),
+      ]);
+      const srcList: Source[] = Array.isArray(src.data) ? src.data : [];
+      let laneList: Lane[] = Array.isArray(laneRes.data) ? laneRes.data : [];
+      const migrated = await migrateIfNeeded(srcList, laneList);
+      if (migrated) {
+        laneList = migrated;
+        // nguồn + bài vừa được gán tuyến ở backend → tải lại để có laneId
+        const [inbox2, src2] = await Promise.all([fetchInbox(inboxDays), api.get('/viral-sources')]);
+        setPosts(Array.isArray(inbox2.data) ? inbox2.data.map(withMedia) : []);
+        setSources(Array.isArray(src2.data) ? src2.data : []);
+      } else {
+        setPosts(Array.isArray(inbox.data) ? inbox.data.map(withMedia) : []);
+        setSources(srcList);
+      }
+      setLanes(laneList);
+      if (scan?.data) setAutoScan(scan.data);
+    } catch {
+      message.error('Không tải được hộp bài. Kiểm tra backend đang chạy.');
+    } finally {
+      setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inboxDays]);
+
+  useEffect(() => {
+    loadAll();
+    api.get('/connections').then((r) => setConnections(Array.isArray(r.data) ? r.data : [])).catch(() => {});
+  }, [loadAll]);
+
+  /* ── Tuyến ── */
+  const laneById = useMemo(() => new Map(lanes.map((l) => [l.id, l])), [lanes]);
+  const sourceById = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources]);
+  const laneOfSource = (s: Source) => laneKey(s.laneId);
+  // Tên nguồn hiện tại (nguồn đổi tên thì bài cũ trong hộp hiện theo tên mới)
+  const logoOf = (p: InboxPost) => {
+    const src = p.sourceId ? sourceById.get(p.sourceId) : undefined;
+    return { url: src?.url || p.url, type: src?.type, logoUrl: src?.logoUrl, name: src?.name || p.sourceGroup };
+  };
+  const srcName = (p: InboxPost) => (p.sourceId ? sourceById.get(p.sourceId)?.name : undefined) || p.sourceGroup || p.author || '';
+  // Bài lấy tuyến theo nguồn hiện tại (nguồn vừa chuyển tuyến thì bài đi theo ngay, không cần tải lại)
+  const laneOfPost = useCallback(
+    (p: InboxPost) => {
+      const s = p.sourceId ? sourceById.get(p.sourceId) : undefined;
+      return laneKey(s ? s.laneId : p.laneId);
+    },
+    [sourceById],
+  );
+  const laneName = (key: string) => (key === NO_LANE ? 'Chưa xếp tuyến' : laneById.get(Number(key))?.name || 'Tuyến đã xoá');
+  const loadHot = useCallback(async () => {
+    setHotLoading(true);
+    try {
+      const res = await api.get('/viral-sources/inbox/hot');
+      setHotEvents(Array.isArray(res.data?.events) ? res.data.events : []);
+      if (res.data?.windowHours) setHotWindow(res.data.windowHours);
+    } catch {
+      message.error('Không tải được tin hot.');
+    } finally {
+      setHotLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (view === 'HOT') loadHot();
+  }, [view, loadHot]);
+
+  const currentLane = laneFilter !== 'ALL' && laneFilter !== NO_LANE ? laneById.get(Number(laneFilter)) || null : null;
+
+  const moveSourceToLane = async (s: Source, key: string) => {
+    const laneId = key === NO_LANE ? null : Number(key);
+    try {
+      await api.patch(`/viral-sources/${s.id}`, { laneId });
+      setSources((prev) => prev.map((x) => (x.id === s.id ? { ...x, laneId } : x)));
+      message.success(`Đã chuyển "${s.name}" sang ${laneName(key)}.`);
+    } catch {
+      message.error('Không chuyển được tuyến.');
+    }
+  };
+
+  const createLane = async () => {
+    const name = newLaneName.trim();
+    if (!name) return;
+    try {
+      const res = await api.post('/content-lanes', { name });
+      const lane: Lane = res.data;
+      setLanes((prev) => [...prev, lane]);
+      setNewLaneName('');
+      setNewLaneOpen(false);
+      setLaneFilter(String(lane.id));
+      setSourceFilter(null);
+      setEditLane(lane);
+      message.success(`Đã tạo tuyến "${name}". Đặt từ khoá, Fanpage và lịch quét cho tuyến bên dưới.`);
+    } catch {
+      message.error('Không tạo được tuyến.');
+    }
+  };
+
+  const saveLane = async () => {
+    if (!editLane) return;
+    setLaneSaving(true);
+    try {
+      const res = await api.put(`/content-lanes/${editLane.id}`, {
+        name: editLane.name,
+        keywords: editLane.keywords || '',
+        targetFanpageId: editLane.targetFanpageId || null,
+        targetFanpageName: editLane.targetFanpageName || null,
+        studioChannelId: editLane.studioChannelId || null,
+        studioChannelName: editLane.studioChannelName || null,
+        scanIntervalHours: editLane.scanIntervalHours ?? null,
+        autoScan: editLane.autoScan,
+      });
+      setLanes((prev) => prev.map((l) => (l.id === editLane.id ? res.data : l)));
+      setEditLane(null);
+      message.success('Đã lưu cài đặt tuyến.');
+    } catch {
+      message.error('Không lưu được tuyến.');
+    } finally {
+      setLaneSaving(false);
+    }
+  };
+
+  const deleteLane = async (lane: Lane) => {
+    try {
+      await api.delete(`/content-lanes/${lane.id}`);
+      setLanes((prev) => prev.filter((l) => l.id !== lane.id));
+      setSources((prev) => prev.map((s) => (s.laneId === lane.id ? { ...s, laneId: null } : s)));
+      setEditLane(null);
+      if (laneFilter === String(lane.id)) setLaneFilter('ALL');
+      message.success(`Đã xoá tuyến "${lane.name}". Nguồn của tuyến chuyển về "Chưa xếp tuyến".`);
+    } catch {
+      message.error('Không xoá được tuyến.');
+    }
+  };
+
+  const scanLane = async (lane: Lane) => {
+    try {
+      const res = await api.post(`/content-lanes/${lane.id}/scan`);
+      setAutoScan((s) => ({ ...(s || ({} as AutoScanState)), ...res.data }));
+      message.success(res.data?.started ? `Đang quét tuyến ${lane.name}. Bài mới sẽ vào hộp.` : 'Đang có lượt quét khác chạy, đợi xong nhé.');
+    } catch {
+      message.error('Không bắt đầu quét được.');
+    }
+  };
+
+  /* ── Danh bạ báo ── */
+  const openCatalog = () => {
+    setCatalogLane(currentLane?.id ?? null);
+    setCatalogPick(new Set());
+    setCatalogQuery('');
+    setCatalogArea('ALL');
+    setAddInput('');
+    setCatalogOpen(true);
+  };
+
+  const existingUrls = useMemo(() => new Set(sources.map((s) => s.url)), [sources]);
+  const existingNames = useMemo(() => new Set(sources.map((s) => s.name)), [sources]);
+
+  const catalogList = useMemo(() => {
+    const q = catalogQuery.trim().toLowerCase();
+    return NEWS_FEEDS.filter(
+      (f) => (catalogArea === 'ALL' || f.area === catalogArea) && (!q || `${f.outlet} ${f.label}`.toLowerCase().includes(q)),
+    );
+  }, [catalogArea, catalogQuery]);
+
+  const catalogGroups = useMemo(() => {
+    const m = new Map<string, typeof NEWS_FEEDS>();
+    catalogList.forEach((f) => m.set(f.outlet, [...(m.get(f.outlet) || []), f]));
+    return [...m.entries()];
+  }, [catalogList]);
+
+  const togglePick = (url: string) =>
+    setCatalogPick((prev) => {
+      const n = new Set(prev);
+      if (n.has(url)) n.delete(url);
+      else n.add(url);
+      return n;
+    });
+
+  const submitCatalog = async () => {
+    const picked = NEWS_FEEDS.filter((f) => catalogPick.has(f.url));
+    if (picked.length === 0) return;
+    setCatalogBusy(true);
+    const ids: number[] = [];
+    try {
+      for (const f of picked) {
+        const res = await api.post('/viral-sources', {
+          url: f.url,
+          type: 'RSS',
+          name: feedName(f),
+          description: f.area === 'YOUTUBE' ? 'Kênh YouTube' : 'Báo (RSS)',
+          ...(catalogLane ? { laneId: catalogLane } : {}),
+        });
+        if (res.data?.id) ids.push(res.data.id);
+      }
+      const laneLabel = catalogLane ? laneById.get(catalogLane)?.name : null;
+      message.success(`Đã thêm ${ids.length} nguồn báo${laneLabel ? ` vào ${laneLabel}` : ''}. Đang lấy bài lần đầu…`);
+      setCatalogOpen(false);
+      await loadAll();
+      // Đọc RSS rất nhẹ (không qua worker) → lấy bài ngay cho từng nguồn mới
+      let added = 0;
+      for (const id of ids) {
+        try {
+          const r = await api.post(`/viral-sources/${id}/scan`);
+          added += r.data?.added || 0;
+        } catch {
+          /* nguồn lỗi sẽ hiện chấm đỏ ở danh sách nguồn */
+        }
+      }
+      message.success(`Lấy xong: ${added} bài báo mới vào hộp.`);
+      loadAll();
+    } catch (err: any) {
+      message.error(err?.response?.data?.error || 'Không thêm được nguồn báo.');
+    } finally {
+      setCatalogBusy(false);
+    }
+  };
+
+  /** Thêm 1 nguồn loại khác (từ khoá, Threads, YouTube, Reddit, Facebook, web). */
+  const submitOther = async () => {
+    const raw = addInput.trim();
+    if (!raw) return;
+    let payload: Record<string, unknown>;
+    switch (addKind) {
+      case 'NEWS_SEARCH': payload = { type: 'NEWS_SEARCH', keyword: raw }; break;
+      case 'THREADS': payload = { type: 'THREADS', url: raw }; break;
+      case 'YOUTUBE': payload = { url: /^https?:/i.test(raw) ? raw : `https://www.youtube.com/${raw.startsWith('@') ? raw : `@${raw}`}` }; break;
+      case 'REDDIT': payload = { type: 'REDDIT', url: raw, description: 'Subreddit Reddit' }; break;
+      case 'TIKTOK': case 'INSTAGRAM': case 'TELEGRAM': case 'FB_FREE': payload = { type: 'SOCIAL', platform: HUB_PLATFORM[addKind], url: raw }; break;
+      case 'FACEBOOK': payload = { url: raw, type: raw.includes('/groups/') ? 'GROUP' : 'PAGE', description: 'Nguồn người dùng lưu' }; break;
+      default: payload = { url: /^https?:/i.test(raw) ? raw : `https://${raw}`, type: isRssUrl(raw) ? 'RSS' : 'SITE' };
+    }
+    setCatalogBusy(true);
+    try {
+      const res = await api.post('/viral-sources', { ...payload, ...(catalogLane ? { laneId: catalogLane } : {}) });
+      const saved: Source = res.data;
+      setCatalogOpen(false);
+      setAddInput('');
+      await loadAll();
+      // Facebook quét bằng worker + nick → để lịch quét lo; còn lại lấy bài ngay
+      if (addKind === 'FACEBOOK') {
+        message.success(`Đã thêm "${saved.name}". Nguồn sẽ được quét ở lượt quét tới.`);
+        return;
+      }
+      const hide = message.loading(`Đang lấy bài từ ${saved.name}…`, 0);
+      try {
+        const r = await api.post(`/viral-sources/${saved.id}/scan`);
+        if (r.data?.success === false) message.warning(r.data?.error || `Chưa lấy được bài từ ${saved.name}.`);
+        else message.success(`${saved.name}: ${r.data?.added ?? 0} bài mới vào hộp.`);
+      } finally {
+        hide();
+      }
+      loadAll();
+    } catch (err: any) {
+      message.error(err?.response?.data?.error || 'Không thêm được nguồn.');
+    } finally {
+      setCatalogBusy(false);
+    }
+  };
+
+  /* ── Lọc bài ── */
+  const scoped = useMemo(
+    () =>
+      posts.filter((p) => {
+        if (sourceFilter !== null) return p.sourceId === sourceFilter;
+        if (laneFilter !== 'ALL') return laneOfPost(p) === laneFilter;
+        return true;
+      }),
+    [posts, laneFilter, sourceFilter, laneOfPost],
+  );
+
+  const mediaCounts = useMemo(() => {
+    const c = { ALL: scoped.length, ARTICLE: 0, IMAGE: 0, VIDEO: 0, TEXT: 0 };
+    scoped.forEach((p) => {
+      const t = (p.mediaType || 'TEXT') as 'ARTICLE' | 'IMAGE' | 'VIDEO' | 'TEXT';
+      if (t in c) c[t] += 1;
+    });
+    return c;
+  }, [scoped]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const since = timeFilter === 'ALL' ? null : dayjs().subtract(Number(timeFilter), 'day');
+    const list = scoped.filter((p) => {
+      if (mediaFilter !== 'ALL' && (p.mediaType || 'TEXT') !== mediaFilter) return false;
+      if ((p.reactions || 0) < minReactions) return false;
+      if (since && (!p.foundAt || dayjs(p.foundAt).isBefore(since))) return false;
+      if (q && !`${p.caption || ''} ${p.sourceGroup || ''} ${p.author || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    list.sort((a, b) =>
+      sortBy === 'VIRAL' ? viralOf(b) - viralOf(a) : dayjs(b.foundAt || 0).valueOf() - dayjs(a.foundAt || 0).valueOf(),
+    );
+    return list;
+  }, [scoped, query, mediaFilter, minReactions, timeFilter, sortBy]);
+
+  useEffect(() => setLimit(PAGE_SIZE), [laneFilter, sourceFilter, query, mediaFilter, minReactions, timeFilter, sortBy]);
+
+  const shown = visible.slice(0, limit);
+  const active = visible.find((p) => p.inboxId === activeId) || null;
+
+  /* ── Tin hot: lọc theo tuyến / nguồn / chữ đang chọn ── */
+  const hotShown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return hotEvents.filter((ev) => {
+      const its = ev.items as InboxPost[];
+      if (sourceFilter !== null && !its.some((i) => i.sourceId === sourceFilter)) return false;
+      if (laneFilter !== 'ALL' && !its.some((i) => laneOfPost(i) === laneFilter)) return false;
+      if (q && !ev.title.toLowerCase().includes(q) && !its.some((i) => (i.title || i.caption || '').toLowerCase().includes(q))) return false;
+      return true;
+    });
+  }, [hotEvents, sourceFilter, laneFilter, query, laneOfPost]);
+  const dropHot = (ids: number[]) => {
+    const gone = new Set(ids);
+    setHotEvents((evs) => evs.map((ev) => ({ ...ev, items: ev.items.map((i) => (gone.has(i.inboxId) ? { ...i, status: 'QUEUED' } : i)) })).filter((ev) => ev.items.some((i) => i.status === 'NEW')));
+  };
+
+  useEffect(() => {
+    if (!active && visible.length > 0) setActiveId(visible[0].inboxId);
+  }, [active, visible]);
+
+  useEffect(() => setImgIdx(0), [activeId]);
+
+  const countByLane = useMemo(() => {
+    const m: Record<string, number> = {};
+    posts.forEach((p) => {
+      const k = laneOfPost(p);
+      m[k] = (m[k] || 0) + 1;
+    });
+    return m;
+  }, [posts, laneOfPost]);
+
+  const countBySource = useMemo(() => {
+    const m: Record<number, number> = {};
+    posts.forEach((p) => {
+      if (p.sourceId) m[p.sourceId] = (m[p.sourceId] || 0) + 1;
+    });
+    return m;
+  }, [posts]);
+
+  const laneSources = sources.filter((s) => laneFilter === 'ALL' || laneOfSource(s) === laneFilter);
+  const hasUnassigned = sources.some((s) => !s.laneId) || (countByLane[NO_LANE] || 0) > 0;
+
+  /* ── Hành động ── */
+  const removeLocal = (ids: number[]) => {
+    const done = new Set(ids);
+    const idx = visible.findIndex((p) => p.inboxId === activeId);
+    const nextActive = visible.slice(idx + 1).find((p) => !done.has(p.inboxId)) || visible.find((p) => !done.has(p.inboxId));
+    setPosts((prev) => prev.filter((p) => !done.has(p.inboxId)));
+    setChecked((prev) => new Set([...prev].filter((id) => !done.has(id))));
+    setActiveId(nextActive?.inboxId ?? null);
+  };
+
+  const mark = async (list: InboxPost[], status: 'QUEUED' | 'DISMISSED') => {
+    const ids = list.map((p) => p.inboxId);
+    if (ids.length === 0) return;
+    try {
+      const res = await api.post('/viral-sources/inbox/mark', { ids, status });
+      if (typeof res.data?.newCount === 'number') setAutoScan((s) => (s ? { ...s, newCount: res.data.newCount } : s));
+      removeLocal(ids);
+    } catch {
+      message.error('Không cập nhật được trạng thái bài.');
+    }
+  };
+
+  const targetList = (): InboxPost[] => {
+    if (checked.size > 0) return posts.filter((p) => checked.has(p.inboxId));
+    return active ? [active] : [];
+  };
+
+  const laneOfList = (list: InboxPost[]): Lane | null => {
+    const keys = new Set(list.map(laneOfPost));
+    if (keys.size !== 1) return null;
+    const k = [...keys][0];
+    return k === NO_LANE ? null : laneById.get(Number(k)) || null;
+  };
+
+  const toStudio = (list: InboxPost[]) => {
+    if (list.length === 0) return;
+    const articles = list.map((p) => {
+      // Video YouTube: làm ảnh tin từ ảnh bìa (không tải video về)
+      const isVideo = p.mediaType === 'VIDEO' && p.kind !== 'YOUTUBE';
+      const images = isVideo ? (p.previewCover ? [p.previewCover] : []) : p.images?.length ? p.images : p.previewCover ? [p.previewCover] : [];
+      const firstLine = p.title || (p.caption || '').split('\n').find((l) => l.trim()) || p.url;
+      const k = laneOfPost(p);
+      const lane = k === NO_LANE ? null : laneById.get(Number(k));
+      return {
+        url: p.url,
+        title: firstLine.slice(0, 200),
+        content: p.caption || '',
+        source: p.sourceGroup || '',
+        images,
+        coverImage: images[0],
+        // Bài báo: để Studio tự cào toàn văn + đủ ảnh từ link; bài mạng xã hội đã có sẵn nội dung
+        preScraped: p.kind !== 'NEWS',
+        isVideo,
+        // Tuyến có kênh Studio → bài vào Studio đã gán sẵn khung/logo/màu của kênh đó
+        channelId: lane?.studioChannelId || undefined,
+      };
+    });
+    mark(list, 'QUEUED');
+    navigate('/dashboard/news-studio', { state: { studioArticles: articles } });
+  };
+
+  const openQueue = (list: InboxPost[]) => {
+    if (list.length === 0) return;
+    setQueueFanpage(laneOfList(list)?.targetFanpageId || undefined);
+    setQueueTarget(list);
+  };
+
+  const submitQueue = async () => {
+    if (!queueTarget || queueTarget.length === 0) return;
+    setQueueBusy(true);
+    try {
+      const res = await api.post('/queue/add-from-urls', {
+        urls: queueTarget.map((p) => p.url),
+        ...schedulePayload(queueSchedule),
+        ...(queueFanpage ? { targetFanpageId: queueFanpage } : {}),
+        customCaptions: queueTarget.map((p) => p.caption || `Bài đăng từ ${p.sourceGroup || 'Facebook'}`),
+        customMediaUrls: queueTarget.map((p) => (p.images?.length ? p.images : p.previewCover ? [p.previewCover] : []).join(',')),
+      });
+      message.success(res.data?.message || `Đã đưa ${queueTarget.length} bài vào hàng đợi.`);
+      await mark(queueTarget, 'QUEUED');
+      setQueueTarget(null);
+    } catch (err: any) {
+      message.error(err?.response?.data?.error || 'Không thêm được vào hàng đợi.');
+    } finally {
+      setQueueBusy(false);
+    }
+  };
+
+  const dismiss = (list: InboxPost[]) => {
+    if (list.length === 0) return;
+    mark(list, 'DISMISSED');
+    if (list.length > 1) message.info(`Đã bỏ qua ${list.length} bài.`);
+  };
+
+  const scanAll = async () => {
+    try {
+      const res = await api.post('/viral-sources/scan-now');
+      setAutoScan((s) => ({ ...(s || ({} as AutoScanState)), ...res.data }));
+      message.success(res.data?.started ? 'Đã bắt đầu quét toàn bộ nguồn. Bài mới sẽ vào hộp.' : 'Đang có lượt quét chạy, đợi xong nhé.');
+    } catch {
+      message.error('Không bắt đầu quét được.');
+    }
+  };
+
+  const scanOne = async (s: Source) => {
+    const hide = message.loading(`Đang quét ${s.name}…`, 0);
+    try {
+      await api.post(`/viral-sources/${s.id}/scan`);
+      message.success(`Quét xong ${s.name}.`);
+      loadAll();
+    } catch (err: any) {
+      message.error(err?.response?.data?.error || `Không quét được ${s.name}.`);
+    } finally {
+      hide();
+    }
+  };
+
+  /* ── Ô nhập chung ── */
+  const submitEntry = async () => {
+    const raw = entry.trim();
+    if (!raw) return;
+    const kind = classifyInput(raw);
+    if (kind === 'KEYWORD') {
+      onKeywordHunt(raw);
+      return;
+    }
+    if (kind === 'ARTICLE') {
+      navigate('/dashboard/news-studio', {
+        state: { studioArticles: [{ url: raw, channelId: currentLane?.studioChannelId || undefined }] },
+      });
+      return;
+    }
+    setEntryBusy(true);
+    try {
+      const isReddit = kind === 'REDDIT_SOURCE';
+      const isRss = kind === 'RSS_SOURCE';
+      const url = isReddit && !/^https?:/i.test(raw) ? raw.replace(/^\/?/, '').replace(/\/$/, '') : raw;
+      const res = await api.post('/viral-sources', {
+        url,
+        type: isReddit ? 'REDDIT' : isRss ? 'RSS' : kind === 'SITE_SOURCE' ? 'SITE' : kind === 'YOUTUBE_SOURCE' ? 'RSS' : kind === 'THREADS_SOURCE' ? 'THREADS' : url.includes('/groups/') ? 'GROUP' : 'PAGE',
+        description: isReddit ? 'Subreddit Reddit' : isRss ? 'Báo (RSS)' : 'Nguồn người dùng lưu',
+        ...(currentLane ? { laneId: currentLane.id } : {}),
+      });
+      const saved: Source = res.data;
+      message.success(`Đã thêm nguồn "${saved?.name || url}"${currentLane ? ` vào tuyến ${currentLane.name}` : ''}. Bấm "Quét" để lấy bài ngay.`);
+      setEntry('');
+      loadAll();
+    } catch (err: any) {
+      message.error(err?.response?.data?.error || 'Không thêm được nguồn.');
+    } finally {
+      setEntryBusy(false);
+    }
+  };
+
+  /** Lịch tự quét của tuyến: tuyến có chu kỳ riêng → lần trước + chu kỳ; không thì theo lịch chung. */
+  const laneScanText = (lane: Lane) => {
+    if (!lane.autoScan) return 'Đang tắt';
+    const last = lane.lastScanAt ? dayjs(lane.lastScanAt) : null;
+    const lastTxt = '';
+    if (lane.scanIntervalHours) {
+      const next = last ? last.add(lane.scanIntervalHours, 'hour') : null;
+      const nextTxt = !next || next.isBefore(dayjs()) ? 'sắp quét' : `tiếp lúc ${next.format('HH:mm')}`;
+      return `Mỗi ${lane.scanIntervalHours} giờ · ${nextTxt}${lastTxt}`;
+    }
+    if (!autoScan?.enabled) return `Lịch chung đang tắt${lastTxt}`;
+    const next = autoScan.nextRunAt ? dayjs(autoScan.nextRunAt) : null;
+    return `Mỗi ${autoScan.intervalHours} giờ (lịch chung)${next ? ` · tiếp lúc ${next.format('HH:mm')}` : ''}${lastTxt}`;
+  };
+
+  const entryKind = entry.trim() ? classifyInput(entry) : null;
+  const entryHint =
+    entryKind === 'KEYWORD'
+      ? 'Enter: săn bài theo từ khoá'
+      : entryKind && entryKind.endsWith('SOURCE')
+        ? `Enter: thêm nguồn${currentLane ? ` vào ${currentLane.name}` : ''}`
+        : entryKind === 'ARTICLE'
+          ? 'Enter: mở bài trong Studio'
+          : '';
+
+  /* ── Phím tắt: J/K lướt, A sang Studio, Q hàng đợi, X bỏ qua, Space chọn ── */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (queueTarget || newLaneOpen || editLane || e.metaKey || e.ctrlKey || e.altKey) return;
+      const idx = visible.findIndex((p) => p.inboxId === activeId);
+      const go = (d: number) => {
+        const next = visible[Math.min(visible.length - 1, Math.max(0, idx + d))];
+        if (!next) return;
+        setActiveId(next.inboxId);
+        if (visible.indexOf(next) >= limit) setLimit((l) => l + PAGE_SIZE);
+        requestAnimationFrame(() =>
+          gridRef.current?.querySelector(`[data-id="${next.inboxId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+        );
+      };
+      const k = e.key.toLowerCase();
+      if (k === 'j' || e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); go(1); }
+      else if (k === 'k' || e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); go(-1); }
+      else if (k === 'a') { e.preventDefault(); toStudio(targetList()); }
+      else if (k === 'q') { e.preventDefault(); openQueue(targetList()); }
+      else if (k === 'x') { e.preventDefault(); dismiss(targetList()); }
+      else if (e.key === ' ' && active) {
+        e.preventDefault();
+        setChecked((prev) => {
+          const n = new Set(prev);
+          if (n.has(active.inboxId)) n.delete(active.inboxId);
+          else n.add(active.inboxId);
+          return n;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const toggleCheck = (id: number) =>
+    setChecked((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  /* ── Giao diện ── */
+  const activeImages = active ? (active.images?.length ? active.images : active.previewCover ? [active.previewCover] : []) : [];
+  const fanpageOptions = connections
+    .filter((c) => !c.paused)
+    .map((c) => ({
+      value: connValue(c),
+      label: `${c.pageName} · ${c.platform === 'FACEBOOK_GROUP' ? 'Nhóm' : c.platform === 'FACEBOOK_PROFILE' ? 'Trang cá nhân' : 'Fanpage'} #${c.id}`,
+    }));
+  const queueLane = queueTarget ? laneOfList(queueTarget) : null;
+
+  const laneRows: { key: string; name: string; lane?: Lane }[] = [
+    ...lanes.map((l) => ({ key: String(l.id), name: l.name, lane: l })),
+    ...(hasUnassigned ? [{ key: NO_LANE, name: 'Chưa xếp tuyến' }] : []),
+  ];
+
+  return (
+    <div className="ch">
+      <div className="ch-top">{modeTabs}</div>
+
+      <div className="ch-body">
+        {/* ── TRÁI: tuyến + nguồn ── */}
+        <aside className="ch-side">
+          <div className="ch-side-head">
+            <span>Tuyến content</span>
+            <Tooltip title="Tạo tuyến mới">
+              <Button type="text" size="small" icon={<PlusOutlined />} onClick={() => setNewLaneOpen(true)} />
+            </Tooltip>
+          </div>
+          <div className="ch-lanes">
+            <button type="button" className={`ch-lane ${laneFilter === 'ALL' && sourceFilter === null ? 'is-active' : ''}`} onClick={() => { setLaneFilter('ALL'); setSourceFilter(null); }}>
+              <span>Tất cả</span>
+              <em>{fmt(posts.length)}</em>
+            </button>
+            {laneRows.map((r) => (
+              <div key={r.key} className={`ch-lane-row ${laneFilter === r.key && sourceFilter === null ? 'is-active' : ''}`}>
+                <button type="button" className="ch-lane" onClick={() => { setLaneFilter(r.key); setSourceFilter(null); }}>
+                  {r.lane && <span className={`ch-dot ${r.lane.autoScan ? 'is-ok' : ''}`} />}
+                  <span>{r.name}</span>
+                  <em>{fmt(countByLane[r.key] || 0)}</em>
+                </button>
+                {r.lane && (
+                  <Tooltip title="Cài đặt tuyến">
+                    <Button type="text" size="small" className="ch-lane-gear" icon={<SettingOutlined />} onClick={() => setEditLane({ ...r.lane! })} />
+                  </Tooltip>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="ch-side-head">
+            <span className="ch-side-title">Nguồn ({laneSources.length})</span>
+            <span>
+              <Tooltip title={`Thêm nguồn (báo, Threads, YouTube…)${currentLane ? ` vào ${currentLane.name}` : ''}`}>
+                <Button type="text" size="small" icon={<PlusOutlined />} onClick={openCatalog} />
+              </Tooltip>
+              <Tooltip title={`Tìm group/page mới${currentLane ? ` cho tuyến ${currentLane.name}` : ''}`}>
+                <Button type="text" size="small" icon={<CompassOutlined />} onClick={() => onFindSources(keywordsOf(currentLane)[0] || currentLane?.name || '')} />
+              </Tooltip>
+            </span>
+          </div>
+          <div className="ch-sources">
+            {laneSources.map((s) => {
+              const isErr = s.lastScanStatus && s.lastScanStatus !== 'OK';
+              return (
+                <div key={s.id} className={`ch-source ${sourceFilter === s.id ? 'is-active' : ''}`}>
+                  <button type="button" className="ch-source-main" onClick={() => setSourceFilter(sourceFilter === s.id ? null : s.id)} title={s.lastScanError ? `${s.name}\nLỗi quét: ${s.lastScanError}` : s.name}>
+                    <span className="ch-source-logo">
+                      <SourceLogo url={s.url} type={s.type} logoUrl={s.logoUrl} name={s.name} size={26} />
+                      <i className={`ch-dot ${isErr ? 'is-err' : s.autoScan ? 'is-ok' : ''}`} />
+                    </span>
+                    <span className="ch-source-name">{s.name}</span>
+                    <span className="ch-source-meta">
+                      {sourceKindLabel(s.type, s.url)}
+                      {countBySource[s.id] ? <> · <b>{fmt(countBySource[s.id])}</b> bài</> : null}
+                      {s.lastScannedAt ? ` · ${dayjs(s.lastScannedAt).isSame(dayjs(), 'day') ? dayjs(s.lastScannedAt).format('HH:mm') : dayjs(s.lastScannedAt).format('DD/MM')}` : ''}
+                    </span>
+                  </button>
+                  <Dropdown
+                    trigger={['click']}
+                    menu={{
+                      items: [
+                        { key: 'scan', icon: <ReloadOutlined />, label: 'Quét nguồn này ngay' },
+                        { key: 'open', icon: <ExportOutlined />, label: 'Mở link nguồn' },
+                        { type: 'divider' },
+                        {
+                          key: 'lane',
+                          label: 'Chuyển sang tuyến',
+                          children: [
+                            ...lanes.map((l) => ({ key: `lane:${l.id}`, label: l.name, disabled: s.laneId === l.id })),
+                            { key: `lane:${NO_LANE}`, label: 'Chưa xếp tuyến', disabled: !s.laneId },
+                          ],
+                        },
+                      ],
+                      onClick: ({ key }) => {
+                        if (key === 'scan') scanOne(s);
+                        else if (key === 'open') window.open(s.url.startsWith('http') ? s.url : `https://www.reddit.com/${s.url}`, '_blank', 'noopener');
+                        else if (key.startsWith('lane:')) moveSourceToLane(s, key.slice(5));
+                      },
+                    }}
+                  >
+                    <Button type="text" size="small" className="ch-source-more" icon={<EllipsisOutlined />} />
+                  </Dropdown>
+                </div>
+              );
+            })}
+            {laneSources.length === 0 && <div className="ch-muted">Tuyến này chưa có nguồn. Dán link group/page vào ô phía trên để thêm.</div>}
+          </div>
+
+          <div className="ch-scan">
+            <div className="ch-muted">
+              {autoScan?.running
+                ? `Đang quét${autoScan.currentSource ? `: ${autoScan.currentSource}` : '…'}`
+                : autoScan?.enabled
+                  ? `Lịch chung: mỗi ${autoScan.intervalHours} giờ${autoScan.nextRunAt ? ` · lần tới ${dayjs(autoScan.nextRunAt).format('HH:mm')}` : ''}`
+                  : 'Lịch quét chung đang tắt'}
+            </div>
+            <Button size="small" block icon={<ThunderboltOutlined />} onClick={scanAll} loading={!!autoScan?.running}>
+              Quét tất cả ngay
+            </Button>
+          </div>
+        </aside>
+
+        {/* ── GIỮA: ô nhập chung + hộp bài ── */}
+        <section className="ch-main">
+          <div className="ch-entry">
+            <Input
+              size="large"
+              allowClear
+              prefix={<SearchOutlined />}
+              placeholder="Dán link group / page / RSS báo / Reddit / bài báo — hoặc gõ từ khoá để săn bài"
+              value={entry}
+              onChange={(e) => setEntry(e.target.value)}
+              onPressEnter={submitEntry}
+              suffix={entryHint ? <span className="ch-entry-hint">{entryHint}</span> : undefined}
+            />
+            <Tooltip title={entryKind ? undefined : 'Dán link để thêm nguồn / mở bài, hoặc gõ từ khoá để săn bài'}>
+              <Button type="primary" size="large" loading={entryBusy} disabled={!entryKind} onClick={submitEntry} icon={<ArrowRightOutlined />}>
+                {entryKind === 'KEYWORD' ? 'Săn bài' : entryKind === 'ARTICLE' ? 'Mở Studio' : 'Thêm nguồn'}
+              </Button>
+            </Tooltip>
+          </div>
+
+          {currentLane && (
+            <div className="ch-lane-bar">
+              <div className="ch-lane-facts">
+                <b className="ch-lane-name">{currentLane.name}</b>
+                <Tooltip title={currentLane.lastScanAt ? `Lần quét trước: ${dayjs(currentLane.lastScanAt).format('HH:mm DD/MM')}` : undefined}>
+                  <span className="ch-fact"><i>Tự quét</i><span>{laneScanText(currentLane)}</span></span>
+                </Tooltip>
+                <span className="ch-fact">
+                  <i>Đăng lên</i>
+                  {currentLane.targetFanpageName ? <span>{currentLane.targetFanpageName}</span> : <button type="button" className="ch-fact-unset" onClick={() => setEditLane({ ...currentLane })}>Chưa chọn</button>}
+                </span>
+                <span className="ch-fact">
+                  <i>Kênh Studio</i>
+                  {currentLane.studioChannelName ? <span>{currentLane.studioChannelName}</span> : <button type="button" className="ch-fact-unset" onClick={() => setEditLane({ ...currentLane })}>Chưa chọn</button>}
+                </span>
+              </div>
+              {keywordsOf(currentLane).length > 0 && (
+                <div className="ch-lane-kws">
+                  <i>Săn nhanh</i>
+                  {keywordsOf(currentLane).map((kw) => (
+                    <Tooltip key={kw} title={`Săn bài theo "${kw}"`}>
+                      <button type="button" className="ch-kw" onClick={() => onKeywordHunt(kw)}>{kw}</button>
+                    </Tooltip>
+                  ))}
+                </div>
+              )}
+              <span className="ch-lane-bar-actions">
+                <Button size="small" icon={<PlusOutlined />} onClick={openCatalog}>Thêm nguồn</Button>
+                <Button size="small" icon={<ReloadOutlined />} onClick={() => scanLane(currentLane)} loading={!!autoScan?.running}>Quét tuyến</Button>
+                <Button size="small" icon={<SettingOutlined />} onClick={() => setEditLane({ ...currentLane })}>Cài đặt</Button>
+              </span>
+            </div>
+          )}
+
+          <div className="ch-filters">
+            <AppTabs<'POSTS' | 'HOT'>
+              size="small"
+              value={view}
+              onChange={setView}
+              items={[
+                { value: 'POSTS', label: 'Từng bài' },
+                { value: 'HOT', label: 'Tin hot' },
+              ]}
+            />
+            <Input allowClear size="small" className="ch-search" prefix={<SearchOutlined />} placeholder="Lọc theo chữ" value={query} onChange={(e) => setQuery(e.target.value)} />
+            {view === 'POSTS' && (<>
+            <Select<MediaFilter>
+              size="small"
+              value={mediaFilter}
+              onChange={setMediaFilter}
+              popupMatchSelectWidth={false}
+              options={[
+                { value: 'ALL', label: `Mọi loại · ${fmt(mediaCounts.ALL)}` },
+                { value: 'ARTICLE', label: `Báo · ${fmt(mediaCounts.ARTICLE)}` },
+                { value: 'IMAGE', label: `Ảnh · ${fmt(mediaCounts.IMAGE)}` },
+                { value: 'VIDEO', label: `Video · ${fmt(mediaCounts.VIDEO)}` },
+                { value: 'TEXT', label: `Chữ · ${fmt(mediaCounts.TEXT)}` },
+              ]}
+            />
+            <Select<SortBy> size="small" value={sortBy} onChange={setSortBy} options={[{ value: 'VIRAL', label: 'Viral nhất' }, { value: 'NEW', label: 'Mới nhất' }]} />
+            <Select<number>
+              size="small"
+              value={minReactions}
+              onChange={setMinReactions}
+              options={[
+                { value: 0, label: 'Mọi lượt thích' },
+                { value: 100, label: '≥ 100 thích' },
+                { value: 1000, label: '≥ 1K thích' },
+                { value: 5000, label: '≥ 5K thích' },
+                { value: 10000, label: '≥ 10K thích' },
+              ]}
+            />
+            <Select<TimeFilter>
+              size="small"
+              value={timeFilter}
+              onChange={setTimeFilter}
+              options={[
+                { value: '1', label: '24 giờ qua' },
+                { value: '3', label: '3 ngày qua' },
+                { value: '7', label: '7 ngày qua' },
+                { value: 'ALL', label: 'Cả bài cũ (14 ngày)' },
+              ]}
+            />
+            </>)}
+            {view === 'HOT' && <span className="hot-hint">{hotShown.length} sự kiện · gộp bài cùng sự việc, xếp theo số nguồn đưa tin trong {hotWindow} giờ</span>}
+            {view === 'POSTS' && <span className="hot-hint">{fmt(visible.length)} bài</span>}
+            <Tooltip title={view === 'HOT' ? 'Tính lại tin hot' : 'Tải lại hộp bài'}>
+              <Button size="small" icon={<ReloadOutlined />} onClick={view === 'HOT' ? loadHot : loadAll} loading={view === 'HOT' ? hotLoading : loading} />
+            </Tooltip>
+          </div>
+
+          {view === 'POSTS' && checked.size > 0 && (
+            <div className="ch-bulk">
+              <span>Đã chọn {checked.size} bài</span>
+              <Button size="small" type="primary" onClick={() => toStudio(targetList())}>Sang Studio</Button>
+              <Button size="small" onClick={() => openQueue(targetList())}>Vào hàng đợi</Button>
+              <Button size="small" danger onClick={() => dismiss(targetList())}>Bỏ qua</Button>
+              <Button size="small" type="text" onClick={() => setChecked(new Set())}>Bỏ chọn</Button>
+            </div>
+          )}
+
+          <div className="ch-grid-wrap" ref={gridRef}>
+            {view === 'HOT' ? (
+              <HotNewsView<InboxPost>
+                events={hotShown}
+                loading={hotLoading}
+                windowHours={hotWindow}
+                mediaUrl={mediaUrl}
+                onOpen={(it) => (visible.some((p) => p.inboxId === it.inboxId) ? setActiveId(it.inboxId) : window.open(it.url, '_blank', 'noopener'))}
+                onStudio={(rep, rest) => {
+                  if (rest.length) mark(rest.map(withMedia), 'QUEUED');
+                  toStudio([withMedia(rep)]);
+                }}
+                onDismiss={(items) => {
+                  dismiss(items.map(withMedia));
+                  dropHot(items.map((i) => i.inboxId));
+                }}
+              />
+            ) : loading && posts.length === 0 ? (
+              <div className="ch-center"><Spin /></div>
+            ) : visible.length === 0 ? (
+              <div className="ch-center">
+                <Empty description={posts.length === 0 ? 'Hộp bài đang trống — bấm "Quét tất cả ngay" để lấy bài mới.' : 'Không có bài khớp bộ lọc.'} />
+              </div>
+            ) : (
+              <>
+                <div className="ch-grid">
+                  {shown.map((p) => {
+                    const rawCover = coverOf(p);
+                    const cover = rawCover && !brokenImg.has(rawCover) ? rawCover : '';
+                    const isActive = p.inboxId === activeId;
+                    const isChecked = checked.has(p.inboxId);
+                    return (
+                      <article
+                        key={p.inboxId}
+                        data-id={p.inboxId}
+                        className={`ch-card ${isActive ? 'is-active' : ''} ${isChecked ? 'is-checked' : ''}`}
+                        onClick={() => setActiveId(p.inboxId)}
+                      >
+                        <div className="ch-card-media">
+                          {cover ? (
+                            <img src={cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => markBroken(cover)} />
+                          ) : (
+                            <div className="ch-card-text">{(p.caption || '').slice(0, 160)}</div>
+                          )}
+                          {p.mediaType === 'VIDEO' && <PlayCircleFilled className="ch-card-play" />}
+                          {(p.mediaCount || p.images?.length || 0) > 1 && (
+                            <span className="ch-card-count"><PictureOutlined /> {p.mediaCount || p.images?.length}</span>
+                          )}
+                          <Checkbox
+                            className="ch-card-check"
+                            checked={isChecked}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={() => toggleCheck(p.inboxId)}
+                          />
+                        </div>
+                        <div className="ch-card-body">
+                          {KIND_BADGE[p.kind || ''] && !p.reactions ? (
+                            <div className="ch-card-stats"><span className="ch-news-badge">{KIND_BADGE[p.kind || '']} · {p.author}</span></div>
+                          ) : (
+                            <div className="ch-card-stats">
+                              <span className="is-like"><HeartFilled /> {fmt(p.reactions)}</span>
+                              <span><CommentOutlined /> {fmt(p.comments)}</span>
+                              <span><ShareAltOutlined /> {fmt(p.shares)}</span>
+                            </div>
+                          )}
+                          <p className={`ch-card-caption ${p.kind === 'NEWS' ? 'is-news' : ''}`}>{p.title || p.caption || 'Bài không có chữ'}</p>
+                          <div className="ch-card-src">
+                            <span className="ch-card-srcname">
+                              <SourceLogo {...logoOf(p)} size={16} />
+                              <span>{srcName(p) || 'Không rõ nguồn'}</span>
+                            </span>
+                            <span>{whenOf(p)}</span>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                {visible.length > limit && (
+                  <div className="ch-more">
+                    <Button onClick={() => setLimit((l) => l + PAGE_SIZE)}>Xem thêm ({visible.length - limit} bài)</Button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* ── PHẢI: xem nhanh ── */}
+        <aside className="ch-preview">
+          {!active ? (
+            <div className="ch-center ch-muted">Chọn một bài để xem</div>
+          ) : (
+            <>
+              <div className="ch-preview-scroll">
+                <div className="ch-preview-media">
+                  {activeImages.length > 0 && !brokenImg.has(activeImages[Math.min(imgIdx, activeImages.length - 1)]) ? (
+                    <img
+                      src={activeImages[Math.min(imgIdx, activeImages.length - 1)]}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      onError={() => markBroken(activeImages[Math.min(imgIdx, activeImages.length - 1)])}
+                    />
+                  ) : (
+                    <div className="ch-card-text">{activeImages.length > 0 ? 'Ảnh đã hết hạn trên Facebook — mở bài gốc để xem.' : 'Bài chỉ có chữ'}</div>
+                  )}
+                  {active.mediaType === 'VIDEO' && <PlayCircleFilled className="ch-card-play" />}
+                </div>
+                {activeImages.length > 1 && (
+                  <div className="ch-thumbs">
+                    {activeImages.slice(0, 10).map((u, i) => (
+                      <button key={u + i} type="button" className={i === imgIdx ? 'is-active' : ''} onClick={() => setImgIdx(i)}>
+                        <img src={u} alt="" referrerPolicy="no-referrer" loading="lazy" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {active.kind !== 'NEWS' && (
+                  <div className="ch-preview-stats">
+                    <span className="is-like"><HeartFilled /> {fmt(active.reactions)}</span>
+                    <span><CommentOutlined /> {fmt(active.comments)}</span>
+                    <span><ShareAltOutlined /> {fmt(active.shares)}</span>
+                  </div>
+                )}
+                <div className="ch-preview-src">
+                  <b className="ch-preview-srcname"><SourceLogo {...logoOf(active)} size={22} />{srcName(active)}</b>
+                  <span>
+                    {laneName(laneOfPost(active))} · {whenOf(active)}
+                    {active.matchedKeyword ? ` · khớp "${active.matchedKeyword}"` : ''}
+                  </span>
+                  <a href={active.url} target="_blank" rel="noreferrer">Mở bài gốc <ExportOutlined /></a>
+                </div>
+                <p className="ch-preview-caption">{active.caption || 'Bài không có chữ.'}</p>
+              </div>
+              <div className="ch-preview-actions">
+                <Tooltip title="Phím A">
+                  <Button type="primary" block icon={<ArrowRightOutlined />} onClick={() => toStudio([active])}>Sang Studio Ảnh Tin</Button>
+                </Tooltip>
+                <div className="ch-preview-actions-row">
+                  <Tooltip title="Phím Q">
+                    <Button block onClick={() => openQueue([active])}>Vào hàng đợi</Button>
+                  </Tooltip>
+                  <Tooltip title="Phím X">
+                    <Button block danger icon={<CloseOutlined />} onClick={() => dismiss([active])}>Bỏ qua</Button>
+                  </Tooltip>
+                </div>
+                <div className="ch-keys">J/K lướt · A Studio · Q hàng đợi · X bỏ qua · Space chọn</div>
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
+
+      <Modal
+        title={`Đưa ${queueTarget?.length || 0} bài vào hàng đợi`}
+        open={!!queueTarget}
+        onCancel={() => setQueueTarget(null)}
+        onOk={submitQueue}
+        confirmLoading={queueBusy}
+        okText="Thêm vào hàng đợi"
+        cancelText="Huỷ"
+      >
+        <div className="ch-form">
+          <label className="ch-form-label">Đăng lên</label>
+          <Select
+            showSearch
+            allowClear
+            optionFilterProp="label"
+            placeholder="Mặc định của hệ thống"
+            value={queueFanpage}
+            onChange={setQueueFanpage}
+            options={fanpageOptions}
+          />
+          {queueLane?.targetFanpageId && <div className="ch-muted">Đang dùng Fanpage mặc định của tuyến {queueLane.name}.</div>}
+          <ScheduleChoice value={queueSchedule} onChange={setQueueSchedule} />
+        </div>
+      </Modal>
+
+      <Modal
+        title="Thêm nguồn"
+        open={catalogOpen}
+        onCancel={() => setCatalogOpen(false)}
+        width={760}
+        footer={
+          <div className="ch-modal-foot">
+            <span className="ch-cat-lane">
+              Thêm vào
+              <Select<number | 'NONE'>
+                size="small"
+                value={catalogLane ?? 'NONE'}
+                onChange={(v) => setCatalogLane(v === 'NONE' ? null : v)}
+                options={[...lanes.map((l) => ({ value: l.id, label: l.name })), { value: 'NONE' as const, label: 'Chưa xếp tuyến' }]}
+                style={{ minWidth: 180 }}
+              />
+            </span>
+            <span>
+              <Button onClick={() => setCatalogOpen(false)}>Huỷ</Button>
+              {addKind === 'NEWS' ? (
+                <Button type="primary" loading={catalogBusy} disabled={catalogPick.size === 0} onClick={submitCatalog}>
+                  Thêm {catalogPick.size || ''} nguồn
+                </Button>
+              ) : (
+                <Button type="primary" loading={catalogBusy} disabled={!addInput.trim()} onClick={submitOther}>
+                  Thêm nguồn
+                </Button>
+              )}
+            </span>
+          </div>
+        }
+      >
+        <div className="ch-add-kinds">
+          <AppTabs<AddKind> size="small" value={addKind} onChange={setAddKind} items={ADD_KINDS.map((k) => ({ value: k.value, label: k.label }))} />
+        </div>
+        {addKind !== 'NEWS' ? (
+          <div className="ch-add-other">
+            <Input
+              size="large"
+              autoFocus
+              prefix={<SourceLogo url={KIND_DOMAIN[addKind] || addInput || 'example.com'} size={20} />}
+              placeholder={ADD_KINDS.find((k) => k.value === addKind)?.placeholder}
+              value={addInput}
+              onChange={(e) => setAddInput(e.target.value)}
+              onPressEnter={submitOther}
+            />
+            <div className="ch-muted">{ADD_KINDS.find((k) => k.value === addKind)?.hint}</div>
+          </div>
+        ) : (
+        <>
+        <div className="ch-cat-tools">
+          <AppTabs<NewsArea | 'ALL'>
+            size="small"
+            value={catalogArea}
+            onChange={setCatalogArea}
+            items={[
+              { value: 'ALL', label: 'Tất cả', count: NEWS_FEEDS.length },
+              ...NEWS_AREAS.map((a) => ({ value: a.value, label: a.label, count: NEWS_FEEDS.filter((f) => f.area === a.value).length })),
+            ]}
+          />
+          <Input allowClear size="small" prefix={<SearchOutlined />} placeholder="Tìm báo / chuyên mục" value={catalogQuery} onChange={(e) => setCatalogQuery(e.target.value)} />
+        </div>
+        <div className="ch-cat-list">
+          {catalogGroups.map(([outlet, feeds]) => (
+            <div key={outlet} className="ch-cat-group">
+              <div className="ch-cat-outlet"><SourceLogo url={feeds[0].url} name={outlet} size={22} />{outlet}</div>
+              <div className="ch-cat-feeds">
+                {feeds.map((f) => {
+                  const has = existingUrls.has(f.url) || existingNames.has(feedName(f));
+                  return (
+                    <Checkbox key={f.url} disabled={has} checked={has || catalogPick.has(f.url)} onChange={() => togglePick(f.url)}>
+                      {f.label}
+                      {has && <em className="ch-cat-has">đã có</em>}
+                    </Checkbox>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {catalogGroups.length === 0 && <div className="ch-muted">Không có báo khớp. Báo chưa có trong danh bạ: dán link RSS của báo vào ô nhập ở Hộp bài.</div>}
+        </div>
+        <div className="ch-muted">Báo đọc qua RSS: không tốn worker, không cần nick. Báo chưa có trong danh bạ: chọn tab "Trang web" và dán link trang chủ của báo.</div>
+        </>
+        )}
+      </Modal>
+
+      <Modal
+        title="Tạo tuyến content mới"
+        open={newLaneOpen}
+        onCancel={() => setNewLaneOpen(false)}
+        onOk={createLane}
+        okText="Tạo tuyến"
+        cancelText="Huỷ"
+        okButtonProps={{ disabled: !newLaneName.trim() }}
+      >
+        <Input autoFocus placeholder="VD: Tin kinh tế, Mẹo vặt, Bóng đá…" value={newLaneName} onChange={(e) => setNewLaneName(e.target.value)} onPressEnter={createLane} maxLength={60} />
+      </Modal>
+
+      <Modal
+        title={editLane ? `Cài đặt tuyến "${editLane.name}"` : ''}
+        open={!!editLane}
+        onCancel={() => setEditLane(null)}
+        width={560}
+        footer={
+          editLane && (
+            <div className="ch-modal-foot">
+              <Popconfirm
+                title={`Xoá tuyến "${editLane.name}"?`}
+                description="Nguồn và bài của tuyến không bị xoá, chỉ chuyển về Chưa xếp tuyến."
+                okText="Xoá tuyến"
+                cancelText="Huỷ"
+                okButtonProps={{ danger: true }}
+                onConfirm={() => deleteLane(editLane)}
+              >
+                <Button danger type="text" icon={<DeleteOutlined />}>Xoá tuyến</Button>
+              </Popconfirm>
+              <span>
+                <Button onClick={() => setEditLane(null)}>Huỷ</Button>
+                <Button type="primary" loading={laneSaving} onClick={saveLane} disabled={!editLane.name.trim()}>Lưu</Button>
+              </span>
+            </div>
+          )
+        }
+      >
+        {editLane && (
+          <div className="ch-form">
+            <label className="ch-form-label">Tên tuyến</label>
+            <Input value={editLane.name} maxLength={60} onChange={(e) => setEditLane({ ...editLane, name: e.target.value })} />
+
+            <label className="ch-form-label">Từ khoá săn bài (mỗi dòng 1 từ khoá)</label>
+            <Input.TextArea
+              autoSize={{ minRows: 2, maxRows: 6 }}
+              placeholder={'VD:\nreview phim\nphim chiếu rạp'}
+              value={editLane.keywords || ''}
+              onChange={(e) => setEditLane({ ...editLane, keywords: e.target.value })}
+            />
+
+            <label className="ch-form-label">Fanpage đăng mặc định</label>
+            <Select
+              showSearch
+              allowClear
+              optionFilterProp="label"
+              placeholder="Chưa chọn — dùng mặc định của hệ thống"
+              value={editLane.targetFanpageId || undefined}
+              options={fanpageOptions}
+              onChange={(v, opt) => setEditLane({ ...editLane, targetFanpageId: v || null, targetFanpageName: v ? String((opt as any)?.label || '').split(' · ')[0] : null })}
+            />
+
+            <label className="ch-form-label">Kênh Studio Ảnh Tin (khung, logo, màu)</label>
+            <Select
+              allowClear
+              placeholder={studioChannels.length ? 'Chưa chọn' : 'Chưa có kênh nào trong Studio'}
+              value={editLane.studioChannelId || undefined}
+              options={studioChannels.map((c) => ({ value: c.id, label: c.name }))}
+              onChange={(v, opt) => setEditLane({ ...editLane, studioChannelId: v || null, studioChannelName: v ? String((opt as any)?.label || '') : null })}
+            />
+
+            <label className="ch-form-label">Lịch quét</label>
+            <div className="ch-form-row">
+              <Switch checked={editLane.autoScan} onChange={(v) => setEditLane({ ...editLane, autoScan: v })} />
+              <span>{editLane.autoScan ? 'Tự quét' : 'Tắt tự quét (vẫn quét tay được)'}</span>
+              <Select<number>
+                disabled={!editLane.autoScan}
+                value={editLane.scanIntervalHours ?? 0}
+                onChange={(v) => setEditLane({ ...editLane, scanIntervalHours: v || null })}
+                options={[
+                  { value: 0, label: `Theo lịch chung${autoScan ? ` (${autoScan.intervalHours} giờ)` : ''}` },
+                  { value: 1, label: 'Mỗi 1 giờ' },
+                  { value: 2, label: 'Mỗi 2 giờ' },
+                  { value: 3, label: 'Mỗi 3 giờ' },
+                  { value: 6, label: 'Mỗi 6 giờ' },
+                  { value: 12, label: 'Mỗi 12 giờ' },
+                  { value: 24, label: 'Mỗi ngày' },
+                ]}
+                style={{ minWidth: 200 }}
+              />
+            </div>
+            {editLane.lastScanAt && <div className="ch-muted">Lần quét tuyến gần nhất: {dayjs(editLane.lastScanAt).format('HH:mm DD/MM')}</div>}
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+};
+
+export default ContentHub;

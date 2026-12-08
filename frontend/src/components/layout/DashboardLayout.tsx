@@ -6,7 +6,7 @@ import {
   Progress, Popover, Input, Flex,
 } from 'antd';
 import {
-  MenuFoldOutlined, MenuUnfoldOutlined, DashboardOutlined,
+  MenuOutlined, DashboardOutlined, PlusOutlined, UpOutlined,
   ClockCircleOutlined, DownloadOutlined, BellOutlined,
   UserOutlined, LogoutOutlined, ThunderboltFilled,
   TeamOutlined, VideoCameraOutlined, PlayCircleOutlined, PictureOutlined,
@@ -69,7 +69,7 @@ const navigation = [
   },
   {
     type: 'group' as const, label: 'HỆ THỐNG', children: [
-      { key: 'ai-settings', icon: <RobotOutlined className="app-nav-icon-cyan app-nav-icon-bold" />, label: 'Cấu hình AI (Gemini)' },
+      { key: '/dashboard/ai-settings', icon: <RobotOutlined className="app-nav-icon-cyan app-nav-icon-bold" />, label: 'Cấu hình AI (Gemini)' },
       // Trang quản trị key chỉ dành cho chủ phần mềm, ẩn khỏi bản Desktop giao khách
       ...(isTauri() ? [{ key: '/dashboard/users', icon: <TeamOutlined />, label: 'Người dùng' }] : []),
       ...(isTauri() ? [] : [{ key: '/dashboard/license', icon: <SafetyCertificateOutlined className="app-nav-icon-amber app-nav-icon-bold" />, label: 'Quản lý bản quyền' }]),
@@ -87,20 +87,19 @@ const pageMeta: Record<string, { title: string; description: string }> = {
   '/dashboard/connections': { title: 'Quản lý kết nối', description: '' },
   '/dashboard/license': { title: 'Quản lý bản quyền', description: 'Kiểm soát ai đang dùng phần mềm, tạo key và khóa tức thì từ xa (Kill-Switch)' },
   '/dashboard/users': { title: 'Người dùng', description: 'Tài khoản đăng nhập trên máy này và giới hạn gói bản quyền' },
+  '/dashboard/ai-settings': { title: 'Cấu hình AI (Gemini)', description: 'Quản lý API key Gemini dùng cho viết tiêu đề, săn viral và Studio' },
   '/dashboard/logs': { title: 'Nhật ký hệ thống', description: 'Theo dõi Worker, Backend và Frontend theo thời gian thực' },
 };
 
 import { isTauri } from '../../services/license.service';
 import AppVersion from './AppVersion';
 import QuickUpdateCookieModal from '../modals/QuickUpdateCookieModal';
-import AiSettingsModal from '../modals/AiSettingsModal';
 
 const DashboardLayout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [quickCookieModalOpen, setQuickCookieModalOpen] = useState(false);
   const [quickCookieTargetId, setQuickCookieTargetId] = useState<number | undefined>(undefined);
   const [dismissCookieBanner, setDismissCookieBanner] = useState(() => sessionStorage.getItem('dismiss_cookie_banner') === '1');
@@ -254,7 +253,7 @@ const DashboardLayout = () => {
         <button type="button" className="udm-item" onClick={closeMenuThen(() => setBgPickerOpen(true))}>
           <BgColorsOutlined /> Hình nền
         </button>
-        <button type="button" className="udm-item" onClick={closeMenuThen(() => setAiModalOpen(true))}>
+        <button type="button" className="udm-item" onClick={closeMenuThen(() => navigate('/dashboard/ai-settings'))}>
           <RobotOutlined /> Cấu hình AI (Gemini)
         </button>
         <button type="button" className="udm-item" onClick={closeMenuThen(() => navigate('/dashboard/logs'))}>
@@ -487,60 +486,88 @@ const DashboardLayout = () => {
           items={navigation}
           inlineCollapsed={collapsed && isDesktop}
           onClick={({ key }) => {
-            if (key === 'ai-settings') {
-              setAiModalOpen(true);
-              setMobileOpen(false);
-              return;
-            }
             navigate(key);
             setMobileOpen(false);
           }}
           className="app-main-menu app-main-menu-text"
         />
       </div>
-      <AppVersion compact={collapsed && isDesktop} className="app-sidebar-version" />
+      <div className={`sidebar-account-wrap ${collapsed && isDesktop ? 'is-compact' : ''}`}>
+        <Dropdown
+          popupRender={renderUserDropdownCard}
+          placement={collapsed && isDesktop ? 'topLeft' : 'top'}
+          trigger={['click']}
+          open={profileDropdownOpen}
+          onOpenChange={setProfileDropdownOpen}
+        >
+          <button type="button" className="sidebar-account" aria-label="Tài khoản">
+            <span className="sidebar-account-avatar">
+              {profileInitials}
+              <span className="sidebar-account-dot" aria-hidden="true" />
+            </span>
+            {!(collapsed && isDesktop) && (
+              <>
+                <span className="sidebar-account-who">
+                  <span className="sidebar-account-name">{profileName}</span>
+                  <span className="sidebar-account-role">{isTauri() ? 'Bản quyền Desktop' : 'Quản trị viên'}</span>
+                </span>
+                <span className="sidebar-account-caret" aria-hidden="true">
+                  <UpOutlined />
+                  <DownOutlined />
+                </span>
+              </>
+            )}
+          </button>
+        </Dropdown>
+      </div>
     </Flex>
   );
 
   return (
     <Layout className="dashboard-shell app-shell-min" style={shellStyle}>
       {isDesktop ? (
-        <Sider trigger={null} collapsible collapsed={collapsed} theme="dark" width={284} collapsedWidth={80} className="app-sidebar app-sidebar-sticky">
+        <Sider trigger={null} collapsible collapsed={collapsed} theme="dark" width={236} collapsedWidth={72} className="app-sidebar app-sidebar-sticky">
           {sidebar}
         </Sider>
       ) : (
-        <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} placement="left" size={284} closable={false}>{sidebar}</Drawer>
+        <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} placement="left" size={236} closable={false}>{sidebar}</Drawer>
       )}
 
       <Layout className="app-main-column">
-        <Header className="app-topbar app-topbar-bar overflow-hidden" style={{ lineHeight: 'normal', height: 74 }}>
+        <Header className="app-topbar app-topbar-bar overflow-hidden" style={{ lineHeight: 'normal', height: 60 }}>
           <Flex align="center" className="min-w-0 flex-1 pr-2 sm:pr-4">
             <Button
               type="text"
-              icon={isDesktop ? (collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />) : <MenuUnfoldOutlined />}
+              icon={<MenuOutlined />}
               onClick={() => isDesktop ? setCollapsed(!collapsed) : setMobileOpen(true)}
-              aria-label="Mở menu"
-              className="!text-slate-200 hover:!text-white hover:!bg-white/10 !mr-2 sm:!mr-3 !rounded-xl !w-10 !h-10 !flex !items-center !justify-center !border !border-white/10 transition-all shrink-0"
+              aria-label={isDesktop && !collapsed ? 'Thu gọn menu' : 'Mở menu'}
+              className="topbar-icon-btn topbar-menu-btn"
             />
-            <div className="app-topbar-heading min-w-0 flex-1">
-              <h1 className="app-topbar-title !text-base sm:!text-xl !font-extrabold !text-white !tracking-tight !m-0 truncate">{meta.title}</h1>
-              {meta.description && <p className="app-topbar-desc !text-[13px] !text-slate-300 !mt-0.5 !m-0 !font-medium truncate max-w-xs md:max-w-sm lg:max-w-md xl:max-w-xl hidden sm:block">{meta.description}</p>}
-            </div>
+            <div className="topbar-search"><LinkCheckBar /></div>
           </Flex>
 
-          <Flex align="center" gap={10} className="app-topbar-actions shrink-0">
-            <LinkCheckBar />
-            <SystemEngineBadge />
-            <QueueFinishBadge />
+          <Flex align="center" gap={8} className="app-topbar-actions shrink-0">
+            <div className="topbar-status">
+              <SystemEngineBadge />
+              <span className="topbar-status-sep" aria-hidden="true" />
+              <QueueFinishBadge />
+            </div>
+            {location.pathname !== '/dashboard/playwright' && (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => navigate('/dashboard/playwright')}
+                className="app-topbar-create"
+              >
+                <span className="hidden md:inline">Tạo bài mới</span>
+              </Button>
+            )}
             <Tooltip title={expiredCookieCount > 0 ? `${expiredCookieCount} Fanpage có Cookie hết hạn — Bấm để cập nhật ngay` : 'Không có cảnh báo'}>
               <Badge count={expiredCookieCount} size="small" offset={[-2, 2]}>
-                <button
-                  type="button"
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer border shrink-0 ${
-                    expiredCookieCount > 0
-                      ? 'bg-rose-500/15 text-rose-300 border-rose-500/35 shadow-lg shadow-rose-500/25 animate-pulse'
-                      : 'bg-white/6 text-slate-200 hover:text-white hover:bg-white/10 border-white/10'
-                  }`}
+                <Button
+                  type="text"
+                  icon={<BellOutlined />}
+                  className={`topbar-icon-btn ${expiredCookieCount > 0 ? 'is-alert' : ''}`}
                   onClick={() => {
                     if (expiredCookieCount > 0) {
                       setQuickCookieTargetId(expiredCookieAccounts[0]?.id);
@@ -550,36 +577,9 @@ const DashboardLayout = () => {
                     }
                   }}
                   aria-label="Cảnh báo"
-                >
-                  <BellOutlined className="text-base" />
-                </button>
+                />
               </Badge>
             </Tooltip>
-            <Dropdown
-              popupRender={renderUserDropdownCard}
-              placement="bottomRight"
-              trigger={['click']}
-              open={profileDropdownOpen}
-              onOpenChange={setProfileDropdownOpen}
-            >
-              <button
-                type="button"
-                className="h-10 flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/80 hover:border-slate-600 transition-all cursor-pointer group select-none shrink-0 whitespace-nowrap shadow-sm"
-              >
-                <div className="relative shrink-0">
-                  <div className="topbar-avatar">
-                    {profileInitials}
-                  </div>
-                  <span className="topbar-avatar-dot" aria-hidden="true" />
-                </div>
-                <div className="hidden sm:flex flex-col text-left whitespace-nowrap leading-tight">
-                  <span className="font-bold text-[13px] text-slate-100 group-hover:text-white transition-colors">
-                    {profileName}
-                  </span>
-                </div>
-                <DownOutlined className="hidden sm:inline-block text-[10px] text-slate-400 group-hover:text-slate-200 transition-transform ml-0.5 shrink-0" />
-              </button>
-            </Dropdown>
           </Flex>
         </Header>
 
@@ -625,6 +625,12 @@ const DashboardLayout = () => {
         )}
 
         <Content className="dashboard-content app-content-box">
+          {!['/dashboard', '/dashboard/news-studio', '/dashboard/viral-hunter'].includes(location.pathname) && (
+            <div className="app-page-head">
+              <h1 className="app-page-head-title">{meta.title}</h1>
+              {meta.description && <p className="app-page-head-desc">{meta.description}</p>}
+            </div>
+          )}
           <Outlet />
         </Content>
 
@@ -634,10 +640,6 @@ const DashboardLayout = () => {
           targetAccountId={quickCookieTargetId}
         />
 
-        <AiSettingsModal
-          open={aiModalOpen}
-          onClose={() => setAiModalOpen(false)}
-        />
         <BackgroundPicker open={bgPickerOpen} onClose={() => setBgPickerOpen(false)} />
       </Layout>
 

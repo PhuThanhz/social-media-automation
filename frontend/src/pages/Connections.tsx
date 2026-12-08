@@ -2,28 +2,20 @@ import { useState, useMemo, useCallback } from 'react';
 import {
   Button,
   Dropdown,
-  Card,
   Table,
   Typography,
   Tag,
-  Space,
   Modal,
   Drawer,
   Form,
   Input,
   Select,
   App,
-  Row,
-  Col,
   InputNumber,
   Tooltip,
-  Avatar,
-  Empty,
-  Tabs,
   Badge,
   Segmented,
   Divider,
-  Alert,
   Flex,
   Collapse,
 } from 'antd';
@@ -31,33 +23,22 @@ import {
   PlusOutlined,
   DeleteOutlined,
   FacebookOutlined,
-  ApiOutlined,
   CheckCircleOutlined,
   WarningOutlined,
-  CloseCircleOutlined,
-  QuestionCircleOutlined,
   EditOutlined,
   EyeOutlined,
   CopyOutlined,
-  KeyOutlined,
   SyncOutlined,
-  TeamOutlined,
   LinkOutlined,
   UserOutlined,
   SearchOutlined,
-  AppstoreOutlined,
-  BarsOutlined,
   SettingOutlined,
-  GlobalOutlined,
   ThunderboltOutlined,
-  ApartmentOutlined,
   SafetyCertificateOutlined,
-  FilterOutlined,
-  ArrowRightOutlined,
-  ReloadOutlined,
   LoginOutlined,
   MoreOutlined,
-  ClearOutlined,
+  FacebookFilled,
+  DownOutlined,
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../config/axios';
@@ -73,8 +54,9 @@ import {
   buildCookieString,
   countCookies,
 } from '@/utils/cookieHelper';
+import AppTabs from '../components/common/AppTabs';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const { Option } = Select;
 
 export interface SocialAccount {
@@ -181,64 +163,6 @@ const parseCookieString = (accessToken?: string) => {
   };
 };
 
-// Huy hiệu trạng thái Cookie/Token thiết kế cao cấp
-const StatusBadge = ({ account, onQuickUpdate }: { account: SocialAccount; onQuickUpdate?: () => void }) => {
-  const isCookie = isPersonalCookieType(account.accountType);
-  const label = isCookie ? 'Cookie' : 'Token';
-  const status = account.tokenStatus;
-
-  if (status === 'EXPIRED') {
-    return (
-      <div className="inline-flex items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-500/15 text-red-300 border border-red-500/30 shadow-[0_0_12px_rgba(239,68,68,0.2)] whitespace-nowrap">
-          <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-ping" />
-          {label} hết hạn
-        </span>
-        {onQuickUpdate && (
-          <Button
-            size="small"
-            type="primary"
-            danger
-            icon={<ThunderboltOutlined />}
-            onClick={(e) => {
-              e.stopPropagation();
-              onQuickUpdate();
-            }}
-            className="text-xs h-7 px-2.5 font-semibold rounded-md shadow-sm"
-          >
-            Đổi
-          </Button>
-        )}
-      </div>
-    );
-  }
-
-  if (status === 'EXPIRING_SOON' && !isCookie) {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap">
-        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-        Sắp hết hạn
-      </span>
-    );
-  }
-
-  if (status === 'OK') {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-        Hoạt động
-      </span>
-    );
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800/80 text-slate-400 border border-slate-700/60 whitespace-nowrap">
-      <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
-      Chưa kiểm tra
-    </span>
-  );
-};
-
 const Connections = () => {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
@@ -246,9 +170,12 @@ const Connections = () => {
 
   // Search & Filter state
   const [searchText, setSearchText] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'OK' | 'EXPIRED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'OK' | 'CHECK' | 'EXPIRED' | 'PAUSED'>('ALL');
+  const [cfgFilter, setCfgFilter] = useState<'ALL' | 'PROXY' | 'LIMIT' | 'BACKUP' | 'DEFAULT'>('ALL');
+  const [sortBy, setSortBy] = useState<'ISSUE' | 'NAME' | 'NEWEST' | 'CHECKED'>('ISSUE');
+  const [tablePage, setTablePage] = useState(1);
+  const [tablePageSize, setTablePageSize] = useState(20);
   const [viaFilter, setViaFilter] = useState<string>('ALL');
-  const [viewMode, setViewMode] = useState<'grouped' | 'table' | 'cards'>('grouped');
 
   // Modals & Drawers state
   const [isModalVisible, setIsModalVisible] = useState(false);
@@ -434,26 +361,6 @@ const Connections = () => {
     };
   }, [personalVias, publishableAccounts, viaNameMap, viaCUserOf]);
 
-  // Lọc client-side mượt mà theo search & filter
-  const filteredAccounts = useMemo(() => {
-    return publishableAccounts.filter((acc) => {
-      const cUser = viaCUserOf(acc);
-      if (viaFilter !== 'ALL' && cUser !== viaFilter) return false;
-      if (statusFilter === 'OK' && acc.tokenStatus !== 'OK') return false;
-      if (statusFilter === 'EXPIRED' && acc.tokenStatus !== 'EXPIRED') return false;
-
-      if (searchText.trim()) {
-        const q = searchText.trim().toLowerCase();
-        const matchName = (acc.pageName || '').toLowerCase().includes(q);
-        const matchId = (acc.platformAccountId || '').toLowerCase().includes(q);
-        const matchCUser = cUser.includes(q);
-        const matchViaName = viaNameMap.get(cUser)?.toLowerCase().includes(q);
-        if (!matchName && !matchId && !matchCUser && !matchViaName) return false;
-      }
-      return true;
-    });
-  }, [publishableAccounts, searchText, statusFilter, viaFilter, viaNameMap, viaCUserOf]);
-
   // Mutations
   const addPersonalViaMutation = useMutation({
     mutationFn: async (values: { profileLabel?: string; cUser: string; xs: string; fullCookie?: string; proxyUrl?: string }) => {
@@ -612,193 +519,18 @@ const Connections = () => {
 
   const hasMixedMethods = publishableAccounts.some((a) => !isPersonalCookieType(a.accountType));
 
-  // Cột hiển thị bảng Fanpage con
-  const makePageColumns = (showViaColumn = false) => [
-    {
-      title: 'Fanpage / Kênh',
-      key: 'pageInfo',
-      render: (_: any, record: SocialAccount) => {
-        const isPage = record.platform === 'FACEBOOK_PAGE' || record.platform === 'FACEBOOK';
-        return (
-          <div className="flex items-center gap-3">
-            <Avatar
-              icon={record.platform === 'THREADS' ? <span className="font-bold text-xs">@</span> : <FacebookOutlined />}
-              className={`shrink-0 transition-transform hover:scale-105 ${record.platform === 'THREADS' ? 'bg-slate-700 text-white' : 'bg-blue-600 text-white shadow-sm'}`}
-              size={34}
-            />
-            <div className="min-w-0 max-w-[260px]">
-              <div className="font-semibold text-slate-100 text-xs truncate flex items-center gap-1.5">
-                <span className="hover:text-blue-400 transition-colors">{record.pageName || record.platformAccountId}</span>
-                {isPage && (
-                  <a
-                    href={`https://facebook.com/${record.platformAccountId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-slate-500 hover:text-blue-400 text-xs transition-colors"
-                    title="Mở Fanpage trên Facebook"
-                  >
-                    <LinkOutlined />
-                  </a>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 mt-1">
-                <span className="font-mono text-xs text-slate-400">{record.platformAccountId}</span>
-                <Tooltip title="Sao chép ID">
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<CopyOutlined className="text-slate-400 hover:text-blue-400 text-xs" />}
-                    onClick={() => {
-                      navigator.clipboard.writeText(record.platformAccountId);
-                      message.success('Đã sao chép ID!');
-                    }}
-                    className="h-5 w-5 p-0"
-                  />
-                </Tooltip>
-              </div>
-            </div>
-          </div>
-        );
-      },
-    },
-    ...(showViaColumn
-      ? [
-          {
-            title: 'Thuộc Via',
-            key: 'viaIdentity',
-            render: (_: any, record: SocialAccount) => {
-              const cUser = viaCUserOf(record);
-              if (!cUser) return <span className="text-[13px] text-slate-400">—</span>;
-              const viaName = viaNameMap.get(cUser) || `Via #${cUser}`;
-              return (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-800/80 text-slate-200 border border-slate-700/60 text-[13px] whitespace-nowrap">
-                  <UserOutlined className="text-blue-400 text-xs" />
-                  <span className="max-w-[150px] truncate font-medium">{viaName}</span>
-                </span>
-              );
-            },
-          },
-        ]
-      : []),
-    ...(hasMixedMethods ? [
-    {
-      title: 'Phương thức',
-      dataIndex: 'accountType',
-      key: 'accountType',
-      width: 178,
-      render: (type: string) => {
-        const isCookie = isPersonalCookieType(type);
-        return (
-          <span
-            className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold border whitespace-nowrap ${
-              isCookie
-                ? 'bg-purple-500/10 text-purple-300 border-purple-500/20'
-                : 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20'
-            }`}
-          >
-            {isCookie ? 'Playwright Cookie' : 'Graph API'}
-          </span>
-        );
-      },
-    },
-    ] : []),
-    {
-      title: 'Trạng thái',
-      key: 'status',
-      width: 195,
-      render: (_: any, record: SocialAccount) => (
-        <StatusBadge
-          account={record}
-          onQuickUpdate={() => {
-            setQuickCookieTargetId(followedViaById.get(record.id)?.id ?? record.id);
-            setQuickCookieModalOpen(true);
-          }}
-        />
-      ),
-    },
-    {
-      title: 'Tùy chỉnh',
-      key: 'custom',
-      render: (_: any, record: SocialAccount) => {
-        const backupAcc = publishableAccounts.find((a) => a.id === record.backupAccountId);
-        const parts: React.ReactNode[] = [];
-        if (record.maxPostsPerDay) parts.push(<span key="lim" className="text-sky-300">{record.maxPostsPerDay} bài/ngày</span>);
-        if (backupAcc) parts.push(<span key="bak" className="text-slate-200 truncate max-w-[170px]" title={backupAcc.pageName || backupAcc.platformAccountId}>Dự phòng: {backupAcc.pageName || backupAcc.platformAccountId}</span>);
-        if (record.proxyUrl) parts.push(<span key="px" className="text-emerald-300 font-mono text-xs truncate max-w-[170px]" title={record.proxyUrl}><GlobalOutlined className="mr-1 text-xs" />{record.proxyUrl}</span>);
-        return parts.length
-          ? <div className="flex flex-col gap-0.5 text-[13px] whitespace-nowrap">{parts}</div>
-          : <span className="text-[13px] text-slate-400 whitespace-nowrap">Mặc định</span>;
-      },
-    },
-    {
-      title: 'Thao tác',
-      key: 'action',
-      width: 140,
-      render: (_: any, record: SocialAccount) => (
-        <Space size="small">
-          {isPersonalCookieType(record.accountType) && (
-            <Tooltip title="Kiểm tra Cookie ngay qua Playwright">
-              <Button
-                type="text"
-                icon={<SafetyCertificateOutlined spin={checkingHealthId === record.id} />}
-                loading={checkingHealthId === record.id}
-                onClick={() => checkHealthMutation.mutate(record.id)}
-                className="text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition-colors"
-              />
-            </Tooltip>
-          )}
-          <Tooltip title="Cấu hình tài khoản">
-            <Button
-              type="text"
-              icon={<SettingOutlined />}
-              onClick={() => openConfigDrawer(record)}
-              className="text-slate-400 hover:text-blue-400 hover:bg-slate-800 rounded-lg transition-colors"
-            />
-          </Tooltip>
-          <Tooltip title="Xem Cookie/Token">
-            <Button
-              type="text"
-              icon={<EyeOutlined />}
-              onClick={() => setViewingAccount(record)}
-              className="text-slate-400 hover:text-sky-400 hover:bg-slate-800 rounded-lg transition-colors"
-            />
-          </Tooltip>
-          <Tooltip title="Xóa kết nối">
-            <Button
-              type="text"
-              danger
-              icon={<DeleteOutlined />}
-              onClick={() => {
-                Modal.confirm({
-                  title: 'Xóa Fanpage này?',
-                  content: `Xóa Fanpage "${record.pageName || record.platformAccountId}"?`,
-                  okText: 'Xóa',
-                  okType: 'danger',
-                  cancelText: 'Hủy',
-                  onOk: () => deleteMutation.mutate(record.id),
-                });
-              }}
-              className="text-slate-500 hover:text-red-400 hover:bg-red-950/40 rounded-lg transition-colors"
-            />
-          </Tooltip>
-        </Space>
-      ),
-    },
-  ];
-
   const tabsBar = (
-    <div className="bg-slate-900/80 border border-slate-800/80 rounded-2xl px-5 py-1.5 mb-4 backdrop-blur-md shadow-sm">
-      <Tabs
-        activeKey={activeTab}
-        onChange={(key) => setSearchParams(key === 'accounts' ? {} : { tab: key })}
-        className="!mb-0"
-        items={[
-          { key: 'accounts', label: `Tài khoản & Fanpage (${publishableAccounts.length})` },
-          { key: 'groups', label: `Nhóm Facebook (${groupCount})` },
-          { key: 'telegram', label: 'Telegram bot' },
-        ]}
-      />
-    </div>
+    <AppTabs<'accounts' | 'groups' | 'telegram'>
+      className="conn-seg"
+      ariaLabel="Loại kết nối"
+      value={activeTab}
+      onChange={(key) => setSearchParams(key === 'accounts' ? {} : { tab: key })}
+      items={[
+        { value: 'accounts', label: 'Via & Fanpage', count: publishableAccounts.length },
+        { value: 'groups', label: 'Nhóm Facebook', count: groupCount },
+        { value: 'telegram', label: 'Telegram bot' },
+      ]}
+    />
   );
 
   if (activeTab === 'telegram') {
@@ -823,607 +555,448 @@ const Connections = () => {
     <div className="app-page space-y-4">
       {tabsBar}
 
-      {/* Emergency Cookie Banner if any account expired */}
-      {expiredAccounts.length > 0 && (
-        <Alert
-          type="error"
-          showIcon
-          message={<span className="font-semibold text-rose-200">Có {expiredAccounts.length} kết nối Facebook Cookie đã hết hạn</span>}
-          description={
-            <div className="text-xs text-slate-300 mt-0.5 leading-relaxed">
-              Các Fanpage: <b className="text-white">{expiredAccounts.map((a) => a.pageName || a.platformAccountId).join(', ')}</b> có thể bị tạm dừng xuất bản. Hãy cập nhật cookie mới cho Via sở hữu.
+      {(() => {
+        const q = searchText.trim().toLowerCase();
+        const baseRows = publishableAccounts.filter((acc) => {
+          const cUser = viaCUserOf(acc);
+          if (viaFilter === 'NONE' && cUser) return false;
+          if (viaFilter !== 'ALL' && viaFilter !== 'NONE' && cUser !== viaFilter) return false;
+          if (cfgFilter === 'PROXY' && !acc.proxyUrl) return false;
+          if (cfgFilter === 'LIMIT' && !acc.maxPostsPerDay) return false;
+          if (cfgFilter === 'BACKUP' && !acc.backupAccountId) return false;
+          if (cfgFilter === 'DEFAULT' && (acc.proxyUrl || acc.maxPostsPerDay || acc.backupAccountId)) return false;
+          if (!q) return true;
+          return (
+            (acc.pageName || '').toLowerCase().includes(q) ||
+            (acc.platformAccountId || '').toLowerCase().includes(q) ||
+            (!!cUser && cUser.includes(q)) ||
+            !!viaNameMap.get(cUser)?.toLowerCase().includes(q)
+          );
+        });
+        const staleCheck = (a: SocialAccount) =>
+          !a.tokenCheckedAt || Date.now() - new Date(a.tokenCheckedAt).getTime() > 24 * 3600 * 1000;
+        const needsCheck = (a: SocialAccount) =>
+          a.tokenStatus === 'EXPIRING_SOON' || a.tokenStatus === 'UNKNOWN' || !a.tokenStatus || (a.tokenStatus === 'OK' && staleCheck(a));
+        const statusCounts = {
+          ALL: baseRows.length,
+          OK: baseRows.filter((a) => a.tokenStatus === 'OK' && !a.paused).length,
+          CHECK: baseRows.filter(needsCheck).length,
+          EXPIRED: baseRows.filter((a) => a.tokenStatus === 'EXPIRED').length,
+          PAUSED: baseRows.filter((a) => !!a.paused).length,
+        };
+        const issueRank = (a: SocialAccount) =>
+          a.tokenStatus === 'EXPIRED' ? 0 : a.paused ? 1 : needsCheck(a) ? 2 : 3;
+        const rows = baseRows
+          .filter((a) =>
+            statusFilter === 'ALL'
+              ? true
+              : statusFilter === 'OK'
+              ? a.tokenStatus === 'OK' && !a.paused
+              : statusFilter === 'CHECK'
+              ? needsCheck(a)
+              : statusFilter === 'EXPIRED'
+              ? a.tokenStatus === 'EXPIRED'
+              : !!a.paused,
+          )
+          .slice()
+          .sort((a, b) => {
+            const byName = (a.pageName || a.platformAccountId).localeCompare(b.pageName || b.platformAccountId, 'vi');
+            if (sortBy === 'NAME') return byName;
+            if (sortBy === 'NEWEST') return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+            if (sortBy === 'CHECKED') {
+              const ta = a.tokenCheckedAt ? new Date(a.tokenCheckedAt).getTime() : 0;
+              const tb = b.tokenCheckedAt ? new Date(b.tokenCheckedAt).getTime() : 0;
+              return ta - tb;
+            }
+            return issueRank(a) - issueRank(b) || byName;
+          });
+        const filtersActive =
+          !!q || viaFilter !== 'ALL' || statusFilter !== 'ALL' || cfgFilter !== 'ALL' || sortBy !== 'ISSUE';
+        const selectedVia = viaGroupedData.viaGroups.find((g) => g.cUser === viaFilter);
+        const openQuickCookie = (id: number) => {
+          setQuickCookieTargetId(id);
+          setQuickCookieModalOpen(true);
+        };
+        const confirmDelete = (acc: SocialAccount, isVia = false) =>
+          Modal.confirm({
+            title: isVia ? 'Xóa Via này?' : 'Xóa Fanpage này?',
+            content: isVia
+              ? `Xóa Via "${viaNameMap.get(viaFilter) || acc.platformAccountId}"? Các Page thuộc Via vẫn giữ nguyên.`
+              : `Xóa "${acc.pageName || acc.platformAccountId}"?`,
+            okText: 'Xóa',
+            okButtonProps: { danger: true },
+            cancelText: 'Hủy',
+            onOk: () => {
+              deleteMutation.mutate(acc.id);
+              if (isVia) setViaFilter('ALL');
+            },
+          });
+
+        const statusCell = (acc: SocialAccount) => {
+          const st = acc.tokenStatus || 'UNKNOWN';
+          const label =
+            st === 'OK' ? 'Hoạt động' : st === 'EXPIRED' ? 'Cookie hết hạn' : st === 'EXPIRING_SOON' ? 'Sắp hết hạn' : 'Chưa kiểm tra';
+          return (
+            <div className="cb-status-cell">
+              <span className={`cb-status cb-status-${st.toLowerCase()}`}>
+                <span className="cb-dot" />
+                {label}
+              </span>
+              {acc.paused && <span className="cb-status cb-status-paused"><span className="cb-dot" />Tạm dừng</span>}
+              {st === 'EXPIRED' && isPersonalCookieType(acc.accountType) && (
+                <Button type="link" size="small" onClick={() => openQuickCookie(followedViaById.get(acc.id)?.id ?? acc.id)}>
+                  Đổi cookie
+                </Button>
+              )}
             </div>
-          }
-          action={
-            <Button
-              type="primary"
-              danger
-              icon={<ThunderboltOutlined />}
-              onClick={() => {
-                setQuickCookieTargetId(expiredAccounts[0]?.id);
-                setQuickCookieModalOpen(true);
-              }}
-              className="font-semibold text-xs rounded-xl"
-            >
-              Cập nhật Cookie (1-Chạm Đồng Bộ)
-            </Button>
-          }
-          className="rounded-xl border border-rose-500/30"
-        />
-      )}
+          );
+        };
 
-      {/* Header Bar & Quick Actions */}
-      <Card variant="borderless" styles={{ body: { padding: '16px 20px' } }}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <Title level={4} className="!mb-0.5 !text-slate-100 flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
-                <ApiOutlined />
+        const columns = [
+          {
+            title: 'Fanpage / Kênh',
+            key: 'page',
+            render: (_: unknown, acc: SocialAccount) => (
+              <div className="cb-page">
+                <span className={`cb-page-ic ${acc.platform === 'THREADS' ? 'is-threads' : ''}`}>
+                  {acc.platform === 'THREADS' ? '@' : <FacebookFilled />}
+                </span>
+                <div className="cb-page-main">
+                  <div className="cb-page-name">
+                    <span title={acc.pageName || acc.platformAccountId}>{acc.pageName || acc.platformAccountId}</span>
+                    {(acc.platform === 'FACEBOOK_PAGE' || acc.platform === 'FACEBOOK') && (
+                      <a href={`https://facebook.com/${acc.platformAccountId}`} target="_blank" rel="noreferrer" title="Mở trên Facebook">
+                        <LinkOutlined />
+                      </a>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="cb-page-id"
+                    title="Sao chép ID"
+                    onClick={() => {
+                      navigator.clipboard.writeText(acc.platformAccountId);
+                      message.success('Đã sao chép ID');
+                    }}
+                  >
+                    {acc.platformAccountId} <CopyOutlined />
+                  </button>
+                </div>
               </div>
-              <span className="whitespace-nowrap">Via & Fanpage</span>
-            </Title>
-          </div>
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
-          {expiredAccounts.length > 0 && (
-            <Button
-              type="primary"
-              danger
-              icon={<KeyOutlined />}
-              onClick={() => {
-                setQuickCookieTargetId(expiredAccounts[0]?.id);
-                setQuickCookieModalOpen(true);
-              }}
-              className="font-semibold h-10 px-4 rounded-xl shadow-sm"
-            >
-              Đổi {expiredAccounts.length} Cookie
-            </Button>
-          )}
+            ),
+          },
+          {
+            title: 'Thuộc Via',
+            key: 'via',
+            width: 210,
+            render: (_: unknown, acc: SocialAccount) => {
+              const cUser = viaCUserOf(acc);
+              if (!cUser) return <span className="cb-muted">Không thuộc Via</span>;
+              return (
+                <button type="button" className="cb-via-link" title="Lọc theo Via này" onClick={() => setViaFilter(cUser)}>
+                  {viaNameMap.get(cUser) || `Via #${cUser}`}
+                </button>
+              );
+            },
+          },
+          {
+            title: 'Trạng thái',
+            key: 'status',
+            width: 190,
+            render: (_: unknown, acc: SocialAccount) => statusCell(acc),
+          },
+          {
+            title: 'Tùy chỉnh',
+            key: 'custom',
+            width: 220,
+            render: (_: unknown, acc: SocialAccount) => {
+              const backupAcc = publishableAccounts.find((a) => a.id === acc.backupAccountId);
+              const parts: string[] = [];
+              if (acc.maxPostsPerDay) parts.push(`${acc.maxPostsPerDay} bài/ngày`);
+              if (backupAcc) parts.push(`Dự phòng: ${backupAcc.pageName || backupAcc.platformAccountId}`);
+              if (acc.proxyUrl) parts.push(`Proxy: ${acc.proxyUrl}`);
+              return parts.length ? (
+                <div className="cb-custom">{parts.map((p) => <span key={p} title={p}>{p}</span>)}</div>
+              ) : (
+                <span className="cb-muted">Mặc định</span>
+              );
+            },
+          },
+          {
+            title: '',
+            key: 'actions',
+            width: 150,
+            align: 'right' as const,
+            render: (_: unknown, acc: SocialAccount) => (
+              <div className="cb-actions">
+                {isPersonalCookieType(acc.accountType) && (
+                  <Tooltip title="Kiểm tra cookie">
+                    <Button icon={checkingHealthId === acc.id ? <SyncOutlined spin /> : <SafetyCertificateOutlined />} disabled={checkingHealthId === acc.id} onClick={() => checkHealthMutation.mutate(acc.id)} />
+                  </Tooltip>
+                )}
+                <Tooltip title="Cấu hình">
+                  <Button icon={<SettingOutlined />} onClick={() => openConfigDrawer(acc)} />
+                </Tooltip>
+                <Tooltip title="Xem cookie / token">
+                  <Button icon={<EyeOutlined />} onClick={() => setViewingAccount(acc)} />
+                </Tooltip>
+                <Tooltip title="Xóa kết nối">
+                  <Button danger icon={<DeleteOutlined />} onClick={() => confirmDelete(acc)} />
+                </Tooltip>
+              </div>
+            ),
+          },
+        ];
 
-          <Button
-            type="primary"
-            icon={<LoginOutlined />}
-            onClick={() => setFbLoginModal({})}
-            className="font-semibold h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-[0_4px_16px_rgba(37,99,235,0.25)] transition-all"
-          >
-            Đăng nhập Facebook (Không cần F12)
-          </Button>
-
-          <Dropdown
-            menu={{
-              items: [
-                {
-                  key: 'sync_all',
-                  icon: <ThunderboltOutlined className="text-amber-400" />,
-                  label: 'Đồng bộ 1-Chạm (Extension)',
-                  onClick: () => setExtensionModalOpen(true),
-                },
-                {
-                  key: 'manual_via',
-                  icon: <UserOutlined className="text-sky-400" />,
-                  label: 'Thêm Via bằng Cookie / F12',
-                  onClick: () => setPersonalViaModalOpen(true),
-                },
-                {
-                  key: 'manual_page',
-                  icon: <PlusOutlined className="text-emerald-400" />,
-                  label: 'Thêm Fanpage thủ công (Page ID / Link)',
-                  onClick: () => setIsModalVisible(true),
-                },
-              ],
-            }}
-            placement="bottomRight"
-          >
-            <Button
-              icon={<PlusOutlined />}
-              className="font-medium h-10 px-4 rounded-xl bg-slate-800/80 border-slate-700/80 text-slate-200 hover:bg-slate-700 transition-all"
-            >
-              Thêm thủ công / Khác
-            </Button>
-          </Dropdown>
-        </div>
-      </div>
-      </Card>
-
-      {/* Control Bar: Search, Filters, View Modes */}
-      <Card variant="borderless" styles={{ body: { padding: '12px 16px' } }}>
-        <Flex justify="space-between" align="center" wrap="wrap" gap="middle">
-          <Flex wrap="wrap" align="center" gap="small" className="flex-1">
-            <Input
-              prefix={<SearchOutlined className="text-slate-500" />}
-              placeholder="Tìm theo tên Page, ID hoặc UID..."
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              className="max-w-[260px] rounded-xl text-xs"
-              allowClear
-            />
-
-            <Select
-              value={statusFilter}
-              onChange={setStatusFilter}
-              className="w-44 text-xs"
-              options={[
-                { value: 'ALL', label: 'Tất cả trạng thái' },
-                { value: 'OK', label: 'Đang hoạt động' },
-                { value: 'EXPIRED', label: 'Cookie hết hạn' },
-              ]}
-            />
-
-            {personalVias.length > 0 && (
-              <Select
-                value={viaFilter}
-                onChange={setViaFilter}
-                className="w-48 text-xs"
-                options={[
-                  { value: 'ALL', label: 'Tất cả Via sở hữu' },
-                  ...personalVias.map(({ cUser }) => ({
-                    value: cUser,
-                    label: viaNameMap.get(cUser) || `Via #${cUser}`,
-                  })),
-                ]}
-              />
+        return (
+          <div className="cb-board">
+            {expiredAccounts.length > 0 && (
+              <div className="cb-alert">
+                <span className="cb-dot" />
+                <span className="cb-alert-text">
+                  <b>{expiredAccounts.length} kết nối có cookie hết hạn</b> — các Page này có thể bị dừng xuất bản.
+                </span>
+                <Button type="primary" danger onClick={() => openQuickCookie(expiredAccounts[0].id)}>
+                  Đổi cookie
+                </Button>
+                <Button onClick={() => setStatusFilter('EXPIRED')}>
+                  Xem danh sách
+                </Button>
+              </div>
             )}
 
-            <div className="hidden lg:flex items-center gap-1.5 text-xs text-slate-400 ml-auto pr-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-              <span>Tổng cộng: <b className="text-slate-200 font-semibold">{personalVias.length} Via</b> · <b className="text-slate-200 font-semibold">{publishableAccounts.length} Fanpage</b></span>
-            </div>
-          </Flex>
-
-          <Segmented
-            value={viewMode}
-            onChange={(val) => setViewMode(val as 'grouped' | 'table' | 'cards')}
-            options={[
-              { value: 'grouped', icon: <ApartmentOutlined />, label: 'Theo từng Via' },
-              { value: 'table', icon: <BarsOutlined />, label: 'Bảng phẳng' },
-              { value: 'cards', icon: <AppstoreOutlined />, label: 'Lưới thẻ' },
-            ]}
-            className="rounded-xl p-0.5 text-xs"
-          />
-        </Flex>
-      </Card>
-
-      {/* ========================================================================= */}
-      {/* CHẾ ĐỘ 1: THEO TỪNG VIA (KHUYÊN DÙNG — PHÂN CẤP RÕ RÀNG VIA NÀO CÓ PAGE NÀO) */}
-      {/* ========================================================================= */}
-      {viewMode === 'grouped' && (
-        <div className="space-y-4">
-          {viaGroupedData.viaGroups.length === 0 ? (
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-12 text-center">
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <div className="space-y-2 mt-2">
-                    <div className="text-slate-200 text-sm font-semibold">Chưa có Via cá nhân nào được khai báo</div>
-                    <div className="text-slate-400 text-xs max-w-md mx-auto">
-                      Không cần mở F12 hay tìm cookie — chỉ cần bấm đăng nhập Facebook bình thường, hệ thống tự lưu nick và quét toàn bộ Fanpage bạn quản trị.
-                    </div>
-                    <Button
-                      type="primary"
-                      icon={<LoginOutlined />}
-                      onClick={() => setFbLoginModal({})}
-                      className="mt-3 bg-blue-600 rounded-xl font-semibold"
-                    >
-                      Đăng nhập Facebook ngay
-                    </Button>
-                  </div>
-                }
-              />
-            </div>
-          ) : (
-            viaGroupedData.viaGroups
-              .filter((group) => {
-                if (viaFilter !== 'ALL' && group.cUser !== viaFilter) return false;
-                return true;
-              })
-              .map(({ cUser, viaAccount, viaName, pages }) => {
-                const isViaExpired = viaAccount.tokenStatus === 'EXPIRED';
-                const isViaPaused = !!viaAccount.paused || pages.some((p) => !!p.paused);
-                const displayedPages = pages.filter((p) => {
-                  if (statusFilter === 'OK' && p.tokenStatus !== 'OK') return false;
-                  if (statusFilter === 'EXPIRED' && p.tokenStatus !== 'EXPIRED') return false;
-                  if (searchText.trim()) {
-                    const q = searchText.trim().toLowerCase();
-                    const matchName = (p.pageName || '').toLowerCase().includes(q);
-                    const matchId = (p.platformAccountId || '').toLowerCase().includes(q);
-                    if (!matchName && !matchId) return false;
-                  }
-                  return true;
-                });
-
-                return (
-                  /* Double-Bezel Card Container */
-                  <div
-                    key={cUser}
-                    className={`rounded-2xl border transition-all duration-300 ${
-                      isViaExpired
-                        ? 'border-rose-500/30 bg-[#120d18] shadow-[0_4px_24px_rgba(244,63,94,0.08)]'
-                        : 'border-white/[0.08] bg-[#0c1220] shadow-[0_4px_20px_rgba(0,0,0,0.3)] hover:border-white/[0.14]'
-                    } overflow-hidden`}
-                  >
-                    {/* VIA HEADER PANEL */}
-                    <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/[0.06] bg-white/[0.015]">
-                      <div className="flex items-center gap-3.5">
-                        <Avatar
-                          icon={<FacebookOutlined />}
-                          size={42}
-                          className={`shrink-0 border ${
-                            isViaExpired ? 'bg-red-600/30 text-red-300 border-red-500/40' : 'bg-blue-600/30 text-blue-300 border-blue-500/40'
-                          }`}
-                        />
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-slate-100 text-base">{viaName}</span>
-                            <span className="font-mono text-xs text-slate-400">{cUser}</span>
-                            <StatusBadge
-                              account={viaAccount}
-                              onQuickUpdate={() => {
-                                setQuickCookieTargetId(viaAccount.id);
-                                setQuickCookieModalOpen(true);
-                              }}
-                            />
-                            {isViaPaused && (
-                              <Tooltip title="Scheduler không tự đăng bài của nick này; bài vẫn giữ trong hàng đợi. Bấm Đăng ngay vẫn chạy.">
-                                <span className="conn-paused-tag">Tạm dừng</span>
-                              </Tooltip>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mt-1">
-                            <span>{pages.length} Page</span>
-                            {viaAccount.proxyUrl && (
-                              <span className="flex items-center gap-1">
-                                · Proxy: <span className="font-mono text-emerald-400">{viaAccount.proxyUrl}</span>
-                              </span>
-                            )}
-                            {viaAccount.tokenCheckedAt && (
-                              <span className="text-slate-400">
-                                · kiểm tra {new Date(viaAccount.tokenCheckedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* ACTIONS PER VIA */}
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        <Button
-                          icon={<SyncOutlined />}
-                          size="small"
-                          onClick={() => setFbLoginModal({ account: viaAccount, mode: 'audit' })}
-                          className="text-xs text-blue-200 bg-blue-500/10 border-blue-500/30 hover:bg-blue-500/20 rounded-lg transition-all"
-                        >
-                          Kiểm kê Page
-                        </Button>
-                        {isViaExpired ? (
-                          <Button
-                            type="primary"
-                            danger
-                            icon={<ThunderboltOutlined />}
-                            onClick={() => {
-                              setQuickCookieTargetId(viaAccount.id);
-                              setQuickCookieModalOpen(true);
-                            }}
-                            className="font-bold text-xs h-8 px-3.5 rounded-xl shadow-md animate-pulse hover:scale-105 transition-transform"
-                          >
-                            Đổi Cookie (Cứu {pages.length} Page)
-                          </Button>
-                        ) : (
-                          <Button
-                            icon={<KeyOutlined />}
-                            size="small"
-                            onClick={() => {
-                              setQuickCookieTargetId(viaAccount.id);
-                              setQuickCookieModalOpen(true);
-                            }}
-                            className="text-xs text-slate-300 bg-slate-800/80 border-slate-700 hover:bg-slate-700 rounded-lg transition-all"
-                          >
-                            Cập nhật Cookie
-                          </Button>
-                        )}
-
-                        <Tooltip title={isViaPaused ? 'Cho scheduler đăng tiếp bài của nick này' : 'Tạm dừng tự đăng mọi Page của nick này (bài vẫn giữ trong hàng đợi)'}>
-                          <Button
-                            size="small"
-                            loading={pauseMutation.isPending && pauseMutation.variables?.id === viaAccount.id}
-                            onClick={() => pauseMutation.mutate({ id: viaAccount.id, paused: !isViaPaused })}
-                            className="text-xs rounded-lg"
-                          >
-                            {isViaPaused ? 'Chạy lại' : 'Tạm dừng'}
-                          </Button>
-                        </Tooltip>
-
-                        <Tooltip title="Kiểm tra cookie">
-                          <Button
-                            type="text"
-                            size="small"
-                            icon={<SafetyCertificateOutlined />}
-                            loading={checkingHealthId === viaAccount.id}
-                            onClick={() => checkHealthMutation.mutate(viaAccount.id)}
-                            className="text-slate-400 hover:text-emerald-400 rounded-lg"
-                            aria-label="Kiểm tra cookie"
-                          />
-                        </Tooltip>
-
-                        <Tooltip title="Tự động quét và thêm các Fanpage mà Via này đang quản trị (không cần tìm ID / i_user)">
-                          <Button
-                            size="small"
-                            icon={<PlusOutlined className="text-emerald-400" />}
-                            onClick={() => setFbLoginModal({ scanOnlyAccount: viaAccount })}
-                            className="text-xs rounded-lg border-emerald-500/30 bg-emerald-950/30 text-emerald-300 hover:text-white"
-                          >
-                            Quét Page
-                          </Button>
-                        </Tooltip>
-
-                        <Dropdown
-                          trigger={['click']}
-                          menu={{
-                            items: [
-                              { key: 'scan', icon: <PlusOutlined />, label: 'Quét & Thêm Page tự động (Khuyên dùng)' },
-                              { key: 'login', icon: <LoginOutlined />, label: 'Đăng nhập lại (lấy lại Cookie)' },
-                              { key: 'add', icon: <EditOutlined />, label: 'Nhập Page thủ công' },
-                            ],
-                            onClick: ({ key }) => {
-                              if (key === 'scan') {
-                                setFbLoginModal({ scanOnlyAccount: viaAccount });
-                              } else if (key === 'login') {
-                                setFbLoginModal({ account: viaAccount });
-                              } else if (key === 'add') {
-                                form.setFieldsValue({
-                                  platform: 'FACEBOOK_PAGE',
-                                  accountType: 'PERSONAL_COOKIE',
-                                  accessToken: viaAccount.accessToken,
-                                  postingIdentityAccountId: viaAccount.id,
-                                });
-                                setIsModalVisible(true);
-                              }
-                            },
-                          }}
-                        >
-                          <Button type="text" size="small" icon={<MoreOutlined />} className="text-slate-400 hover:text-slate-200 rounded-lg" aria-label="Thêm thao tác" />
-                        </Dropdown>
-
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<SettingOutlined />}
-                          onClick={() => openConfigDrawer(viaAccount)}
-                          className="text-slate-400 hover:text-blue-400 rounded-lg"
-                          title="Cấu hình Via"
-                        />
-
-                        <Button
-                          type="text"
-                          danger
-                          size="small"
-                          icon={<DeleteOutlined />}
-                          onClick={() => {
-                            Modal.confirm({
-                              title: 'Xóa Via này?',
-                              content: `Xóa Via "${viaName}" (${cUser})? Các Page thuộc Via này vẫn giữ nguyên trong hệ thống.`,
-                              okText: 'Xóa',
-                              okButtonProps: { danger: true },
-                              cancelText: 'Hủy',
-                              onOk: () => deleteMutation.mutate(viaAccount.id),
-                            });
-                          }}
-                          className="text-slate-500 hover:text-red-400 rounded-lg"
-                          title="Xóa Via"
-                        />
-                      </div>
-                    </div>
-
-                    {/* CHILD PAGES TABLE */}
-                    <div className="p-0 bg-[#090e18]">
-                      {pages.length === 0 ? (
-                        <div className="py-7 px-4 text-center text-xs text-slate-400">
-                          Chưa có Fanpage nào được liên kết với Via này. Hãy bấm{' '}
-                          <a
-                            onClick={() => setFbLoginModal({ scanOnlyAccount: viaAccount })}
-                            className="text-emerald-400 underline font-semibold cursor-pointer hover:text-emerald-300"
-                          >
-                            Quét &amp; Thêm Page tự động
-                          </a>{' '}
-                          (không cần F12) hoặc{' '}
-                          <a
-                            onClick={() => {
-                              form.setFieldsValue({
-                                platform: 'FACEBOOK_PAGE',
-                                accountType: 'PERSONAL_COOKIE',
-                                accessToken: viaAccount.accessToken,
-                                postingIdentityAccountId: viaAccount.id,
-                              });
-                              setIsModalVisible(true);
-                            }}
-                            className="text-blue-400 underline font-medium cursor-pointer hover:text-blue-300"
-                          >
-                            nhập thủ công
-                          </a>{' '}
-                          để bắt đầu lên lịch đăng bài.
-                        </div>
-                      ) : (
-                        <Table
-                          className="conn-page-table sub-page-table"
-                          columns={makePageColumns(false)}
-                          dataSource={displayedPages}
-                          rowKey="id"
-                          pagination={false}
-                          size="small"
-                          scroll={{ x: 950 }}
-                        />
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-          )}
-
-          {/* INDEPENDENT CHANNELS GROUP (GRAPH API, THREADS, TIKTOK) */}
-          {viaGroupedData.independentPages.length > 0 && (
-            <div className="rounded-2xl border border-slate-800/80 bg-slate-900/40 p-4 shadow-sm">
-              <div className="flex items-center gap-2 mb-3 px-1">
-                <ApiOutlined className="text-cyan-400" />
-                <span className="font-semibold text-sm text-slate-200">
-                  Các kênh độc lập / Token API ({viaGroupedData.independentPages.length} kênh)
-                </span>
-                <span className="text-xs text-slate-500">Các kết nối qua Graph API, Threads, TikTok không phụ thuộc nick Via</span>
+            <div className="cb-head">
+              <div>
+                <div className="cb-eyebrow">Via & Fanpage</div>
+                <div className="cb-title">
+                  {personalVias.length} Via · {publishableAccounts.length} Fanpage
+                </div>
               </div>
-              <Table
-                className="conn-page-table"
-                columns={makePageColumns(false)}
-                dataSource={viaGroupedData.independentPages}
-                rowKey="id"
-                pagination={false}
-                size="small"
-                scroll={{ x: 950 }}
+              <div className="cb-head-actions">
+                <Dropdown
+                  trigger={['click']}
+                  placement="bottomRight"
+                  menu={{
+                    items: [
+                      { key: 'ext', icon: <ThunderboltOutlined />, label: 'Đồng bộ 1-Chạm (Extension)', onClick: () => setExtensionModalOpen(true) },
+                      { key: 'via', icon: <UserOutlined />, label: 'Thêm Via bằng Cookie / F12', onClick: () => setPersonalViaModalOpen(true) },
+                      { key: 'page', icon: <PlusOutlined />, label: 'Thêm Fanpage thủ công (Page ID / Link)', onClick: () => setIsModalVisible(true) },
+                    ],
+                  }}
+                >
+                  <Button>
+                    Thêm khác <DownOutlined />
+                  </Button>
+                </Dropdown>
+                <Button type="primary" onClick={() => setFbLoginModal({})}>
+                  <PlusOutlined /> Thêm nick Facebook
+                </Button>
+              </div>
+            </div>
+
+            <div className="cb-toolbar">
+              <Input
+                prefix={<SearchOutlined />}
+                placeholder="Tìm tên Page, ID, UID hoặc tên Via…"
+                value={searchText}
+                onChange={(e) => {
+                  setSearchText(e.target.value);
+                  setTablePage(1);
+                }}
+                allowClear
+                className="cb-search"
+              />
+              <Select
+                value={viaFilter}
+                onChange={(v) => {
+                  setViaFilter(v);
+                  setTablePage(1);
+                }}
+                className="cb-via-select"
+                popupMatchSelectWidth={false}
+                showSearch
+                optionFilterProp="label"
+                options={[
+                  { value: 'ALL', label: `Tất cả Via (${publishableAccounts.length} Page)` },
+                  ...viaGroupedData.viaGroups.map((g) => ({
+                    value: g.cUser,
+                    label: `${g.viaName} · ${g.pages.length} Page${g.viaAccount.tokenStatus === 'EXPIRED' ? ' · hết hạn' : ''}`,
+                  })),
+                  ...(viaGroupedData.independentPages.length > 0
+                    ? [{ value: 'NONE', label: `Không thuộc Via (${viaGroupedData.independentPages.length})` }]
+                    : []),
+                ]}
+              />
+              <Select
+                value={cfgFilter}
+                onChange={(v) => {
+                  setCfgFilter(v);
+                  setTablePage(1);
+                }}
+                className="cb-filter"
+                popupMatchSelectWidth={false}
+                options={[
+                  { value: 'ALL', label: 'Mọi cấu hình' },
+                  { value: 'PROXY', label: 'Có proxy riêng' },
+                  { value: 'LIMIT', label: 'Có giới hạn bài/ngày' },
+                  { value: 'BACKUP', label: 'Có Page dự phòng' },
+                  { value: 'DEFAULT', label: 'Cấu hình mặc định' },
+                ]}
+              />
+              <Select
+                value={sortBy}
+                onChange={setSortBy}
+                className="cb-filter"
+                popupMatchSelectWidth={false}
+                prefix={<span className="cb-filter-prefix">Sắp xếp</span>}
+                options={[
+                  { value: 'ISSUE', label: 'Lỗi lên trước' },
+                  { value: 'NAME', label: 'Tên A–Z' },
+                  { value: 'NEWEST', label: 'Mới thêm' },
+                  { value: 'CHECKED', label: 'Lâu chưa kiểm tra' },
+                ]}
+              />
+              {filtersActive && (
+                <Button type="link" size="small" onClick={() => {
+ setSearchText('');
+ setViaFilter('ALL');
+ setStatusFilter('ALL');
+ setCfgFilter('ALL');
+ setSortBy('ISSUE');
+ setTablePage(1);
+ }}>
+                  Xóa lọc
+                </Button>
+              )}
+              <AppTabs<typeof statusFilter>
+                className="cb-tabs"
+                ariaLabel="Lọc theo trạng thái"
+                value={statusFilter}
+                onChange={(key) => {
+                  setStatusFilter(key);
+                  setTablePage(1);
+                }}
+                items={[
+                  { value: 'ALL', label: 'Tất cả', count: statusCounts.ALL },
+                  { value: 'OK', label: 'Hoạt động', count: statusCounts.OK },
+                  { value: 'CHECK', label: 'Cần kiểm tra', count: statusCounts.CHECK },
+                  { value: 'EXPIRED', label: 'Hết hạn', count: statusCounts.EXPIRED, tone: statusCounts.EXPIRED > 0 ? 'error' : 'default' },
+                  { value: 'PAUSED', label: 'Tạm dừng', count: statusCounts.PAUSED },
+                ]}
               />
             </div>
-          )}
-        </div>
-      )}
 
-      {/* ========================================================================= */}
-      {/* CHẾ ĐỘ 2: BẢNG PHẲNG TRUYỀN THỐNG (TABLE VIEW) */}
-      {/* ========================================================================= */}
-      {viewMode === 'table' && (
-        <Card variant="borderless" className="shadow-sm overflow-hidden p-0">
-          <Table
-            className="conn-page-table"
-            columns={makePageColumns(true)}
-            dataSource={filteredAccounts}
-            rowKey="id"
-            loading={isLoading}
-            locale={{ emptyText: 'Chưa có Fanpage nào phù hợp với bộ lọc.' }}
-            pagination={{ pageSize: 12, showSizeChanger: true }}
-            scroll={{ x: 900 }}
-          />
-        </Card>
-      )}
-
-      {/* ========================================================================= */}
-      {/* CHẾ ĐỘ 3: LƯỚI THẺ TRỰC QUAN (CARDS VIEW) */}
-      {/* ========================================================================= */}
-      {viewMode === 'cards' && (
-        <div>
-          {filteredAccounts.length === 0 ? (
-            <Card variant="borderless" className="text-center py-8">
-              <Empty description={<span className="text-slate-400 text-xs">Không tìm thấy Fanpage nào</span>} />
-            </Card>
-          ) : (
-            <Row gutter={[14, 14]}>
-              {filteredAccounts.map((acc) => {
-                const cUser = viaCUserOf(acc);
-                const viaName = cUser ? viaNameMap.get(cUser) : null;
-                const backupAcc = publishableAccounts.find((a) => a.id === acc.backupAccountId);
-
-                return (
-                  <Col xs={24} sm={12} lg={8} key={acc.id}>
-                    <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-4 transition-all hover:border-slate-700 flex flex-col justify-between h-full shadow-sm">
-                      <div>
-                        <div className="flex items-center justify-between mb-3">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <Avatar
-                              icon={acc.platform === 'THREADS' ? <span>@</span> : <FacebookOutlined />}
-                              className={acc.platform === 'THREADS' ? 'bg-slate-700' : 'bg-blue-600'}
-                              size={36}
-                            />
-                            <div className="min-w-0">
-                              <div className="font-semibold text-slate-100 text-sm truncate" title={acc.pageName || acc.platformAccountId}>
-                                {acc.pageName || acc.platformAccountId}
-                              </div>
-                              <span className="font-mono text-xs text-slate-300">ID: {acc.platformAccountId}</span>
-                            </div>
-                          </div>
-                          <Tag color={isPersonalCookieType(acc.accountType) ? 'purple' : 'cyan'} className="!rounded-md font-medium !text-xs">
-                            {isPersonalCookieType(acc.accountType) ? 'Cookie' : 'Token'}
-                          </Tag>
-                        </div>
-
-                        <div className="space-y-1.5 text-[13px] text-slate-300 mb-3 bg-slate-800/40 p-2.5 rounded-xl border border-slate-800">
-                          {viaName && (
-                            <div className="flex items-center justify-between">
-                              <span className="text-slate-400">Thuộc Via:</span>
-                              <span className="text-slate-200 font-medium">{viaName}</span>
-                            </div>
-                          )}
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-400">Trạng thái:</span>
-                            <StatusBadge
-                              account={acc}
-                              onQuickUpdate={() => {
-                                setQuickCookieTargetId(followedViaById.get(acc.id)?.id ?? acc.id);
-                                setQuickCookieModalOpen(true);
-                              }}
-                            />
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-400">Giới hạn:</span>
-                            <span className="text-slate-200">
-                              {acc.maxPostsPerDay ? `${acc.maxPostsPerDay} bài/ngày` : 'Không giới hạn'}
-                            </span>
-                          </div>
-                          {backupAcc && (
-                            <div className="flex items-center justify-between">
-                              <span className="text-slate-400">Dự phòng:</span>
-                              <span className="text-slate-200 truncate max-w-[130px]">{backupAcc.pageName || backupAcc.platformAccountId}</span>
-                            </div>
-                          )}
-                          {acc.proxyUrl && (
-                            <div className="flex items-center justify-between">
-                              <span className="text-slate-400">Proxy:</span>
-                              <span className="text-emerald-400 font-mono text-xs truncate max-w-[130px]">{acc.proxyUrl}</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-2.5 border-t border-slate-800/80">
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<EyeOutlined />}
-                          onClick={() => setViewingAccount(acc)}
-                          className="text-slate-400 hover:text-blue-400"
-                        >
-                          Xem Cookie
-                        </Button>
-
-                        <Space size="small">
-                          <Button
-                            type="text"
-                            size="small"
-                            icon={<SettingOutlined />}
-                            onClick={() => openConfigDrawer(acc)}
-                            className="text-slate-300 hover:text-blue-400 hover:bg-slate-800 rounded-lg"
-                          >
-                            Cấu hình
-                          </Button>
-                          <Button
-                            type="text"
-                            danger
-                            size="small"
-                            icon={<DeleteOutlined />}
-                            onClick={() => {
-                              Modal.confirm({
-                                title: 'Xóa kết nối Fanpage',
-                                content: `Bạn có chắc muốn xóa "${acc.pageName || acc.platformAccountId}"?`,
-                                okText: 'Xóa',
-                                okType: 'danger',
-                                cancelText: 'Hủy',
-                                onOk: () => deleteMutation.mutate(acc.id),
-                              });
-                            }}
-                            className="text-slate-500 hover:text-red-400 hover:bg-red-950/40 rounded-lg"
-                          />
-                        </Space>
-                      </div>
+            {selectedVia && (
+              <div className={`cb-via-bar ${selectedVia.viaAccount.tokenStatus === 'EXPIRED' ? 'is-expired' : ''}`}>
+                <div className="cb-via-info">
+                  <span className="cb-via-avatar"><UserOutlined /></span>
+                  <div>
+                    <div className="cb-via-name">
+                      {selectedVia.viaName}
+                      {statusCell(selectedVia.viaAccount)}
                     </div>
-                  </Col>
-                );
-              })}
-            </Row>
-          )}
-        </div>
-      )}
+                    <div className="cb-via-meta">
+                      UID {selectedVia.cUser} · {selectedVia.pages.length} Page
+                      {selectedVia.viaAccount.tokenCheckedAt &&
+                        ` · kiểm tra lúc ${new Date(selectedVia.viaAccount.tokenCheckedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`}
+                      {selectedVia.viaAccount.proxyUrl && ` · Proxy ${selectedVia.viaAccount.proxyUrl}`}
+                    </div>
+                  </div>
+                </div>
+                <div className="cb-via-actions">
+                  <Button onClick={() => setFbLoginModal({ account: selectedVia.viaAccount, mode: 'audit' })}>
+                    Kiểm kê Page
+                  </Button>
+                  <Button type={selectedVia.viaAccount.tokenStatus === 'EXPIRED' ? 'primary' : 'default'} danger={selectedVia.viaAccount.tokenStatus === 'EXPIRED'} onClick={() => openQuickCookie(selectedVia.viaAccount.id)}>
+                    Cập nhật cookie
+                  </Button>
+                  <Button disabled={pauseMutation.isPending && pauseMutation.variables?.id === selectedVia.viaAccount.id}
+ onClick={() => pauseMutation.mutate({ id: selectedVia.viaAccount.id, paused: !selectedVia.viaAccount.paused })}>
+                    {selectedVia.viaAccount.paused ? 'Chạy lại' : 'Tạm dừng'}
+                  </Button>
+                  <Dropdown
+                    trigger={['click']}
+                    placement="bottomRight"
+                    menu={{
+                      items: [
+                        { key: 'scan', icon: <PlusOutlined />, label: 'Quét & thêm Page tự động' },
+                        { key: 'login', icon: <LoginOutlined />, label: 'Đăng nhập lại (lấy cookie mới)' },
+                        { key: 'add', icon: <EditOutlined />, label: 'Nhập Page thủ công' },
+                        { key: 'check', icon: <SafetyCertificateOutlined />, label: 'Kiểm tra cookie ngay' },
+                        { key: 'config', icon: <SettingOutlined />, label: 'Cấu hình Via' },
+                        { type: 'divider' as const },
+                        { key: 'delete', icon: <DeleteOutlined />, label: 'Xóa Via', danger: true },
+                      ],
+                      onClick: ({ key }) => {
+                        const via = selectedVia.viaAccount;
+                        if (key === 'scan') setFbLoginModal({ scanOnlyAccount: via });
+                        else if (key === 'login') setFbLoginModal({ account: via });
+                        else if (key === 'check') checkHealthMutation.mutate(via.id);
+                        else if (key === 'config') openConfigDrawer(via);
+                        else if (key === 'delete') confirmDelete(via, true);
+                        else if (key === 'add') {
+                          form.setFieldsValue({
+                            platform: 'FACEBOOK_PAGE',
+                            accountType: 'PERSONAL_COOKIE',
+                            accessToken: via.accessToken,
+                            postingIdentityAccountId: via.id,
+                          });
+                          setIsModalVisible(true);
+                        }
+                      },
+                    }}
+                  >
+                    <Button icon={<MoreOutlined />} aria-label="Thêm thao tác cho Via" />
+                  </Dropdown>
+                </div>
+              </div>
+            )}
+
+            <Table<SocialAccount>
+              className="cb-table"
+              columns={columns}
+              dataSource={rows}
+              rowKey="id"
+              loading={isLoading}
+              size="middle"
+              scroll={{ x: 980 }}
+              rowClassName={(acc) => (acc.tokenStatus === 'EXPIRED' ? 'is-expired' : '')}
+              locale={{
+                emptyText:
+                  publishableAccounts.length === 0 ? (
+                    <div className="cb-empty">
+                      Chưa có Fanpage nào.
+                      <Button type="primary" onClick={() => setFbLoginModal({})}>
+                        <PlusOutlined /> Thêm nick Facebook
+                      </Button>
+                    </div>
+                  ) : selectedVia && selectedVia.pages.length === 0 ? (
+                    <div className="cb-empty">
+                      Via này chưa có Fanpage nào.
+                      <Button type="primary" onClick={() => setFbLoginModal({ scanOnlyAccount: selectedVia.viaAccount })}>
+                        Quét & thêm Page
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="cb-empty">Không có Fanpage nào khớp bộ lọc.</div>
+                  ),
+              }}
+              pagination={{
+                current: tablePage,
+                pageSize: tablePageSize,
+                showSizeChanger: true,
+                pageSizeOptions: [10, 20, 50, 100],
+                onChange: (p, s) => {
+                  setTablePage(s !== tablePageSize ? 1 : p);
+                  setTablePageSize(s);
+                },
+                showTotal: (total, [from, to]) => `${from}–${to} / ${total} Page`,
+                hideOnSinglePage: false,
+              }}
+            />
+          </div>
+        );
+      })()}
 
       {/* DRAWER: Cấu hình chi tiết tài khoản */}
       <Drawer
@@ -2487,6 +2060,7 @@ const Connections = () => {
         scanOnlyAccount={fbLoginModal?.scanOnlyAccount}
         accounts={accounts || []}
         onClose={() => setFbLoginModal(null)}
+        onOpenExtensionGuide={() => setExtensionModalOpen(true)}
       />
 
       {/* MODAL: Quick Update Cookie */}

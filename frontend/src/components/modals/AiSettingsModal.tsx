@@ -45,24 +45,24 @@ export const saveStoredGeminiKeys = (val: string) => {
 
 // Tên gợi nhớ của từng key — lưu riêng (không trộn vào chuỗi key mà các trang khác đọc qua getStoredGeminiKeys).
 const NOTES_STORAGE_KEY = 'gemini_key_notes';
-const loadNotes = (): Record<string, string> => {
+export const loadNotes = (): Record<string, string> => {
   try {
     return JSON.parse(localStorage.getItem(NOTES_STORAGE_KEY) || '{}') || {};
   } catch {
     return {};
   }
 };
-const saveNotes = (notes: Record<string, string>) => localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
+export const saveNotes = (notes: Record<string, string>) => localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
 
 /** Tách chuỗi key (mỗi dòng / dấu phẩy / chấm phẩy 1 key), bỏ trùng — cùng quy tắc với backend parseKeys. */
-const splitKeys = (raw: string): string[] =>
+export const splitKeys = (raw: string): string[] =>
   Array.from(new Set(raw.split(/[\n\r,;\s]+/).map((k) => k.trim()).filter(Boolean)));
 
-const maskKey = (k: string) => (k.length > 12 ? `${k.slice(0, 6)}…${k.slice(-4)}` : k);
+export const maskKey = (k: string) => (k.length > 12 ? `${k.slice(0, 6)}…${k.slice(-4)}` : k);
 
-const DAILY_LIMIT = 1500;
+export const DAILY_LIMIT = 1500;
 
-const statusView = (item: KeyHealthItem | undefined, checking: boolean) => {
+export const statusView = (item: KeyHealthItem | undefined, checking: boolean) => {
   if (!item) {
     return { badge: 'default' as const, text: checking ? 'Đang kiểm tra…' : 'Chưa kiểm tra', bad: false };
   }

@@ -53,6 +53,7 @@ import {
   type LogoFrame,
 } from '../utils/newsCardTemplate';
 import { removeLogoBackground } from '../utils/removeLogoBackground';
+import AppTabs from '../components/common/AppTabs';
 
 const { TextArea } = Input;
 
@@ -69,6 +70,8 @@ export interface StudioIncomingArticle {
   preScraped?: boolean;
   videoUrl?: string;
   isVideo?: boolean;
+  // Gán sẵn kênh Studio (VD theo tuyến content của Hộp bài)
+  channelId?: string;
 }
 
 type CaptionMode = 'full' | 'hook';
@@ -201,6 +204,37 @@ const fileNameOf = (title: string, i: number) => {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
   return `anh-tin-${i + 1}${slug ? `-${slug}` : ''}.png`;
 };
+
+// Kiểu ảnh của một kênh (khung, logo, màu) — dùng khi gán kênh tay hoặc bài vào kèm channelId
+const channelStylePatch = (channel: CustomFramePreset) => ({
+  useCustomFrame: !!channel.url,
+  customFrameUrl: channel.url || '',
+  framePhotoTop: channel.photoTop ?? 0,
+  framePhotoHeight: channel.photoHeight ?? 68,
+  frameTextBottom: channel.textBottom ?? 4,
+  frameTextLeft: channel.textLeft ?? 6,
+  frameTextRight: channel.textRight ?? 6,
+  frameTextHeight: channel.textHeight ?? 24,
+  frameTextAlign: channel.textAlign ?? 'center',
+  ...(channel.template ? { template: channel.template } : {}),
+  ...(channel.bandBg ? { bandBg: channel.bandBg } : {}),
+  ...(channel.textColor ? { textColor: channel.textColor } : {}),
+  ...(channel.accent ? { accent: channel.accent } : {}),
+  ...(channel.footerText ? { footerText: channel.footerText, showFooter: true } : {}),
+  ...(channel.logoUrl
+    ? {
+        showLogo: channel.showLogo ?? true,
+        logoUrl: channel.logoUrl,
+        logoPos: channel.logoPos ?? 'tr',
+        logoSize: channel.logoSize ?? 220,
+        logoOpacity: channel.logoOpacity ?? 1,
+        logoFrame: channel.logoFrame ?? 'none',
+        logoFrameBg: channel.logoFrameBg ?? '#ffffff',
+        logoBgRemoved: channel.logoBgRemoved ?? false,
+        logoNoBgUrl: channel.logoNoBgUrl,
+      }
+    : {}),
+});
 
 const loadJson = <T,>(key: string, fallback: T): T => {
   try {
@@ -469,6 +503,7 @@ export default function NewsCardStudio() {
   }, []);
 
   const addArticles = useCallback((list: StudioIncomingArticle[]) => {
+    const channels = loadJson<CustomFramePreset[]>(CUSTOM_FRAMES_KEY, []);
     setItems((prev) => {
       const existing = new Set(prev.map((p) => p.url));
       const fresh: StudioItem[] = list
@@ -489,8 +524,13 @@ export default function NewsCardStudio() {
           captionMode: 'full',
           selectedImages: a.coverImage ? [a.coverImage] : (a.images?.length ? [a.images[0]] : []),
           layout: 'single',
-          style: { ...defaults },
           checked: true,
+          ...(() => {
+            const ch = a.channelId ? channels.find((f) => f.id === a.channelId) : undefined;
+            return ch
+              ? { channelId: ch.id, channelName: ch.name, style: { ...defaults, ...channelStylePatch(ch) } }
+              : { style: { ...defaults } };
+          })(),
         }));
       if (fresh.length > 0) setActiveId((cur) => cur || fresh[0].id);
       return [...prev, ...fresh];
@@ -1564,36 +1604,7 @@ export default function NewsCardStudio() {
     patchItem(itemId, (it) => ({
       channelId: channel.id,
       channelName: channel.name,
-      style: {
-        ...it.style,
-        useCustomFrame: !!channel.url,
-        customFrameUrl: channel.url || '',
-        framePhotoTop: channel.photoTop ?? 0,
-        framePhotoHeight: channel.photoHeight ?? 68,
-        frameTextBottom: channel.textBottom ?? 4,
-        frameTextLeft: channel.textLeft ?? 6,
-        frameTextRight: channel.textRight ?? 6,
-        frameTextHeight: channel.textHeight ?? 24,
-        frameTextAlign: channel.textAlign ?? 'center',
-        ...(channel.template ? { template: channel.template } : {}),
-        ...(channel.bandBg ? { bandBg: channel.bandBg } : {}),
-        ...(channel.textColor ? { textColor: channel.textColor } : {}),
-        ...(channel.accent ? { accent: channel.accent } : {}),
-        ...(channel.footerText ? { footerText: channel.footerText, showFooter: true } : {}),
-        ...(channel.logoUrl
-          ? {
-              showLogo: channel.showLogo ?? true,
-              logoUrl: channel.logoUrl,
-              logoPos: channel.logoPos ?? 'tr',
-              logoSize: channel.logoSize ?? 220,
-              logoOpacity: channel.logoOpacity ?? 1,
-              logoFrame: channel.logoFrame ?? 'none',
-              logoFrameBg: channel.logoFrameBg ?? '#ffffff',
-              logoBgRemoved: channel.logoBgRemoved ?? false,
-              logoNoBgUrl: channel.logoNoBgUrl,
-            }
-          : {}),
-      },
+      style: { ...it.style, ...channelStylePatch(channel) },
     }));
     message.success(`Đã gán sang "${channel.name}"!`);
   };
@@ -1878,7 +1889,7 @@ export default function NewsCardStudio() {
   return (
     <div className="space-y-4">
       {/* Màn lớn: vừa khít màn hình, mỗi cột tự cuộn để preview luôn trong tầm mắt khi chỉnh */}
-      <div className="grid grid-cols-1 xl:grid-cols-[280px_minmax(0,1fr)_350px] gap-4 items-start xl:items-stretch xl:h-[calc(100vh-210px)] xl:min-h-[560px]">
+      <div className="grid grid-cols-1 xl:grid-cols-[280px_minmax(0,1fr)_350px] nc-studio-grid gap-4 items-start xl:items-stretch xl:h-[calc(100vh-210px)] xl:min-h-[560px]">
         {/* ── CỘT TRÁI: danh sách bài ── */}
         <div className="app-surface p-3 space-y-3 xl:overflow-y-auto">
           <div className="flex items-center justify-between">
@@ -1905,14 +1916,14 @@ export default function NewsCardStudio() {
             placeholder="Dán 1 hoặc nhiều link bài báo, mỗi link 1 dòng"
           />
           <div className="flex gap-2">
-            <Button type="primary" block onClick={handleAddLinks}>Thêm và cào bài</Button>
+            <Button type="primary" style={{ flex: 1, minWidth: 0 }} onClick={handleAddLinks}>Thêm và cào bài</Button>
             <Tooltip title="Chọn bài từ Radar Tin Tức rồi bấm 'Mở Studio ảnh tin'">
               <Button onClick={() => navigate('/dashboard/news-radar')}>Từ Radar</Button>
             </Tooltip>
           </div>
 
           <div className="flex items-center justify-between pt-1 border-t border-slate-800">
-            <span className={`${sectionTitle} pt-2`}>Bài trong Studio ({displayedItems.length}/{items.length})</span>
+            <span className={`${sectionTitle} pt-2 whitespace-nowrap`}>Danh sách ({displayedItems.length}/{items.length})</span>
             <div className="flex items-center gap-2 pt-2">
               {items.some((i) => i.sentToPoster) && (
                 <Popconfirm
@@ -1937,13 +1948,14 @@ export default function NewsCardStudio() {
                   okButtonProps={{ danger: true }}
                 >
                   <Button size="small" type="text" danger className="!p-0 !h-auto text-xs hover:underline">
-                    Xoá tất cả
+                    Xoá hết
                   </Button>
                 </Popconfirm>
               )}
               {displayedItems.length > 0 && (
                 <Checkbox
-                  className="text-[13px]"
+                  className="text-[13px] whitespace-nowrap"
+                  title="Chọn tất cả bài trong danh sách"
                   checked={displayedItems.length > 0 && displayedItems.every((i) => i.checked)}
                   indeterminate={displayedItems.some((i) => i.checked) && !displayedItems.every((i) => i.checked)}
                   onChange={(e) => {
@@ -1952,7 +1964,7 @@ export default function NewsCardStudio() {
                     setItems((prev) => prev.map((i) => (ids.has(i.id) ? { ...i, checked: on } : i)));
                   }}
                 >
-                  Tất cả
+                  Chọn hết
                 </Checkbox>
               )}
             </div>
@@ -2101,7 +2113,8 @@ export default function NewsCardStudio() {
                       <span>{sourceName(it.url)}</span>
                       {it.channelName && (
                         <span
-                          className="px-1.5 py-0.5 rounded text-[11px] font-semibold text-white truncate max-w-[120px]"
+                          className="px-1.5 py-0.5 rounded text-[11px] font-semibold text-white nc-channel-tag"
+                          title={it.channelName}
                           style={{
                             backgroundColor:
                               customFrames.find((f) => f.id === it.channelId)?.tagColor || '#2563eb',
@@ -2136,7 +2149,7 @@ export default function NewsCardStudio() {
         </div>
 
         {/* ── CỘT GIỮA: preview + caption ── */}
-        <div className="app-surface p-4 space-y-4 xl:overflow-y-auto">
+        <div className="app-surface p-4 space-y-4 xl:overflow-y-auto nc-mid-col">
           {!active ? (
             <Empty description="Thêm bài ở cột bên trái để bắt đầu" className="py-20" />
           ) : active.status === 'loading' ? (
@@ -2149,18 +2162,18 @@ export default function NewsCardStudio() {
           ) : (
             <>
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <Segmented
+                <AppTabs<'card' | 'facebook'>
                   size="small"
                   value={previewMode}
-                  onChange={(v) => setPreviewMode(v as 'card' | 'facebook')}
-                  options={[{ value: 'card', label: 'Ảnh' }, { value: 'facebook', label: 'Bài Facebook' }]}
+                  onChange={setPreviewMode}
+                  items={[{ value: 'card', label: 'Ảnh' }, { value: 'facebook', label: 'Bài Facebook' }]}
                 />
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <Segmented
+                <div className="flex items-center gap-1.5 nc-preview-tools">
+                  <AppTabs<CardRatio>
                     size="small"
                     value={active.style.ratio}
-                    onChange={(v) => setStyle({ ratio: v as CardRatio })}
-                    options={[{ value: '1:1', label: 'Vuông 1:1' }, { value: '4:5', label: 'Dọc 4:5' }]}
+                    onChange={(v) => setStyle({ ratio: v })}
+                    items={[{ value: '1:1' as CardRatio, label: 'Vuông 1:1' }, { value: '4:5' as CardRatio, label: 'Dọc 4:5' }]}
                   />
                   <Tooltip title="Hoàn tác (Ctrl/Cmd + Z)">
                     <Button size="small" icon={<UndoOutlined />} disabled={!canUndo} onClick={undo} aria-label="Hoàn tác" />
@@ -2220,8 +2233,9 @@ export default function NewsCardStudio() {
                 const canvas = (
                   <div
                     ref={previewRef}
+                    title="Kéo trực tiếp trên ảnh để di chuyển ảnh tròn, logo, nhãn, nguồn/watermark"
                     className={previewMode === 'facebook' ? 'relative w-full overflow-hidden bg-black select-none' : 'relative w-full max-w-[560px] mx-auto overflow-hidden rounded-lg border border-slate-700 bg-black select-none'}
-                    style={{ aspectRatio: `${CARD_SIZE} / ${cardH}` }}
+                    style={{ aspectRatio: `${CARD_SIZE} / ${cardH}`, ...(previewMode === 'card' ? { maxWidth: `min(560px, calc((100vh - 330px) * ${CARD_SIZE / cardH}))`, minWidth: 240 } : {}) }}
                     onDragOver={(e) => {
                       e.preventDefault();
                       e.dataTransfer.dropEffect = 'copy';
@@ -2309,7 +2323,7 @@ export default function NewsCardStudio() {
                   </FacebookPostPreview>
                 );
               })()}
-              <div className="text-xs text-slate-400 text-center -mt-2">
+              <div className="text-xs text-slate-400 text-center -mt-2 nc-mid-hint">
                 Kéo trực tiếp trên ảnh để di chuyển ảnh tròn, logo, nhãn, nguồn/watermark{active.style.fit === 'cover' ? ' hoặc chỉnh góc ảnh' : ''}.
               </div>
 
@@ -2328,41 +2342,35 @@ export default function NewsCardStudio() {
                 );
               })()}
 
-              {/* Caption */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <Segmented
+              {/* Caption đăng kèm — ngay dưới ảnh, ảnh tự thu nhỏ để thấy được cả hai */}
+              <section className="nc-mid-caption">
+                <div className="nc-group-head">
+                  <span className="nc-group-title">Caption đăng kèm</span>
+                  <Button
                     size="small"
-                    value={active.captionMode}
-                    onChange={(v) => patchItem(active.id, { captionMode: v as CaptionMode })}
-                    options={[{ value: 'full', label: 'Caption đầy đủ' }, { value: 'hook', label: 'Hook ngắn + nội dung ở bình luận' }]}
-                  />
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <Button size="small" icon={<ReloadOutlined />} loading={captionAiLoading} onClick={() => rewriteCaption(active)}>
-                      AI viết lại nội dung
-                    </Button>
-                    <Button
-                      size="small"
-                      type="primary"
-                      icon={<RobotOutlined />}
-                      loading={batchCaptionLoading}
-                      onClick={() => rewriteBatchCaptions()}
-                      title="AI viết lại caption sâu sắc, giàu thông tin và số liệu cho toàn bộ các bài"
-                      className="bg-gradient-to-r from-blue-600 to-indigo-600 border-none text-white font-medium shadow-sm hover:from-blue-500 hover:to-indigo-500"
-                    >
-                      {batchCaptionProgress || `Viết lại TẤT CẢ Caption (${checkedItems.length > 0 ? checkedItems.length : items.length} bài)`}
-                    </Button>
-                  </div>
+                    type="text"
+                    icon={<ReloadOutlined />}
+                    loading={captionAiLoading}
+                    onClick={() => rewriteCaption(active)}
+                    title="Chỉ viết lại caption của bài này bằng AI"
+                  >
+                    AI viết lại
+                  </Button>
                 </div>
+                <AppTabs<CaptionMode>
+                  size="small"
+                  value={active.captionMode}
+                  onChange={(v) => patchItem(active.id, { captionMode: v })}
+                  items={[{ value: 'full' as CaptionMode, label: 'Caption đầy đủ' }, { value: 'hook' as CaptionMode, label: 'Hook + bình luận' }]}
+                />
 
                 {active.captionMode === 'full' ? (
                   <>
-                    <div className="flex items-center justify-between">
-                      <span className={sectionTitle}>Caption đăng kèm</span>
-                      {active.caption !== undefined && (
+                    {active.caption !== undefined && (
+                      <div className="flex justify-end">
                         <Button size="small" type="link" onClick={() => patchItem(active.id, { caption: undefined })}>Dùng bản mặc định</Button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                     <TextArea
                       value={fullCaptionOf(active)}
                       onChange={(e) => patchItem(active.id, { caption: e.target.value })}
@@ -2398,13 +2406,13 @@ export default function NewsCardStudio() {
                     <div className="text-xs text-slate-400">Bình luận được thả ngay sau khi đăng bài, tự thêm dòng nguồn nếu chưa có.</div>
                   </>
                 )}
-              </div>
+              </section>
             </>
           )}
         </div>
 
         {/* ── CỘT PHẢI: chỉnh sửa, chia tab cho gọn ── */}
-        <div className="app-surface p-4 flex flex-col gap-3 xl:overflow-hidden">
+        <div className="app-surface p-4 flex flex-col gap-3 xl:overflow-hidden nc-editor-col">
           {!active || active.status !== 'ready' || !s ? (
             <div className="text-xs text-slate-500 py-10 text-center">Chọn một bài đã cào xong để chỉnh</div>
           ) : (
@@ -2418,12 +2426,15 @@ export default function NewsCardStudio() {
                     placeholder="Chọn kênh thương hiệu"
                     value={active.channelId || (active.style.customFrameUrl ? customFrames.find((f) => f.url === active.style.customFrameUrl)?.id : undefined)}
                     onChange={(val) => applyChannelToItem(active.id, val)}
+                    popupMatchSelectWidth={false}
+                    classNames={{ popup: { root: 'nc-channel-popup' } }}
                     options={customFrames.map((f) => ({
                       value: f.id,
+                      title: f.name,
                       label: (
-                        <span className="flex items-center gap-1.5 truncate">
+                        <span className="flex items-center gap-1.5 nc-channel-opt">
                           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: f.tagColor || '#3b82f6' }} />
-                          <span className="truncate">{f.name}</span>
+                          <span>{f.name}</span>
                         </span>
                       ),
                     }))}
@@ -2504,6 +2515,21 @@ export default function NewsCardStudio() {
                   activeKey={editorTab}
                   onChange={setEditorTab}
                   tabBarGutter={0}
+                  renderTabBar={() => (
+                    <AppTabs
+                      block
+                      size="small"
+                      className="studio-editor-tabbar"
+                      value={editorTab}
+                      onChange={setEditorTab}
+                      items={[
+                        { value: 'content', label: 'Nội dung' },
+                        { value: 'images', label: 'Ảnh' },
+                        { value: 'design', label: 'Thiết kế' },
+                        { value: 'overlay', label: 'Chèn thêm' },
+                      ]}
+                    />
+                  )}
                   className="studio-editor-tabs"
                   items={[
                   {
@@ -2986,7 +3012,7 @@ export default function NewsCardStudio() {
 
                         {/* Thư viện các kênh đã lưu */}
                         <PanelGroup title={`Thư viện kênh (${customFrames.length})`} hint="Bấm một kênh để dùng khung, logo và màu của kênh đó.">
-                          <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                          <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1 nc-frame-grid">
                             <Upload accept="image/png,image/webp" showUploadList={false} beforeUpload={uploadCustomFrame} className="w-full">
                               <div className="nc-add-tile">
                                 <PlusOutlined className="text-lg" />
@@ -3501,7 +3527,7 @@ export default function NewsCardStudio() {
                 />
               </div>
               <div className="nc-panel-footer">
-                <span className="nc-footer-label">Kiểu ảnh của bài này</span>
+                <span className="nc-footer-label">Kiểu ảnh</span>
                 <div className="nc-footer-actions">
                   <Button size="small" onClick={saveDefaults} title="Bài thêm vào Studio sau này sẽ dùng sẵn kiểu ảnh này">Lưu làm mặc định</Button>
                   <Button size="small" onClick={applyStyleToAll} title={`Chép kiểu ảnh này sang tất cả ${items.length} bài đang có trong Studio`}>Áp cho cả {items.length} bài</Button>

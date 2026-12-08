@@ -18,6 +18,11 @@ public interface ViralInboxItemRepository extends JpaRepository<ViralInboxItem, 
 
     long countByStatus(String status);
 
+    List<ViralInboxItem> findByStatusAndFoundAtAfterOrderByFoundAtDesc(String status, java.time.LocalDateTime after);
+
+    /** Tin hot: mọi bài (kể cả đã đưa Studio/bỏ qua) tìm thấy gần đây — vẫn là bằng chứng sự kiện đang nóng. */
+    List<ViralInboxItem> findByFoundAtAfter(java.time.LocalDateTime after);
+
     java.util.Optional<ViralInboxItem> findByPostUrl(String postUrl);
 
     /** Thanh "Kiểm tra link". */
