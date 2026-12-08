@@ -1,7 +1,7 @@
 name: Build Desktop App (.exe & .dmg)
 
 # Mỗi lần push code lên main → build bản Windows + macOS → tạo GitHub Release
-# (app đã cài tự cập nhật qua latest.json) → ghi đè bộ cài lên Google Drive.
+# (app đã cài tự cập nhật qua latest.json) → gắn bộ cài tên cố định để link tải không đổi.
 on:
   workflow_dispatch:
   push:
@@ -105,44 +105,30 @@ jobs:
           includeUpdaterJson: true
           args: --target ${{ matrix.target }}
 
-  upload-drive:
+  publish-links:
+    # Gắn thêm bộ cài TÊN CỐ ĐỊNH vào Release → link tải luôn trỏ bản mới nhất:
+    #   https://github.com/<repo>/releases/latest/download/PhuSocial-Pro-Setup.exe
+    #   https://github.com/<repo>/releases/latest/download/PhuSocial-Pro.dmg
     needs: [version, build-tauri]
     runs-on: ubuntu-latest
-    # Drive full must not mark the release run as failed (Release + autoupdate already published)
-    continue-on-error: true
+    permissions:
+      contents: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RCLONE_CONFIG_DATA: ${{ secrets.RCLONE_CONFIG }}
     steps:
-      - name: Skip if Drive not configured
-        id: chk
-        run: |
-          if [ -z "$RCLONE_CONFIG_DATA" ]; then echo "RCLONE_CONFIG secret chưa đặt → bỏ qua upload Drive"; echo "ok=false" >> "$GITHUB_OUTPUT"; else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
-
       - name: Download installers from release
-        if: steps.chk.outputs.ok == 'true'
         run: |
           mkdir dl && cd dl
           gh release download "app-v$VERSION" -R "$GITHUB_REPOSITORY" -p '*-setup.exe' -p '*.dmg'
           ls -la
 
-      - name: Upload to Google Drive (overwrite)
-        if: steps.chk.outputs.ok == 'true'
-        env:
-          WIN_FOLDER: ${{ secrets.DRIVE_WINDOWS_FOLDER_ID }}
-          MAC_FOLDER: ${{ secrets.DRIVE_MAC_FOLDER_ID }}
+      - name: Attach fixed-name installers + Mac guide
         run: |
-          curl -fsSL https://rclone.org/install.sh | sudo bash
-          mkdir -p ~/.config/rclone
-          printf '%s\n' "$RCLONE_CONFIG_DATA" > ~/.config/rclone/rclone.conf
           EXE=$(ls dl/*-setup.exe | head -1)
           DMG=$(ls dl/*.dmg | head -1)
-          rclone copyto "$EXE" gdrive:PhuSocial-Pro-Setup.exe --drive-root-folder-id "$WIN_FOLDER" -v
-          rclone copyto "$DMG" gdrive:PhuSocial-Pro.dmg --drive-root-folder-id "$MAC_FOLDER" -v
-          printf 'Phiên bản: %s\nCommit: %s\n' "$VERSION" "$GITHUB_SHA" > version.txt
-          rclone copyto version.txt gdrive:version.txt --drive-root-folder-id "$WIN_FOLDER"
-          rclone copyto version.txt gdrive:version.txt --drive-root-folder-id "$MAC_FOLDER"
+          cp "$EXE" PhuSocial-Pro-Setup.exe
+          cp "$DMG" PhuSocial-Pro.dmg
           cat > HUONG-DAN-CAI-MAC.txt <<'EOF'
           CÀI PHUSOCIAL PRO TRÊN MACBOOK (chip M1/M2/M3/M4)
 
@@ -156,4 +142,8 @@ jobs:
           Nếu macOS báo "Apple could not verify..." thì vào
           System Settings > Privacy & Security > kéo xuống bấm "Open Anyway".
           EOF
-          rclone copyto HUONG-DAN-CAI-MAC.txt gdrive:HUONG-DAN-CAI-MAC.txt --drive-root-folder-id "$MAC_FOLDER"
+          sed -i 's/^          //' HUONG-DAN-CAI-MAC.txt
+          gh release upload "app-v$VERSION" -R "$GITHUB_REPOSITORY" --clobber \
+            PhuSocial-Pro-Setup.exe PhuSocial-Pro.dmg HUONG-DAN-CAI-MAC.txt
+          echo "Windows: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/PhuSocial-Pro-Setup.exe"
+          echo "Mac:     https://github.com/$GITHUB_REPOSITORY/releases/latest/download/PhuSocial-Pro.dmg"
