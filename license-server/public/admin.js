@@ -216,6 +216,7 @@ function renderLicenses() {
       </td>
       <td style="text-align:right">
         <div class="row-actions">
+          ${l.hwid ? `<button class="btn btn-sm btn-secondary" data-action="accounts" data-id="${l.id}">Tài khoản</button>` : ''}
           ${can('STAFF') ? `<button class="btn btn-sm btn-secondary" data-action="extend" data-id="${l.id}">Gia hạn</button>` : ''}
           ${can('STAFF') ? `<button class="btn btn-sm btn-icon" data-action="menu" data-kind="license" data-id="${l.id}" aria-label="Thao tác khác" title="Thao tác khác">${DOTS_ICON}</button>` : ''}
         </div>
@@ -481,6 +482,7 @@ function menuItems(kind, el) {
     const l = licenses.find((x) => x.id === Number(id));
     if (!l) return '';
     return [
+      l.hwid ? item('accounts', 'Tài khoản trong app') : '',
       item('plan', 'Đổi gói / ghi chú'),
       item('copy-key', 'Copy mã key'),
       l.hwid ? item('reset', 'Đổi máy (xóa HWID)') : '',
@@ -693,6 +695,127 @@ function openAdminForm(a = null) {
 }
 $('btn-add-admin').addEventListener('click', () => openAdminForm());
 
+// ===== Tài khoản trong app khách =====
+// App bản mới báo danh sách tài khoản mỗi phút và nhận lệnh admin gửi xuống (mật khẩu không bao giờ gửi lên).
+let accountsView = null; // { l, timer }
+const CMD_STATUS = {
+  PENDING: ['Chờ app nhận', 'badge-subtle'],
+  SENT: ['App đang chạy', 'badge-subtle'],
+  DONE: ['Xong', 'badge-active'],
+  FAILED: ['Lỗi', 'badge-locked'],
+  CANCELLED: ['Đã huỷ', 'badge-expired'],
+};
+
+function stopAccountsPoll() {
+  if (accountsView) clearInterval(accountsView.timer);
+  accountsView = null;
+}
+
+function randomPassword() {
+  const chars = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const buf = crypto.getRandomValues(new Uint32Array(10));
+  return Array.from(buf, (n) => chars[n % chars.length]).join('');
+}
+
+function openAccounts(l) {
+  stopAccountsPoll();
+  openDialog({
+    title: `Tài khoản trong app · ${l.customer_name || l.client_name}`,
+    subtitle: `Key ${l.license_key}. Lệnh tới app khách trong khoảng 1 phút.`,
+    wide: true,
+    html: '<div id="acc-body" class="muted">Đang tải…</div>',
+  });
+  accountsView = { l, timer: setInterval(refreshAccounts, 5000) };
+  refreshAccounts();
+}
+
+async function refreshAccounts() {
+  const box = $('acc-body');
+  if (!accountsView || !box || $('dialog').classList.contains('hidden')) { stopAccountsPoll(); return; }
+  const { l } = accountsView;
+  let d;
+  try {
+    d = await api('GET', `/api/admin/licenses/${l.id}/accounts`);
+  } catch (err) {
+    box.textContent = err.message;
+    return;
+  }
+  if (!$('acc-body') || !accountsView) return;
+  // Chỉ vẽ lại khi dữ liệu đổi (hoặc mỗi phút để cập nhật "x phút trước"), tránh nút nhảy lúc đang bấm
+  const sig = JSON.stringify(d) + Math.floor(Date.now() / 60000);
+  if (accountsView.sig === sig) return;
+  accountsView.sig = sig;
+  const staff = can('STAFF');
+  const fresh = d.reportedAt && Date.now() - new Date(d.reportedAt).getTime() < 3 * 60000;
+  const status = d.reportedAt
+    ? `<span class="${fresh ? 'text-success' : 'muted'}">${fresh ? '● ' : ''}App báo lên ${esc(ago(d.reportedAt))}</span>`
+    : '<span class="muted">App khách chưa báo danh sách. Khách cần cập nhật app bản mới và đang mở app.</span>';
+  const users = d.users.map((u) => `<tr>
+      <td><div class="mono">${esc(u.login)}</div>${u.displayName && u.displayName !== u.login ? `<div class="small muted">${esc(u.displayName)}</div>` : ''}</td>
+      <td class="small">${u.role === 'OWNER' ? 'Chủ' : 'Nhân viên'}</td>
+      <td>${u.disabled ? '<span class="badge badge-locked"><span class="badge-dot"></span>Đã khoá</span>' : '<span class="badge badge-active"><span class="badge-dot"></span>Hoạt động</span>'}</td>
+      <td class="small">${u.lastLoginAt ? esc(ago(u.lastLoginAt)) : '<span class="muted">—</span>'}</td>
+      <td class="actions-cell">${staff ? `
+        <button type="button" class="btn btn-sm btn-secondary" data-action="acc-reset" data-id="${l.id}" data-user="${esc(u.id)}" data-login="${esc(u.login)}">Đặt lại mật khẩu</button>
+        ${u.role === 'OWNER' ? '' : `<button type="button" class="btn btn-sm btn-secondary" data-action="acc-toggle" data-id="${l.id}" data-user="${esc(u.id)}" data-login="${esc(u.login)}" data-disabled="${u.disabled ? 1 : 0}">${u.disabled ? 'Mở khoá' : 'Khoá'}</button>`}` : ''}
+      </td></tr>`).join('')
+    || `<tr><td colspan="5" class="muted">${d.reportedAt ? 'App chưa có tài khoản nào (khách chưa tạo tài khoản Chủ)' : 'Chưa có dữ liệu'}</td></tr>`;
+  const cmds = d.commands.map((c) => {
+    const [label, cls] = CMD_STATUS[c.status] || [c.status, 'badge-subtle'];
+    return `<tr><td class="small">${esc(c.summary || c.type)}${c.result ? `<div class="muted">${esc(c.result)}</div>` : ''}</td>
+      <td><span class="badge ${cls}">${esc(label)}</span></td>
+      <td class="small">${esc(c.actor || '')}</td>
+      <td class="small">${esc(ago(c.created_at))}</td>
+      <td class="actions-cell">${staff && c.status === 'PENDING' ? `<button type="button" class="btn btn-sm btn-secondary" data-action="acc-cancel" data-id="${l.id}" data-cmd="${esc(c.id)}">Huỷ</button>` : ''}</td></tr>`;
+  }).join('');
+  box.className = '';
+  box.innerHTML = `
+    <div class="small" style="margin-bottom:10px">${status}</div>
+    <div class="section-header"><h3>Tài khoản (${d.users.length})</h3>
+      ${staff ? `<button type="button" class="btn btn-sm btn-primary" data-action="acc-add" data-id="${l.id}">+ Thêm tài khoản</button>` : ''}</div>
+    <table class="licenses-table compact"><thead><tr><th>Tên đăng nhập</th><th>Vai trò</th><th>Trạng thái</th><th>Đăng nhập gần nhất</th><th></th></tr></thead>
+      <tbody>${users}</tbody></table>
+    <p class="small muted" style="margin:8px 0 0">Mật khẩu được mã hoá trên máy khách nên không xem được. Đặt mật khẩu mới rồi gửi cho khách.</p>
+    ${cmds ? `<div class="section-header"><h3>Lệnh gần đây</h3></div>
+    <table class="licenses-table compact"><thead><tr><th>Thao tác</th><th>Trạng thái</th><th>Người làm</th><th>Lúc</th><th></th></tr></thead>
+      <tbody>${cmds}</tbody></table>` : ''}`;
+}
+
+function sendAccountCommand(l, body) {
+  return act('POST', `/api/admin/licenses/${l.id}/accounts/commands`, body)
+    .then(() => setTimeout(() => openAccounts(l), 0));
+}
+
+function openAccountPassword(l, userId, login) {
+  openDialog({
+    title: `Đặt lại mật khẩu ${login}`,
+    subtitle: 'Mật khẩu mới được copy sẵn để bạn gửi cho khách.',
+    fields: [{ name: 'password', label: 'Mật khẩu mới', value: randomPassword(), required: true, hint: 'Tối thiểu 6 ký tự.' }],
+    submitLabel: 'Đặt lại',
+    onSubmit: (v) => {
+      navigator.clipboard?.writeText(v.password).catch(() => {});
+      return sendAccountCommand(l, { type: 'RESET_PASSWORD', userId, password: v.password });
+    },
+  });
+}
+
+function openAccountCreate(l) {
+  openDialog({
+    title: 'Thêm tài khoản vào app khách',
+    subtitle: 'Thông tin đăng nhập được copy sẵn để bạn gửi cho khách.',
+    fields: [
+      { name: 'login', label: 'Tên đăng nhập', placeholder: 'chữ thường, số, . _ -', required: true },
+      { name: 'displayName', label: 'Tên hiển thị' },
+      { name: 'password', label: 'Mật khẩu', value: randomPassword(), required: true, hint: 'Tối thiểu 6 ký tự. App chưa có tài khoản nào thì tài khoản này là Chủ.' },
+    ],
+    submitLabel: 'Thêm',
+    onSubmit: (v) => {
+      navigator.clipboard?.writeText(`Tên đăng nhập: ${v.login.trim().toLowerCase()}\nMật khẩu: ${v.password}`).catch(() => {});
+      return sendAccountCommand(l, { type: 'CREATE_USER', login: v.login, displayName: v.displayName, password: v.password });
+    },
+  });
+}
+
 // Mọi nút trong bảng / hộp thoại dùng data-action (không nhét dữ liệu vào onclick)
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-action]');
@@ -711,6 +834,24 @@ document.addEventListener('click', async (e) => {
       navigator.clipboard?.writeText(l.license_key).then(() => showToast(`Đã copy ${l.license_key}`));
       break;
     case 'extend': openExtend(l); break;
+    case 'accounts': openAccounts(l); break;
+    case 'acc-add': openAccountCreate(l); break;
+    case 'acc-reset': openAccountPassword(l, Number(el.dataset.user), el.dataset.login); break;
+    case 'acc-toggle': {
+      const disable = el.dataset.disabled !== '1';
+      if (disable && !(await confirmBox({
+        title: `Khoá tài khoản ${el.dataset.login}?`,
+        message: 'Người này sẽ không đăng nhập được vào app cho tới khi mở khoá.',
+        okLabel: 'Khoá', danger: true,
+      }))) return;
+      sendAccountCommand(l, { type: 'SET_DISABLED', userId: Number(el.dataset.user), disabled: disable }).catch(() => {});
+      break;
+    }
+    case 'acc-cancel':
+      api('DELETE', `/api/admin/licenses/${id}/accounts/commands/${el.dataset.cmd}`)
+        .then((r) => { showToast(r.message); refreshAccounts(); })
+        .catch((err) => showToast(err.message, 5000));
+      break;
     case 'plan': openPlan(l); break;
     case 'toggle':
       if (l.status === 'ACTIVE' && !(await confirmBox({

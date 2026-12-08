@@ -34,6 +34,14 @@ public class AuthController {
         );
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
+        try {
+            userRepository.findByEmail(authentication.getName()).ifPresent(u -> {
+                u.setLastLoginAt(java.time.LocalDateTime.now());
+                userRepository.save(u);
+            });
+        } catch (Exception ignored) {
+            // không chặn đăng nhập chỉ vì không ghi được thời điểm
+        }
 
         String token = jwtTokenProvider.generateToken(authentication);
 

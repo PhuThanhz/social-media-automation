@@ -423,6 +423,60 @@ app.post('/api/license/template', rateLimit(60, 10 * 60 * 1000), async (req, res
   return res.json({ success: true, template: { id: t.id, name: t.name, version: t.version, data: t.data } });
 });
 
+/**
+ * App desktop báo danh sách tài khoản trong app (không có mật khẩu) + kết quả lệnh đã chạy,
+ * nhận lệnh admin đang chờ. Body: { licenseKey, hwid, users: [...], results: [{ id, ok, message }] }
+ */
+app.post('/api/license/accounts', rateLimit(240, 10 * 60 * 1000), async (req, res) => {
+  const licenseKey = req.body.licenseKey || req.body.key;
+  const { hwid } = req.body;
+  if (typeof licenseKey !== 'string' || typeof hwid !== 'string' || !licenseKey.trim() || !hwid.trim()) {
+    return res.status(400).json({ success: false, message: 'Thiếu thông tin licenseKey hoặc hwid' });
+  }
+  const license = await db.prepare('SELECT * FROM licenses WHERE license_key = ?').get(licenseKey.trim().toUpperCase());
+  if (!license || license.status !== 'ACTIVE' || license.hwid !== hwid.trim()) {
+    return res.status(403).json({ success: false, message: 'Bản quyền không hợp lệ cho máy này' });
+  }
+  const ip = getClientIp(req);
+  const cut = (v, n) => (v == null ? null : String(v).slice(0, n));
+
+  for (const r of Array.isArray(req.body.results) ? req.body.results.slice(0, 50) : []) {
+    const id = Number(r?.id);
+    if (!Number.isInteger(id)) continue;
+    const cmd = await db.prepare("SELECT * FROM app_commands WHERE id = ? AND license_id = ? AND status = 'SENT'").get(id, license.id);
+    if (!cmd) continue;
+    const status = r.ok === true ? 'DONE' : 'FAILED';
+    await db.prepare('UPDATE app_commands SET status = ?, result = ?, done_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(status, cut(r.message, 300), id);
+    logAudit(license.license_key, `APP_CMD_${status}`, hwid, ip, `${cmd.summary}: ${cut(r.message, 200) || ''}`, cmd.actor);
+  }
+
+  if (Array.isArray(req.body.users)) {
+    await db.prepare('DELETE FROM app_users WHERE license_id = ?').run(license.id);
+    for (const u of req.body.users.slice(0, 200)) {
+      const userId = Number(u?.id);
+      if (!Number.isInteger(userId) || typeof u.login !== 'string') continue;
+      await db.prepare(`INSERT OR REPLACE INTO app_users (license_id, user_id, login, display_name, role, disabled, created_at, last_login_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(license.id, userId, cut(u.login, 100), cut(u.displayName, 100), cut(u.role, 20), u.disabled ? 1 : 0,
+          cut(u.createdAt, 40), cut(u.lastLoginAt, 40));
+    }
+    await db.prepare('UPDATE licenses SET accounts_reported_at = CURRENT_TIMESTAMP WHERE id = ?').run(license.id);
+  }
+
+  // Lệnh chờ: giao cho app rồi xoá mật khẩu khỏi máy chủ ngay
+  const pending = await db.prepare("SELECT id, type, payload FROM app_commands WHERE license_id = ? AND status = 'PENDING' ORDER BY id LIMIT 20").all(license.id);
+  const commands = [];
+  for (const c of pending) {
+    let payload = {};
+    try { payload = JSON.parse(c.payload || '{}'); } catch { /* bỏ qua */ }
+    commands.push({ id: c.id, type: c.type, payload });
+    const { password, ...rest } = payload;
+    await db.prepare("UPDATE app_commands SET status = 'SENT', payload = ? WHERE id = ?").run(JSON.stringify(rest), c.id);
+  }
+  return res.json({ success: true, commands });
+});
+
 // Public key để nhúng vào app lúc build (LICENSE_PUBLIC_KEY)
 app.get('/api/license/public-key', (req, res) => {
   res.json({ alg: 'Ed25519', publicKey: PUBLIC_KEY_B64URL });

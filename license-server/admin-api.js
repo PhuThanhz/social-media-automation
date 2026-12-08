@@ -91,6 +91,29 @@ async function migrate(db) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS app_users (
+      license_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      login TEXT NOT NULL,
+      display_name TEXT,
+      role TEXT,
+      disabled INTEGER DEFAULT 0,
+      created_at TEXT,
+      last_login_at TEXT,
+      PRIMARY KEY (license_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS app_commands (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      license_id INTEGER NOT NULL,
+      type TEXT NOT NULL,
+      payload TEXT,
+      summary TEXT,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      result TEXT,
+      actor TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      done_at DATETIME
+    );
     CREATE TABLE IF NOT EXISTS admin_sessions (
       token_hash TEXT PRIMARY KEY,
       admin_id INTEGER NOT NULL,
@@ -104,7 +127,7 @@ async function migrate(db) {
       if (!existing.includes(col)) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
     }
   };
-  await addColumns('licenses', [['customer_id', 'INTEGER'], ['max_users', 'INTEGER DEFAULT 1'], ['template_id', 'INTEGER']]);
+  await addColumns('licenses', [['customer_id', 'INTEGER'], ['max_users', 'INTEGER DEFAULT 1'], ['template_id', 'INTEGER'], ['accounts_reported_at', 'DATETIME']]);
   await addColumns('customers', [['template_id', 'INTEGER']]);
   await addColumns('audit_logs', [['actor', 'TEXT']]);
 
@@ -336,6 +359,72 @@ module.exports = function mountAdminApi({ app, db, adminSecret, logAudit, genera
     await db.prepare('DELETE FROM licenses WHERE id = ?').run(license.id);
     audit(req, license.license_key, 'DELETE_KEY', license.hwid, `Khách: ${license.client_name}`);
     res.json({ success: true, message: 'Đã xóa license thành công' });
+  });
+
+  // ===== Tài khoản trong app khách (app báo lên mỗi phút; admin gửi lệnh xuống) =====
+  const LOGIN_RE = /^[a-z0-9._-]{3,50}$/;
+
+  app.get('/api/admin/licenses/:id/accounts', VIEWER, async (req, res) => {
+    const license = await findLicense(req.params.id);
+    if (!license) return res.status(404).json({ success: false, message: 'Không tìm thấy license' });
+    const users = await db.prepare(`SELECT user_id AS id, login, display_name AS displayName, role, disabled,
+      created_at AS createdAt, last_login_at AS lastLoginAt FROM app_users WHERE license_id = ?
+      ORDER BY CASE role WHEN 'OWNER' THEN 0 ELSE 1 END, user_id`).all(license.id);
+    const commands = (await db.prepare(`SELECT id, type, summary, status, result, actor, created_at, done_at
+      FROM app_commands WHERE license_id = ? ORDER BY id DESC LIMIT 20`).all(license.id))
+      .map((c) => fixTimes(c, ['created_at', 'done_at']));
+    res.json({
+      success: true,
+      reportedAt: sqliteUtcToIso(license.accounts_reported_at),
+      users: users.map((u) => ({ ...u, disabled: !!u.disabled })),
+      commands,
+    });
+  });
+
+  app.post('/api/admin/licenses/:id/accounts/commands', STAFF, async (req, res) => {
+    const license = await findLicense(req.params.id);
+    if (!license) return res.status(404).json({ success: false, message: 'Không tìm thấy license' });
+    if (!license.hwid) return res.status(400).json({ success: false, message: 'Key chưa gắn máy nào' });
+    const type = str(req.body?.type, 30);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    let payload;
+    let summary;
+    if (type === 'RESET_PASSWORD' || type === 'SET_DISABLED') {
+      const userId = intInRange(req.body?.userId, 1, Number.MAX_SAFE_INTEGER);
+      const user = userId && await db.prepare('SELECT * FROM app_users WHERE license_id = ? AND user_id = ?').get(license.id, userId);
+      if (!user) return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản này trong app khách' });
+      if (type === 'RESET_PASSWORD') {
+        if (password.length < 6 || password.length > 100) return res.status(400).json({ success: false, message: 'Mật khẩu 6-100 ký tự' });
+        payload = { userId, login: user.login, password };
+        summary = `Đặt lại mật khẩu ${user.login}`;
+      } else {
+        const disabled = req.body?.disabled === true;
+        if (disabled && user.role === 'OWNER') return res.status(400).json({ success: false, message: 'Không khoá tài khoản Chủ được' });
+        payload = { userId, login: user.login, disabled };
+        summary = `${disabled ? 'Khoá' : 'Mở khoá'} ${user.login}`;
+      }
+    } else if (type === 'CREATE_USER') {
+      const login = str(req.body?.login, 50).toLowerCase();
+      if (!LOGIN_RE.test(login)) return res.status(400).json({ success: false, message: 'Tên đăng nhập 3-50 ký tự: chữ thường, số, . _ -' });
+      if (password.length < 6 || password.length > 100) return res.status(400).json({ success: false, message: 'Mật khẩu 6-100 ký tự' });
+      const exists = await db.prepare('SELECT 1 FROM app_users WHERE license_id = ? AND login = ?').get(license.id, login);
+      if (exists) return res.status(400).json({ success: false, message: 'Tên đăng nhập đã có trong app khách' });
+      payload = { login, password, displayName: str(req.body?.displayName, 50) };
+      summary = `Thêm tài khoản ${login}`;
+    } else {
+      return res.status(400).json({ success: false, message: 'Thao tác không hợp lệ' });
+    }
+    await db.prepare('INSERT INTO app_commands (license_id, type, payload, summary, actor) VALUES (?, ?, ?, ?, ?)')
+      .run(license.id, type, JSON.stringify(payload), summary, req.admin.username);
+    audit(req, license.license_key, `APP_${type}`, license.hwid, summary);
+    res.json({ success: true, message: `${summary}: app khách sẽ nhận trong khoảng 1 phút` });
+  });
+
+  app.delete('/api/admin/licenses/:id/accounts/commands/:cmdId', STAFF, async (req, res) => {
+    const r = await db.prepare("UPDATE app_commands SET status = 'CANCELLED', payload = NULL, done_at = CURRENT_TIMESTAMP WHERE id = ? AND license_id = ? AND status = 'PENDING'")
+      .run(req.params.cmdId, req.params.id);
+    if (!r.changes) return res.status(400).json({ success: false, message: 'Lệnh đã được app nhận, không huỷ được' });
+    res.json({ success: true, message: 'Đã huỷ lệnh' });
   });
 
   app.get('/api/admin/logs', VIEWER, async (req, res) => {

@@ -1222,3 +1222,8 @@ input[type="file"] { font: inherit; font-size: 13px; color: var(--text-muted); }
 .row-menu-item.danger:hover { background: var(--danger); color: #fff; }
 .role-badge { font-weight: 500; }
 .toast { border-radius: 12px; background: var(--bg-elevated); border: 0.5px solid var(--border-glass); }
+
+/* Tài khoản trong app khách */
+#acc-body .actions-cell { text-align: right; white-space: nowrap; }
+#acc-body .actions-cell .btn + .btn { margin-left: 6px; }
+#acc-body .licenses-table td { vertical-align: middle; }
