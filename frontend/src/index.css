@@ -16637,3 +16637,111 @@ body .ant-modal .ant-modal-close:focus-visible { background: rgba(255, 255, 255,
 .udm-version { color: rgba(235, 235, 245, .4) !important; font-size: 11.5px; }
 body .sidebar-account:focus, body .sidebar-account:focus-visible { outline: none !important; }
 body .sidebar-account.ant-dropdown-open { border-color: rgba(255, 255, 255, .22) !important; background: rgba(255, 255, 255, .08) !important; }
+
+/* ===== Trang chủ kiểu Apple: ít chữ, căn giữa, chữ hệ thống ===== */
+.ap-home {
+  --ap-font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Be Vietnam Pro', 'Segoe UI', Roboto, sans-serif;
+  min-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(64px, 10vh, 120px);
+  padding: clamp(48px, 10vh, 120px) 24px;
+  background: #000;
+  color: #f5f5f7;
+  font-family: var(--ap-font);
+  text-align: center;
+}
+.ap-home-hero { display: flex; flex-direction: column; align-items: center; }
+.ap-home-icon {
+  width: 96px;
+  height: 96px;
+  border-radius: 22px;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, .14);
+  margin-bottom: 28px;
+}
+.ap-home-hero h1 {
+  margin: 0;
+  font-size: clamp(48px, 8vw, 80px);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  color: #f5f5f7;
+}
+.ap-home-hero p {
+  margin: 12px 0 0;
+  font-size: clamp(20px, 2.6vw, 28px);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  color: rgba(235, 235, 245, .6);
+}
+.ap-home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 28px;
+  margin-top: 40px;
+}
+.ap-btn {
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  transition: opacity .15s ease, background .15s ease;
+}
+.ap-btn-primary {
+  padding: 12px 28px;
+  border-radius: 12px;
+  background: #0a84ff;
+  color: #fff !important;
+}
+.ap-btn-primary:hover { background: #409cff; }
+.ap-btn-link { color: #2997ff !important; }
+.ap-btn-link:hover { text-decoration: underline; }
+.ap-home-features {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 220px));
+  gap: 48px;
+}
+.ap-home-features h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: #f5f5f7;
+}
+.ap-home-features p {
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: rgba(235, 235, 245, .6);
+}
+@media (max-width: 640px) {
+  .ap-home-features { grid-template-columns: 1fr; gap: 28px; }
+}
+
+/* Khung trang chủ đồng bộ nền đen kiểu Apple (chỉ áp dụng khi có .ap-home) */
+.public-shell:has(.ap-home) { background: #000 !important; }
+.public-shell:has(.ap-home) .public-header {
+  background: rgba(0, 0, 0, .72) !important;
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 0.5px solid rgba(255, 255, 255, .12) !important;
+  box-shadow: none !important;
+}
+.public-shell:has(.ap-home) .public-header .brand-logo-copy small,
+.public-shell:has(.ap-home) .public-header .brand-logo-tagline { display: none !important; }
+.public-shell:has(.ap-home) .public-nav a,
+.public-shell:has(.ap-home) .public-login-link {
+  font-family: -apple-system, BlinkMacSystemFont, 'Be Vietnam Pro', sans-serif;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  color: rgba(245, 245, 247, .8) !important;
+  border-bottom-color: transparent !important;
+  box-shadow: none !important;
+}
+.public-shell:has(.ap-home) .public-nav a:hover,
+.public-shell:has(.ap-home) .public-login-link:hover { color: #fff !important; }
+.public-shell:has(.ap-home) .public-nav a::after { display: none !important; }
+.public-shell:has(.ap-home) .public-footer { background: #000 !important; border-top: 0.5px solid rgba(255, 255, 255, .12) !important; }
