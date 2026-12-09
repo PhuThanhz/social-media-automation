@@ -449,6 +449,48 @@ public class GeminiService {
         }
     }
 
+    /**
+     * Dịch nhanh một loạt tiêu đề bài nước ngoài sang tiếng Việt trong 1 lần gọi (để duyệt trong Hộp bài).
+     * Trả về danh sách cùng thứ tự; phần tử rỗng nếu model bỏ sót.
+     */
+    public List<String> translateTitlesToVietnamese(List<String> titles, String apiKeyOverride) {
+        if (titles == null || titles.isEmpty()) return List.of();
+        if (parseKeys(apiKeyOverride).isEmpty()) {
+            throw new IllegalStateException("Chưa có Gemini API key — nhập key ở mục Cấu hình AI.");
+        }
+        StringBuilder list = new StringBuilder();
+        for (int i = 0; i < titles.size(); i++) {
+            String t = titles.get(i) == null ? "" : titles.get(i).replaceAll("\\s+", " ").trim();
+            if (t.length() > 400) t = t.substring(0, 400);
+            list.append(i + 1).append(". ").append(t).append('\n');
+        }
+        String prompt = "Dịch các tiêu đề bài báo / bài mạng xã hội nước ngoài dưới đây sang tiếng Việt tự nhiên, "
+                + "đúng nghĩa, ngắn gọn như tiêu đề báo Việt (không thêm thông tin, không emoji, không ngoặc kép bao ngoài). "
+                + "Giữ nguyên tên riêng người, thương hiệu, phim, bài hát. "
+                + "Trả về JSON là MẢNG chuỗi, đúng " + titles.size() + " phần tử, đúng thứ tự đánh số.\n\n" + list;
+        Map<String, Object> req = Map.of(
+                "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
+                "generationConfig", Map.of("responseMimeType", "application/json")
+        );
+        String raw = postWithModelFallback(req, apiKeyOverride).trim()
+                .replaceAll("^```(?:json)?\\s*", "").replaceAll("\\s*```$", "");
+        try {
+            JsonNode node = objectMapper.readTree(raw);
+            if (node.isObject()) {
+                // Phòng khi model bọc {"titles":[...]}
+                for (JsonNode v : node) if (v.isArray()) { node = v; break; }
+            }
+            List<String> out = new ArrayList<>();
+            for (int i = 0; i < titles.size(); i++) {
+                String v = node.isArray() && i < node.size() ? node.get(i).asText("").trim() : "";
+                out.add(stripMarkdownAsterisks(v));
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("AI trả về sai định dạng, thử lại: " + e.getMessage());
+        }
+    }
+
     /** Viết lại caption bằng Gemini, giữ nguyên ý nghĩa nhưng đổi cách diễn đạt hoàn toàn. */
     public String rewriteCaption(String originalCaption) {
         if (!isConfigured()) {

@@ -31,6 +31,7 @@ import { NEWS_AREAS, NEWS_FEEDS, feedName, type NewsArea } from './newsFeeds';
 import SourceLogo, { sourceKindLabel } from './SourceLogo';
 import HotNewsView, { type HotEvent } from './HotNewsView';
 import { isTauri } from '../../services/license.service';
+import { getStoredGeminiKeys } from '../../components/modals/AiSettingsModal';
 
 dayjs.extend(relativeTime);
 
@@ -63,6 +64,8 @@ interface InboxPost {
   /** NEWS = bài báo từ RSS */
   kind?: string;
   title?: string;
+  /** Tiêu đề đã dịch sang tiếng Việt (bài nước ngoài) */
+  titleVi?: string;
 }
 
 interface Source {
@@ -122,6 +125,13 @@ type TimeFilter = 'ALL' | '1' | '3' | '7';
 
 const NO_LANE = 'NONE';
 const PAGE_SIZE = 48;
+
+type OriginFilter = 'ALL' | 'VN' | 'FOREIGN';
+const VN_CHARS = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+/** Dòng tiêu đề gốc của bài (tiêu đề báo, hoặc dòng đầu caption) */
+const headlineOf = (p: { title?: string; caption?: string }) => p.title || (p.caption || '').split('\n').find((l) => l.trim()) || '';
+/** Chữ có ít nhất 3 từ Latin mà không có dấu tiếng Việt → bài nước ngoài */
+const looksForeign = (text: string) => !VN_CHARS.test(text) && (text.match(/[a-z]{2,}/gi) || []).length >= 3;
 
 /* ── Chuyển tuyến tạm của Bước 1 (localStorage + nhãn nguồn) lên backend, chỉ chạy 1 lần ── */
 const OLD_LANES_KEY = 'viralHub.lanes';
@@ -254,6 +264,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
 
   const [query, setQuery] = useState('');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
+  const [originFilter, setOriginFilter] = useState<OriginFilter>('ALL');
   /** Bài = lưới từng bài; HOT = gộp sự kiện nhiều nguồn cùng đưa, xếp theo độ hot. */
   const [view, setView] = useState<'POSTS' | 'HOT'>('POSTS');
   const [hotEvents, setHotEvents] = useState<HotEvent[]>([]);
@@ -449,6 +460,15 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     (p: InboxPost) => {
       const s = p.sourceId ? sourceById.get(p.sourceId) : undefined;
       return laneKey(s ? s.laneId : p.laneId);
+    },
+    [sourceById],
+  );
+  // Bài nước ngoài: nguồn xếp loại "Báo nước ngoài", hoặc chữ không có dấu tiếng Việt
+  const isForeign = useCallback(
+    (p: InboxPost) => {
+      const s = p.sourceId ? sourceById.get(p.sourceId) : undefined;
+      if (s?.category === 'Báo nước ngoài') return true;
+      return looksForeign(`${p.title || ''} ${p.caption || ''}`.slice(0, 400));
     },
     [sourceById],
   );
@@ -673,6 +693,12 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     [posts, laneFilter, sourceFilter, laneOfPost],
   );
 
+  const originCounts = useMemo(() => {
+    let foreign = 0;
+    scoped.forEach((p) => { if (isForeign(p)) foreign += 1; });
+    return { ALL: scoped.length, VN: scoped.length - foreign, FOREIGN: foreign };
+  }, [scoped, isForeign]);
+
   const mediaCounts = useMemo(() => {
     const c = { ALL: scoped.length, ARTICLE: 0, IMAGE: 0, VIDEO: 0, TEXT: 0 };
     scoped.forEach((p) => {
@@ -687,20 +713,53 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     const since = timeFilter === 'ALL' ? null : dayjs().subtract(Number(timeFilter), 'day');
     const list = scoped.filter((p) => {
       if (mediaFilter !== 'ALL' && (p.mediaType || 'TEXT') !== mediaFilter) return false;
+      if (originFilter !== 'ALL' && isForeign(p) !== (originFilter === 'FOREIGN')) return false;
       if ((p.reactions || 0) < minReactions) return false;
       if (since && (!p.foundAt || dayjs(p.foundAt).isBefore(since))) return false;
-      if (q && !`${p.caption || ''} ${p.sourceGroup || ''} ${p.author || ''}`.toLowerCase().includes(q)) return false;
+      if (q && !`${p.titleVi || ''} ${p.caption || ''} ${p.sourceGroup || ''} ${p.author || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
     list.sort((a, b) =>
       sortBy === 'VIRAL' ? viralOf(b) - viralOf(a) : dayjs(b.foundAt || 0).valueOf() - dayjs(a.foundAt || 0).valueOf(),
     );
     return list;
-  }, [scoped, query, mediaFilter, minReactions, timeFilter, sortBy]);
+  }, [scoped, query, mediaFilter, originFilter, isForeign, minReactions, timeFilter, sortBy]);
 
-  useEffect(() => setLimit(PAGE_SIZE), [laneFilter, sourceFilter, query, mediaFilter, minReactions, timeFilter, sortBy]);
+  useEffect(() => setLimit(PAGE_SIZE), [laneFilter, sourceFilter, query, mediaFilter, originFilter, minReactions, timeFilter, sortBy]);
 
   const shown = visible.slice(0, limit);
+
+  /* ── Tự dịch tiêu đề bài nước ngoài đang hiện (Gemini, mỗi lượt 30 bài, mỗi bài dịch 1 lần, lưu trên máy chủ) ── */
+  const translateTried = useRef<Set<number>>(new Set());
+  const translateWarned = useRef(false);
+  const [translating, setTranslating] = useState(false);
+  useEffect(() => {
+    if (translating) return;
+    const apiKey = getStoredGeminiKeys();
+    if (!apiKey) return;
+    const need = shown.filter((p) => !p.titleVi && !translateTried.current.has(p.inboxId) && isForeign(p)).slice(0, 30);
+    if (need.length === 0) return;
+    const timer = window.setTimeout(async () => {
+      need.forEach((p) => translateTried.current.add(p.inboxId));
+      setTranslating(true);
+      try {
+        const res = await api.post('/viral-sources/inbox/translate-titles', { ids: need.map((p) => p.inboxId), apiKey });
+        const titles: Record<string, string> = res.data?.titles || {};
+        if (res.data?.success === false && !translateWarned.current) {
+          translateWarned.current = true;
+          message.warning(`Chưa dịch được tiêu đề bài nước ngoài: ${res.data?.error || 'lỗi AI'}`);
+        }
+        if (Object.keys(titles).length > 0) {
+          setPosts((prev) => prev.map((p) => (titles[p.inboxId] ? { ...p, titleVi: titles[p.inboxId] } : p)));
+        }
+      } catch {
+        /* mạng lỗi → bỏ qua, lần sau mở lại hộp sẽ thử tiếp */
+      } finally {
+        setTranslating(false);
+      }
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [shown, isForeign, translating]);
   const active = visible.find((p) => p.inboxId === activeId) || null;
 
   /* ── Tin hot: lọc theo tuyến / nguồn / chữ đang chọn ── */
@@ -1187,6 +1246,16 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
             />
             <Input allowClear size="small" className="ch-search" prefix={<SearchOutlined />} placeholder="Lọc theo chữ" value={query} onChange={(e) => setQuery(e.target.value)} />
             {view === 'POSTS' && (<>
+            <AppTabs<OriginFilter>
+              size="small"
+              value={originFilter}
+              onChange={setOriginFilter}
+              items={[
+                { value: 'ALL', label: `Tất cả · ${fmt(originCounts.ALL)}` },
+                { value: 'VN', label: `Trong nước · ${fmt(originCounts.VN)}` },
+                { value: 'FOREIGN', label: `Nước ngoài · ${fmt(originCounts.FOREIGN)}` },
+              ]}
+            />
             <Select<MediaFilter>
               size="small"
               value={mediaFilter}
@@ -1307,7 +1376,15 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                               <span><ShareAltOutlined /> {fmt(p.shares)}</span>
                             </div>
                           )}
-                          <p className={`ch-card-caption ${p.kind === 'NEWS' ? 'is-news' : ''}`}>{p.title || p.caption || 'Bài không có chữ'}</p>
+                          {p.titleVi ? (
+                            <Tooltip title={`Bản gốc: ${headlineOf(p)}`} placement="topLeft">
+                              <p className={`ch-card-caption ${p.kind === 'NEWS' ? 'is-news' : ''}`}>
+                                <span className="ch-vi-tag">Dịch</span>{p.titleVi}
+                              </p>
+                            </Tooltip>
+                          ) : (
+                            <p className={`ch-card-caption ${p.kind === 'NEWS' ? 'is-news' : ''}`}>{p.title || p.caption || 'Bài không có chữ'}</p>
+                          )}
                           <div className="ch-card-src">
                             <span className="ch-card-srcname">
                               <SourceLogo {...logoOf(p)} size={16} />
@@ -1374,6 +1451,12 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                   </span>
                   <a href={active.url} target="_blank" rel="noreferrer">Mở bài gốc <ExportOutlined /></a>
                 </div>
+                {active.titleVi && (
+                  <div className="ch-preview-vi">
+                    <i>Tiêu đề dịch</i>
+                    <b>{active.titleVi}</b>
+                  </div>
+                )}
                 <p className="ch-preview-caption">{active.caption || 'Bài không có chữ.'}</p>
               </div>
               <div className="ch-preview-actions">

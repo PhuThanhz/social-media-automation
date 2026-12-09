@@ -17105,3 +17105,52 @@ body .ant-modal.apple-sheet-modal .ant-modal-content {
   .ch-lane-facts { flex: 1 1 100% !important; }
   .ch-lane-bar-actions { margin: 10px 0 0 0 !important; }
 }
+
+/* Đang hot trên Google (Dec 9): 1 hàng cuộn ngang, ô chữ nhật mảnh: hạng · từ khoá · lượt tìm · nhãn Mới nổi/Đang lên */
+.gt-strip { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
+.gt-head { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.gt-head > i { font-style: normal; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgba(235, 235, 245, .42); white-space: nowrap; }
+.gt-reload { all: unset; cursor: pointer; color: rgba(235, 235, 245, .4); font-size: 11px; padding: 2px; }
+.gt-reload:hover { color: #64d2ff; }
+.gt-row { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); padding-right: 24px; }
+.gt-row::-webkit-scrollbar { display: none; }
+.gt-chip { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 7px; background: rgba(255, 255, 255, .05); color: rgba(245, 245, 247, .9); font-size: 12.5px; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s; }
+.gt-chip:hover { background: rgba(10, 132, 255, .14); border-color: rgba(10, 132, 255, .45); }
+.gt-rank { font-size: 11px; font-weight: 700; color: rgba(235, 235, 245, .4); font-variant-numeric: tabular-nums; }
+.gt-kw { font-weight: 600; }
+.gt-traffic { font-size: 11.5px; color: rgba(235, 235, 245, .5); }
+.gt-badge { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 5px; }
+.gt-badge.is-new { color: #ff9f0a; background: rgba(255, 159, 10, .14); }
+.gt-badge.is-up { color: #30d158; background: rgba(48, 209, 88, .14); }
+.gt-error { font-size: 12px; color: rgba(235, 235, 245, .45); }
+.gt-tip { display: flex; flex-direction: column; gap: 4px; font-size: 12px; max-width: 320px; }
+
+/* Hộp bài — bài nước ngoài đã dịch tiêu đề (Dec 9c) */
+.ch-vi-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  vertical-align: 1px;
+  color: var(--ant-color-primary, #3b82f6);
+  background: rgba(59, 130, 246, .12);
+}
+.ch-preview-vi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px 0 4px;
+}
+.ch-preview-vi i {
+  font-style: normal;
+  font-size: 11px;
+  opacity: .6;
+}
+.ch-preview-vi b {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}

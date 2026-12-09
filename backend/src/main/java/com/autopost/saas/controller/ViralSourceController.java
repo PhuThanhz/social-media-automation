@@ -29,6 +29,18 @@ public class ViralSourceController {
     private final ViralSourceScanService scanService;
     private final RedditService redditService;
     private final RssFeedService rssFeedService;
+    private final com.autopost.saas.service.GoogleTrendsService googleTrendsService;
+    private final com.autopost.saas.service.GeminiService geminiService;
+
+    /** "Đang hot trên Google" — từ khoá người Việt đang tìm nhiều nhất + bài báo đi kèm + nhãn Mới nổi / Đang lên. */
+    @GetMapping("/google-trends")
+    public ResponseEntity<?> googleTrends() {
+        try {
+            return ResponseEntity.ok(Map.of("success", true, "items", googleTrendsService.trends()));
+        } catch (Exception e) {
+            return ResponseEntity.ok(Map.of("success", false, "error", "Không đọc được Google Trends: " + e.getMessage(), "items", List.of()));
+        }
+    }
     private final com.autopost.saas.repository.SocialAccountRepository socialAccountRepository;
     private final com.autopost.saas.repository.FacebookPageAccessRepository pageAccessRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -314,6 +326,63 @@ public class ViralSourceController {
             out.add(m);
         }
         return out;
+    }
+
+    /**
+     * Dịch tiêu đề bài nước ngoài trong hộp sang tiếng Việt (Gemini, 1 lần gọi cho cả loạt, tối đa 30 bài).
+     * Lưu vào payload.titleVi → mỗi bài chỉ dịch một lần. Key Gemini do máy khách gửi lên (lưu ở trình duyệt).
+     */
+    @PostMapping("/inbox/translate-titles")
+    public ResponseEntity<?> translateTitles(@RequestBody Map<String, Object> body) {
+        List<Long> ids = new ArrayList<>();
+        if (body.get("ids") instanceof List<?> l) {
+            for (Object o : l) {
+                try { ids.add(Long.parseLong(o.toString())); } catch (NumberFormatException ignored) {}
+                if (ids.size() >= 30) break;
+            }
+        }
+        List<ViralInboxItem> rows = new ArrayList<>();
+        List<Map<String, Object>> payloads = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        for (ViralInboxItem it : inboxRepository.findAllById(ids)) {
+            Map<String, Object> p;
+            try {
+                p = objectMapper.readValue(it.getPayload() == null ? "{}" : it.getPayload(), new TypeReference<Map<String, Object>>() {});
+            } catch (Exception e) {
+                continue;
+            }
+            if (str(p.get("titleVi")) != null) continue;
+            String text = str(p.get("title"));
+            if (text == null) {
+                String cap = str(p.get("caption"));
+                if (cap == null) continue;
+                text = cap.split("\n", 2)[0];
+            }
+            rows.add(it);
+            payloads.add(p);
+            texts.add(text);
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        if (texts.isEmpty()) return ResponseEntity.ok(Map.of("success", true, "titles", out));
+        List<String> vi;
+        try {
+            vi = geminiService.translateTitlesToVietnamese(texts, str(body.get("apiKey")));
+        } catch (Exception e) {
+            return ResponseEntity.ok(Map.of("success", false, "error", e.getMessage() == null ? "Không dịch được" : e.getMessage()));
+        }
+        List<ViralInboxItem> changed = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            String t = i < vi.size() ? vi.get(i) : "";
+            if (t.isBlank()) continue;
+            payloads.get(i).put("titleVi", t);
+            try {
+                rows.get(i).setPayload(objectMapper.writeValueAsString(payloads.get(i)));
+                changed.add(rows.get(i));
+                out.put(String.valueOf(rows.get(i).getId()), t);
+            } catch (Exception ignored) {}
+        }
+        inboxRepository.saveAll(changed);
+        return ResponseEntity.ok(Map.of("success", true, "titles", out));
     }
 
     /** Đánh dấu bài trong hộp: QUEUED (đã đưa vào Hàng đợi / Đăng tự động) hoặc DISMISSED (bỏ qua). */

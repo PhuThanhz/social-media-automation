@@ -60,6 +60,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import api from '../config/axios';
+import GoogleTrendsStrip from './viral/GoogleTrendsStrip';
 import ScheduleChoice from '../components/common/ScheduleChoice';
 import { schedulePayload, type ScheduleValue } from '../components/common/postingSchedule';
 import AiSettingsModal, { getStoredGeminiKeys } from '../components/modals/AiSettingsModal';
@@ -1069,8 +1070,9 @@ export default function ViralHunter() {
   };
 
   // Direct Hunt Posts across platform(s) by KEYWORD
-  const handleHunt = async () => {
-    const q = keyword.trim();
+  const handleHunt = async (overrideKeyword?: unknown) => {
+    // Gọi từ nút/Enter thì nhận event → bỏ qua; gọi từ dải Google Trends thì nhận từ khoá
+    const q = (typeof overrideKeyword === 'string' ? overrideKeyword : keyword).trim();
     if (!q && !customTargetUrl.trim()) {
       message.warning('Vui lòng nhập từ khoá muốn săn (ví dụ: review phim, ẩm thực, tâm sự...)!');
       return;
@@ -2615,6 +2617,12 @@ export default function ViralHunter() {
         {/* ────────── CHẾ ĐỘ 2: SĂN BÀI VIẾT TRỰC TIẾP ────────── */}
         {hunterMode === 'HUNT_POSTS' && (
           <div className="p-5 sm:p-6 space-y-4">
+            <GoogleTrendsStrip
+              onPick={(kw) => {
+                setKeyword(kw);
+                handleHunt(kw);
+              }}
+            />
             {currentScanningGroup && (
               <div className="p-3 bg-blue-500/10 border border-blue-500/30 rounded-xl flex items-center justify-between flex-wrap gap-2 text-xs">
                 <div className="flex items-center gap-2">

@@ -49,6 +49,7 @@ public class ViralSourceScanService {
     private final RssFeedService rssFeedService;
     private final ImageCacheService imageCacheService;
     private final ArticleExtractorService articleExtractor;
+    private final GoogleTrendsService googleTrendsService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor(r -> {
@@ -78,7 +79,8 @@ public class ViralSourceScanService {
 
     /** Nguồn báo đọc thẳng (RSS báo, tin theo từ khoá) — không gồm feed mạng xã hội qua RSSHub. */
     private static boolean isNewsSource(ViralSource s) {
-        return "NEWS_SEARCH".equals(s.getType()) || ("RSS".equals(s.getType()) && !RssFeedService.isRssHub(s.getUrl()));
+        return "NEWS_SEARCH".equals(s.getType()) || "GOOGLE_TRENDS".equals(s.getType())
+                || ("RSS".equals(s.getType()) && !RssFeedService.isRssHub(s.getUrl()));
     }
 
     /** Gọi từ scheduler mỗi 10 phút: quét mọi nguồn báo đang bật, chỉ tải feed nào có bài mới. */
@@ -87,13 +89,16 @@ public class ViralSourceScanService {
         newsExecutor.submit(() -> {
             try {
                 ensureLaneKeywordSources();
+                ensureGoogleTrendsSource();
                 Map<Long, ContentLane> lanes = lanesById();
                 boolean global = isEnabled();
                 List<ViralSource> sources = sourceRepository.findByAutoScanTrue().stream()
                         .filter(ViralSourceScanService::isNewsSource)
                         .filter(src -> {
                             ContentLane l = src.getLaneId() == null ? null : lanes.get(src.getLaneId());
-                            return l == null ? global : Boolean.TRUE.equals(l.getAutoScan());
+                            // Xu hướng Google không thuộc tuyến nào nhưng luôn quét (khách tắt thì tắt "tự quét" của nguồn)
+                            if (l == null) return global || "GOOGLE_TRENDS".equals(src.getType());
+                            return Boolean.TRUE.equals(l.getAutoScan());
                         })
                         .toList();
                 int totalNew = 0;
@@ -111,6 +116,23 @@ public class ViralSourceScanService {
                 newsRunning.set(false);
             }
         });
+    }
+
+    /** Nguồn "Xu hướng Google VN" (bài báo của các từ khoá người Việt đang tìm nhiều nhất) — tạo 1 lần. */
+    private void ensureGoogleTrendsSource() {
+        String key = "viral_google_trends_source_added";
+        if ("true".equals(getSetting(key, "false"))) return;
+        if (sourceRepository.findByUrl(GoogleTrendsService.FEED_URL).isEmpty()) {
+            sourceRepository.save(ViralSource.builder()
+                    .name("Xu hướng Google VN")
+                    .url(GoogleTrendsService.FEED_URL)
+                    .type("GOOGLE_TRENDS")
+                    .description("Bài báo của các từ khoá người Việt đang tìm nhiều nhất")
+                    .autoScan(true)
+                    .build());
+            log.info("[NewsFast] Thêm nguồn Xu hướng Google VN");
+        }
+        saveSetting(key, "true");
     }
 
     /**
@@ -323,6 +345,8 @@ public class ViralSourceScanService {
             List<Map<String, Object>> items;
             if ("REDDIT".equals(source.getType())) {
                 items = redditService.fetchPosts(source.getUrl(), SCAN_LIMIT_PER_SOURCE);
+            } else if ("GOOGLE_TRENDS".equals(source.getType())) {
+                items = googleTrendsService.articles();
             } else if ("RSS".equals(source.getType()) || "NEWS_SEARCH".equals(source.getType())) {
                 items = conditional
                         ? rssFeedService.fetchIfChanged(source.getUrl(), SCAN_LIMIT_PER_SOURCE)

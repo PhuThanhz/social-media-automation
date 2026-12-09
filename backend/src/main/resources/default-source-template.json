@@ -236,6 +236,46 @@
           "category": "Fanpage",
           "description": "Fanpage Facebook",
           "autoScan": true
+        },
+        {
+          "name": "Upworthy · Chuyện cảm động",
+          "url": "https://www.upworthy.com/feeds/feed.rss",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "Good News Network · Tin tử tế",
+          "url": "https://www.goodnewsnetwork.org/feed/",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "Mental Floss · Sự thật thú vị",
+          "url": "https://www.mentalfloss.com/rss.xml",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "Atlas Obscura · Chuyện lạ",
+          "url": "https://www.atlasobscura.com/feeds/latest",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "Smithsonian · Lịch sử & khám phá",
+          "url": "https://www.smithsonianmag.com/rss/latest_articles/",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
         }
       ]
     },
@@ -379,6 +419,38 @@
         {
           "name": "NPR · Sức khoẻ",
           "url": "https://feeds.npr.org/1128/rss.xml",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "ScienceDaily · Sức khoẻ",
+          "url": "https://www.sciencedaily.com/rss/top/health.xml",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "Men's Health",
+          "url": "https://www.menshealth.com/rss/all.xml/",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "Women's Health",
+          "url": "https://www.womenshealthmag.com/rss/all.xml/",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "SELF · Sống khoẻ",
+          "url": "https://www.self.com/feed/rss",
           "type": "RSS",
           "category": "Báo nước ngoài",
           "description": "Báo nước ngoài",
@@ -642,6 +714,30 @@
           "type": "PAGE",
           "category": "Fanpage",
           "description": "Fanpage Facebook",
+          "autoScan": true
+        },
+        {
+          "name": "Business Insider",
+          "url": "https://feeds.businessinsider.com/custom/all",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "Interesting Engineering · Công nghệ",
+          "url": "https://interestingengineering.com/feed",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "TechCrunch · Công nghệ",
+          "url": "https://techcrunch.com/feed/",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
           "autoScan": true
         }
       ]
