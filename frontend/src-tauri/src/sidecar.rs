@@ -285,6 +285,32 @@ fn plain_path(p: PathBuf) -> PathBuf {
     p
 }
 
+/// Java trên Windows đọc tham số dòng lệnh theo bảng mã ANSI: thư mục cài có dấu tiếng Việt
+/// (VD OneDrive\Màn hình nền\...) thành "?" → "Unable to access jarfile". Khi đường dẫn có ký tự
+/// ngoài ASCII thì chép backend.jar sang chỗ toàn ASCII (thư mục dữ liệu app, hoặc ProgramData) rồi chạy từ đó.
+fn java_safe_jar(p: &Paths) -> PathBuf {
+    let jar = p.res.join("backend.jar");
+    if !cfg!(windows) || jar.to_string_lossy().is_ascii() {
+        return jar;
+    }
+    let mut dirs = vec![p.data.join("runtime")];
+    if let Ok(pd) = std::env::var("PROGRAMDATA") {
+        dirs.push(PathBuf::from(pd).join("PhuSocial"));
+    }
+    let src_len = fs::metadata(&jar).map(|m| m.len()).unwrap_or(0);
+    let src_time = fs::metadata(&jar).and_then(|m| m.modified()).ok();
+    for dir in dirs.into_iter().filter(|d| d.to_string_lossy().is_ascii()) {
+        let target = dir.join("backend.jar");
+        let same = fs::metadata(&target)
+            .map(|m| m.len() == src_len && m.modified().ok() >= src_time)
+            .unwrap_or(false);
+        if same || (fs::create_dir_all(&dir).is_ok() && fs::copy(&jar, &target).is_ok()) {
+            return target;
+        }
+    }
+    jar
+}
+
 fn boot(app: &AppHandle, services: &Services) -> Result<(), String> {
     let res = plain_path(app.path().resource_dir().map_err(|e| e.to_string())?.join("sidecar"));
     let data = plain_path(app.path().app_data_dir().map_err(|e| e.to_string())?);
@@ -335,7 +361,7 @@ fn boot(app: &AppHandle, services: &Services) -> Result<(), String> {
     let backend = hide_window(
         Command::new(&java)
             .args(["-Xmx1024m", "-Dfile.encoding=UTF-8", "-jar"])
-            .arg(p.res.join("backend.jar"))
+            .arg(java_safe_jar(&p))
             .arg("--spring.profiles.active=desktop")
             .env("PORT", BACKEND_PORT.to_string())
             .env("APP_DATA_DIR", &p.data)
