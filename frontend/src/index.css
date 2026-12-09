@@ -17228,3 +17228,24 @@ body .ant-modal.apple-sheet-modal .ant-modal-content {
 .ch-src-group-head:focus,
 .ch-src-group-head:focus-visible { outline: none; box-shadow: none; border: 0; }
 .ch-src-group-head:focus-visible { background: rgba(255, 255, 255, .06); }
+
+/* Cột trái Hộp bài: cả cột cuộn chung (tuyến + nguồn) thay vì nhét danh sách nguồn vào khung nhỏ;
+   chân "Lịch chung / Quét tất cả" dính đáy (Dec 9f) */
+.ch-side { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ch-side > .ch-lanes, .ch-side > .ch-side-head, .ch-side > .ch-src-search { flex: none; }
+.ch-side > .ch-sources { flex: none; min-height: auto; overflow: visible; }
+.ch-side > .ch-scan {
+  position: sticky;
+  bottom: -12px;
+  z-index: 2;
+  margin: auto -8px -12px;
+  padding: 10px 14px 12px;
+  background: rgba(14, 20, 32, .92);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-radius: 0 0 var(--glass-radius) var(--glass-radius);
+}
+.ch-src-search { flex: none; }
+@media (max-width: 1279px) {
+  .ch-side { max-height: 72vh; }
+}
