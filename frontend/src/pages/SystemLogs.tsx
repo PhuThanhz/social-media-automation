@@ -2,14 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Alert, Badge, Button, Dropdown, Empty, Input, Segmented, Select, Space, Spin, Switch, Tooltip, message,
-  Card, Flex, Typography, Statistic, Tabs,
+  Alert, Badge, Button, Dropdown, Empty, Input, Select, Space, Spin, Switch, Tooltip, message,
 } from 'antd';
 import {
-  ArrowsAltOutlined, ClearOutlined, CloudDownloadOutlined, CopyOutlined, DownOutlined,
-  CheckCircleFilled, CloseCircleFilled,
+  ArrowsAltOutlined, ClearOutlined, CloudDownloadOutlined, CopyOutlined, MoreOutlined,
   FullscreenExitOutlined, PauseCircleOutlined, PlayCircleOutlined, ReloadOutlined,
-  SearchOutlined, VerticalAlignBottomOutlined, WarningFilled,
+  SearchOutlined, VerticalAlignBottomOutlined,
 } from '@ant-design/icons';
 import api from '../config/axios';
 import AppTabs from '../components/common/AppTabs';
@@ -142,114 +140,42 @@ const SystemLogs = () => {
     else await panelRef.current?.requestFullscreen();
   };
 
-  const sourceItems = sources.map((item) => ({
-    key: item.id,
-    disabled: !item.exists,
-    label: (
-      <div className="min-w-56 py-1">
-        <div className="flex items-center justify-between gap-4"><b>{item.name}</b><span className="text-xs text-slate-500">{formatBytes(item.size)}</span></div>
-        <div className="text-xs text-slate-500 mt-1">{item.exists ? item.description : 'Chưa tìm thấy file log'}</div>
-      </div>
-    ),
-  }));
-
   return (
     <div className="logs-page app-page" ref={panelRef}>
-      <Card variant="borderless" className="!mb-4">
-        <Flex justify="space-between" align="center" wrap="wrap" gap="middle">
-          <div>
-            <div className="logs-eyebrow mb-1"><span className="logs-live-dot" /> LIVE SYSTEM CONSOLE</div>
-            <Typography.Title level={4} className="!mb-1 !text-slate-100">Nhật ký hệ thống</Typography.Title>
-            <Typography.Text className="text-[13px] text-slate-300">Theo dõi tiến trình đăng bài và chẩn đoán lỗi ngay trên trang tổng quan.</Typography.Text>
-          </div>
-          <Flex wrap="wrap" gap="middle" align="center">
-            <Card variant="borderless" size="small" styles={{ body: { padding: '8px 16px' } }}>
-              <Statistic
-                title={<span className="text-xs text-slate-300">Trạng thái</span>}
-                valueRender={() => (
-                  <span className="text-[13px] font-semibold text-slate-100 flex items-center gap-1.5 mt-0.5">
-                    <Badge status={paused ? 'warning' : 'processing'} />
-                    {paused ? 'Đã tạm dừng' : 'Đang theo dõi'}
-                  </span>
-                )}
-              />
-            </Card>
-            <Card variant="borderless" size="small" styles={{ body: { padding: '8px 16px' } }}>
-              <Statistic
-                title={<span className="text-xs text-slate-300">Dung lượng</span>}
-                value={formatBytes(data?.fileSize || activeSource?.size)}
-                valueStyle={{ fontSize: 14, fontWeight: 700, color: '#f1f5f9' }}
-              />
-            </Card>
-            <Card variant="borderless" size="small" styles={{ body: { padding: '8px 16px' } }}>
-              <Statistic
-                title={<span className="text-xs text-slate-300">Cập nhật</span>}
-                value={dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleTimeString('vi-VN') : '—'}
-                valueStyle={{ fontSize: 14, fontWeight: 700, color: '#f1f5f9' }}
-              />
-            </Card>
-          </Flex>
-        </Flex>
-      </Card>
-
-      <Card variant="borderless" className="!mb-4" styles={{ body: { padding: '6px 16px 2px 16px' } }}>
-        <Tabs
-          activeKey={source}
-          onChange={(key) => { setSource(key); setClearedAt(null); }}
-          renderTabBar={() => (
-            <AppTabs
-              ariaLabel="Nguồn log"
-              value={source}
-              onChange={(key) => { setSource(key); setClearedAt(null); }}
-              items={sources.map((item) => ({
-                value: item.id,
-                label: item.name,
-                disabled: !item.exists,
-                count: item.exists ? (source === item.id ? 'đang xem' : null) : 'chưa có',
-                tone: item.exists ? 'live' : 'default',
-              }))}
-            />
-          )}
-          items={sources.map((item) => ({
-            key: item.id,
-            disabled: !item.exists,
-            label: (
-              <span className="flex items-center gap-2 py-0.5">
-                <span className="font-semibold text-[13px]">{item.name}</span>
-                <span className="text-xs text-slate-300 hidden sm:inline">({item.description})</span>
-                <Badge status={item.exists ? (source === item.id ? 'processing' : 'success') : 'default'} />
-              </span>
-            ),
-          }))}
-        />
-      </Card>
-
       <section className="logs-console-card">
+        <div className="logs-head">
+          <AppTabs
+            ariaLabel="Nguồn log"
+            value={source}
+            onChange={(key) => { setSource(key); setClearedAt(null); }}
+            items={sources.map((item) => ({
+              value: item.id,
+              label: item.name,
+              disabled: !item.exists,
+              count: item.exists ? null : 'chưa có',
+            }))}
+          />
+          <div className="logs-meta">
+            <span className={`logs-meta-live ${paused ? 'is-paused' : ''}`}><i />{paused ? 'Đã tạm dừng' : 'Đang theo dõi'}</span>
+            <span>{formatBytes(data?.fileSize || activeSource?.size)}</span>
+            <span>Cập nhật {dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleTimeString('vi-VN') : '—'}</span>
+          </div>
+        </div>
+
         <div className="logs-toolbar">
           <div className="logs-toolbar-group">
-            <Dropdown menu={{ items: sourceItems, onClick: ({ key }) => { setSource(key); setClearedAt(null); } }} trigger={['click']}>
-              <Button><span className="logs-file-mark" /> {activeSource?.name || 'Chọn nguồn'} <DownOutlined /></Button>
-            </Dropdown>
-            <Select value={lineLimit} onChange={setLineLimit} aria-label="Số dòng log" options={[100, 250, 500, 1000, 2000, 5000].map(value => ({ value, label: `${value.toLocaleString('vi-VN')} dòng` }))} />
-            <Segmented<LogLevel>
+            <AppTabs<LogLevel>
+              ariaLabel="Lọc mức log"
               value={level}
               onChange={setLevel}
-              options={[
-                { value: 'ALL', label: `Tất cả ${data?.lines?.length || 0}` },
-                {
-                  value: 'ERROR',
-                  label: <span className="logs-level-filter"><CloseCircleFilled style={{ color: '#ff5d73' }} /> Lỗi {levelCounts.ERROR || 0}</span>,
-                },
-                {
-                  value: 'WARN',
-                  label: <span className="logs-level-filter"><WarningFilled style={{ color: '#f5b942' }} /> Cảnh báo {levelCounts.WARN || 0}</span>,
-                },
-                {
-                  value: 'SUCCESS',
-                  label: <span className="logs-level-filter"><CheckCircleFilled style={{ color: '#35d07f' }} /> Thành công {levelCounts.SUCCESS || 0}</span>,
-                },
+              items={[
+                { value: 'ALL', label: 'Tất cả', count: data?.lines?.length || 0 },
+                { value: 'ERROR', label: 'Lỗi', count: levelCounts.ERROR || 0, tone: levelCounts.ERROR ? 'error' : 'default' },
+                { value: 'WARN', label: 'Cảnh báo', count: levelCounts.WARN || 0 },
+                { value: 'SUCCESS', label: 'Thành công', count: levelCounts.SUCCESS || 0, tone: levelCounts.SUCCESS ? 'ok' : 'default' },
               ]}
             />
+            <Select value={lineLimit} onChange={setLineLimit} aria-label="Số dòng log" className="logs-lines" options={[100, 250, 500, 1000, 2000, 5000].map(value => ({ value, label: `${value.toLocaleString('vi-VN')} dòng` }))} />
           </div>
           <div className="logs-toolbar-group logs-toolbar-actions">
             <Input allowClear value={query} onChange={(event) => setQuery(event.target.value)} prefix={<SearchOutlined />} placeholder="Tìm trong log..." className="logs-search" />
@@ -257,14 +183,12 @@ const SystemLogs = () => {
               <Button type={paused ? 'primary' : 'default'} icon={paused ? <PlayCircleOutlined /> : <PauseCircleOutlined />} onClick={() => setPaused(!paused)}>{paused ? 'Tiếp tục' : 'Tạm dừng'}</Button>
             </Tooltip>
             <Tooltip title="Lấy dữ liệu mới"><Button icon={<ReloadOutlined spin={isFetching} />} onClick={() => { setClearedAt(null); refetch(); }} aria-label="Làm mới" /></Tooltip>
-            <Tooltip title="Thêm thao tác">
-              <Dropdown trigger={['click']} menu={{ items: [
-                { key: 'copy', icon: <CopyOutlined />, label: 'Sao chép log đang hiển thị', onClick: copyLogs },
-                { key: 'download', icon: <CloudDownloadOutlined />, label: 'Tải file log đầy đủ', onClick: downloadLogs },
-                { type: 'divider' },
-                { key: 'clear', icon: <ClearOutlined />, label: 'Xóa màn hình hiện tại', onClick: () => setClearedAt(Date.now()) },
-              ] }}><Button>Thao tác <DownOutlined /></Button></Dropdown>
-            </Tooltip>
+            <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [
+              { key: 'copy', icon: <CopyOutlined />, label: 'Sao chép log đang hiển thị', onClick: copyLogs },
+              { key: 'download', icon: <CloudDownloadOutlined />, label: 'Tải file log đầy đủ', onClick: downloadLogs },
+              { type: 'divider' },
+              { key: 'clear', icon: <ClearOutlined />, label: 'Xóa màn hình hiện tại', onClick: () => setClearedAt(Date.now()) },
+            ] }}><Button icon={<MoreOutlined />} aria-label="Thêm thao tác" /></Dropdown>
           </div>
         </div>
 
