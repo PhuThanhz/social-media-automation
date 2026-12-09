@@ -330,6 +330,111 @@
           "description": "Subreddit Reddit",
           "autoScan": true,
           "trust": 4
+        },
+        {
+          "name": "Kenh14 · Trang chủ",
+          "url": "https://kenh14.vn/rss/home.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Kenh14 · Musik",
+          "url": "https://kenh14.vn/musik.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Kenh14 · Cine",
+          "url": "https://kenh14.vn/cine.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Kenh14 · Đời sống",
+          "url": "https://kenh14.vn/doi-song.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "VietnamNet · Giải trí",
+          "url": "https://vietnamnet.vn/rss/giai-tri.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Soha · Giải trí",
+          "url": "https://soha.vn/rss/giai-tri.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Tiền Phong · Giải trí",
+          "url": "https://tienphong.vn/rss/giai-tri-5.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Gia đình & Xã hội · Giải trí",
+          "url": "https://giadinh.suckhoedoisong.vn/rss/giai-tri.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Ngôi Sao · Phim",
+          "url": "https://ngoisao.vnexpress.net/rss/phim.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Ngôi Sao · Nhạc",
+          "url": "https://ngoisao.vnexpress.net/rss/nhac.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Ngôi Sao · Sao châu Á",
+          "url": "https://ngoisao.vnexpress.net/rss/chau-a.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Saostar · Tin mới",
+          "url": "https://www.saostar.vn/rss-feed/tin-moi.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Dân trí · D-Buzz",
+          "url": "https://dantri.com.vn/rss/d-buzz.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
         }
       ]
     },
@@ -508,6 +613,56 @@
           "type": "RSS",
           "category": "Báo nước ngoài",
           "description": "Báo nước ngoài",
+          "autoScan": true
+        },
+        {
+          "name": "VietnamNet · Sức khoẻ",
+          "url": "https://vietnamnet.vn/rss/suc-khoe.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Thanh Niên · Sức khoẻ",
+          "url": "https://thanhnien.vn/rss/suc-khoe.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Người Lao Động · Sức khoẻ",
+          "url": "https://nld.com.vn/rss/suc-khoe.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Tiền Phong · Sức khoẻ",
+          "url": "https://tienphong.vn/rss/suc-khoe-210.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Kenh14 · Sức khoẻ",
+          "url": "https://kenh14.vn/suc-khoe.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "VTC News · Sức khoẻ",
+          "url": "https://vtcnews.vn/rss/suc-khoe.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
           "autoScan": true
         }
       ]
@@ -793,6 +948,126 @@
           "category": "Báo nước ngoài",
           "description": "Báo nước ngoài",
           "autoScan": true
+        },
+        {
+          "name": "CafeF · Doanh nghiệp",
+          "url": "https://cafef.vn/doanh-nghiep.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "CafeF · Tài chính ngân hàng",
+          "url": "https://cafef.vn/tai-chinh-ngan-hang.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "CafeF · Vĩ mô đầu tư",
+          "url": "https://cafef.vn/vi-mo-dau-tu.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "CafeF · Bất động sản",
+          "url": "https://cafef.vn/bat-dong-san.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "CafeF · Thị trường",
+          "url": "https://cafef.vn/thi-truong.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "CafeF · Tài chính quốc tế",
+          "url": "https://cafef.vn/tai-chinh-quoc-te.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "VnEconomy · Tin mới",
+          "url": "https://vneconomy.vn/tin-moi.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Vietstock · Cổ phiếu",
+          "url": "https://vietstock.vn/830/chung-khoan/co-phieu.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Đầu tư Chứng khoán",
+          "url": "https://www.tinnhanhchungkhoan.vn/rss/home.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "VietnamNet · Kinh doanh",
+          "url": "https://vietnamnet.vn/rss/kinh-doanh.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Tiền Phong · Kinh tế",
+          "url": "https://tienphong.vn/rss/kinh-te-3.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Dân trí · Bất động sản",
+          "url": "https://dantri.com.vn/rss/bat-dong-san.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "VTC News · Kinh tế",
+          "url": "https://vtcnews.vn/rss/kinh-te.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Soha · Kinh doanh",
+          "url": "https://soha.vn/rss/kinh-doanh.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
         }
       ]
     },
@@ -905,6 +1180,105 @@
           "type": "PAGE",
           "category": "Fanpage",
           "description": "Fanpage Facebook",
+          "autoScan": true
+        },
+        {
+          "name": "VietnamNet · Thời sự",
+          "url": "https://vietnamnet.vn/rss/thoi-su.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Người Lao Động · Thời sự",
+          "url": "https://nld.com.vn/rss/thoi-su.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Tiền Phong · Xã hội",
+          "url": "https://tienphong.vn/rss/xa-hoi-2.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "VTC News · Thời sự",
+          "url": "https://vtcnews.vn/rss/thoi-su.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Sài Gòn Giải Phóng · Trang chủ",
+          "url": "https://www.sggp.org.vn/rss/home.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "VnExpress · Pháp luật",
+          "url": "https://vnexpress.net/rss/phap-luat.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Tuổi Trẻ · Pháp luật",
+          "url": "https://tuoitre.vn/rss/phap-luat.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Dân trí · Pháp luật",
+          "url": "https://dantri.com.vn/rss/phap-luat.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Dân trí · Đời sống",
+          "url": "https://dantri.com.vn/rss/doi-song.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Thanh Niên · Đời sống",
+          "url": "https://thanhnien.vn/rss/doi-song.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Kenh14 · Xã hội",
+          "url": "https://kenh14.vn/xa-hoi.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true
+        },
+        {
+          "name": "Afamily · Xã hội",
+          "url": "https://afamily.vn/xa-hoi.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
           "autoScan": true
         }
       ]
