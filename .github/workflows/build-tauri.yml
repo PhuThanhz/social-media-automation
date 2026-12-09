@@ -100,7 +100,8 @@ jobs:
           tagName: app-v__VERSION__
           releaseName: 'PhuSocial Desktop v__VERSION__'
           releaseBody: 'Bản cập nhật tự động từ commit ${{ github.sha }}'
-          releaseDraft: false
+          # Nháp tới khi đủ bộ cài Windows + Mac (job publish-links công bố) → link "latest" không bao giờ 404
+          releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
           args: --target ${{ matrix.target }}
@@ -145,5 +146,9 @@ jobs:
           sed -i 's/^          //' HUONG-DAN-CAI-MAC.txt
           gh release upload "app-v$VERSION" -R "$GITHUB_REPOSITORY" --clobber \
             PhuSocial-Pro-Setup.exe PhuSocial-Pro.dmg HUONG-DAN-CAI-MAC.txt
+
+      - name: Publish release as latest
+        run: |
+          gh release edit "app-v$VERSION" -R "$GITHUB_REPOSITORY" --draft=false --latest
           echo "Windows: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/PhuSocial-Pro-Setup.exe"
           echo "Mac:     https://github.com/$GITHUB_REPOSITORY/releases/latest/download/PhuSocial-Pro.dmg"
