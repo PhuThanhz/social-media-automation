@@ -59,6 +59,42 @@ const RssParser = require('rss-parser');
 const { Readability } = require('@mozilla/readability');
 const { JSDOM } = require('jsdom');
 
+/**
+ * Readability (JSDOM) chạy trong luồng riêng, quá thời gian thì huỷ. Trang dài (cuộn lazy-load ra hàng nghìn
+ * thẻ) làm JSDOM chạy gần như vô tận → nếu chạy thẳng trên luồng chính, cả worker treo 100% CPU, mọi API
+ * (kể cả /api/health) đứng hình. Trả null khi lỗi / quá giờ.
+ */
+function readabilityParse(html, url, timeoutMs = 10000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (v) => { if (!settled) { settled = true; resolve(v); } };
+    let w;
+    try {
+      const { Worker } = require('worker_threads');
+      w = new Worker(`
+        const { parentPort, workerData } = require('worker_threads');
+        const { JSDOM } = require(workerData.jsdom);
+        const { Readability } = require(workerData.readability);
+        try {
+          const dom = new JSDOM(workerData.html, { url: workerData.url });
+          const r = new Readability(dom.window.document).parse();
+          parentPort.postMessage(r ? { title: r.title, excerpt: r.excerpt, textContent: r.textContent } : null);
+        } catch (e) { parentPort.postMessage(null); }
+      `, { eval: true, workerData: { html, url, jsdom: require.resolve('jsdom'), readability: require.resolve('@mozilla/readability') } });
+    } catch (e) {
+      return finish(null);
+    }
+    const timer = setTimeout(() => {
+      console.log(`[NewsArticle_Scraper] ⚠️ Readability quá ${timeoutMs / 1000}s → bỏ qua`);
+      w.terminate().catch(() => {});
+      finish(null);
+    }, timeoutMs);
+    w.once('message', (m) => { clearTimeout(timer); finish(m); w.terminate().catch(() => {}); });
+    w.once('error', () => { clearTimeout(timer); finish(null); });
+    w.once('exit', () => { clearTimeout(timer); finish(null); });
+  });
+}
+
 const desktop = require('./desktop-mode');
 const { bulkUploadReels } = require('./meta-bulk-reels');
 const browserPool = require('./browserPool');
@@ -7844,9 +7880,7 @@ async function scrapeNewsArticle(rawUrl) {
     // Bổ sung Mozilla Readability Reader Engine (Chuẩn Firefox/Safari) làm fallback & nâng cao chất lượng
     try {
       const fullHtml = await page.content();
-      const dom = new JSDOM(fullHtml, { url: cleanUrl });
-      const reader = new Readability(dom.window.document);
-      const parsedMozilla = reader.parse();
+      const parsedMozilla = await readabilityParse(fullHtml, cleanUrl);
       if (parsedMozilla) {
         if (!articleData.title || articleData.title.length < 5) {
           articleData.title = parsedMozilla.title || articleData.title;
