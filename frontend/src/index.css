@@ -17249,3 +17249,14 @@ body .ant-modal.apple-sheet-modal .ant-modal-content {
 @media (max-width: 1279px) {
   .ch-side { max-height: 72vh; }
 }
+
+/* Thanh tuyến (Dec 9c): cột giữa hẹp (2 cột bên mở) → không bóp chữ từng ký tự.
+   Thông tin cần ≥ 420px mới đứng chung hàng với nút; thiếu thì nút xuống hàng dưới. Các ô tự xuống dòng thay vì co. */
+.ch-lane-facts { flex: 1 1 420px !important; flex-wrap: wrap !important; row-gap: 8px !important; overflow: visible !important; }
+.ch-lane-name { flex: none; white-space: nowrap; }
+.ch-fact { flex: 0 1 auto; min-width: 96px; max-width: 260px; }
+.ch-fact > i { white-space: nowrap; }
+.ch-fact > span, .ch-fact-unset { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-lane-bar-actions { flex-wrap: wrap; row-gap: 6px; }
+.ch-lane-bar { row-gap: 10px !important; }
+.ch-lane-kws { margin-top: 2px !important; }
