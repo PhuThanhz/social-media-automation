@@ -17070,3 +17070,5 @@ body .ant-modal.apple-sheet-modal .ant-modal-content {
 .udm-version { margin-top: 2px; font-size: 11px; color: rgba(48, 209, 88, .85); }
 .udm-version.has-update { color: #ffd60a; }
 .sidebar-account-update { color: #ffd60a; }
+/* Một dòng, không xuống hàng (thẻ tài khoản hẹp) */
+.sidebar-account-role { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
