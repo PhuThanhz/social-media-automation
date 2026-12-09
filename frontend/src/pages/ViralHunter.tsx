@@ -463,6 +463,28 @@ export const isPostInDateRange = (post: HuntedPost, range: 'ALL' | 'TODAY' | '3_
   return true;
 };
 
+/** Thời gian đăng: nhãn sẵn có của nền tảng, không thì "2 giờ trước" / "09/12 14:30". */
+const postTimeText = (p: HuntedPost): string => {
+  const label = p.postedTimeLabel || p.postedTime || p.dateText;
+  if (label) return label;
+  const raw = p.publishedAt || p.postedAt;
+  if (!raw) return '';
+  const t = dayjs(raw);
+  if (!t.isValid()) return '';
+  const mins = dayjs().diff(t, 'minute');
+  if (mins < 1) return 'Vừa xong';
+  if (mins < 60) return `${mins} phút trước`;
+  if (mins < 24 * 60) return `${Math.floor(mins / 60)} giờ trước`;
+  if (mins < 7 * 24 * 60) return `${Math.floor(mins / 1440)} ngày trước`;
+  return t.format(t.year() === dayjs().year() ? 'DD/MM HH:mm' : 'DD/MM/YYYY');
+};
+
+/** Tên báo gọn: bỏ đuôi " on MSN" của Bing. */
+const outletName = (s?: string) => (s || '').replace(/\s+on MSN$/i, '').trim();
+
+const viewsText = (n?: number) =>
+  !n ? '' : n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.0', '')} Tr` : n >= 1e3 ? `${Math.round(n / 1e3)} N` : String(n);
+
 /** Lỗi khi săn bài → câu dễ hiểu (worker treo/tắt hay gặp nhất). */
 const huntErrorText = (e: any): string => {
   const raw = String(e?.response?.data?.error || e?.response?.data?.message || e?.message || '');
@@ -3281,7 +3303,7 @@ export default function ViralHunter() {
                           color={post.sourcePlatform === 'REDDIT' || post.platform === 'REDDIT' ? 'orange' : post.platform === 'THREADS' ? 'purple' : post.platform === 'TIKTOK' ? 'magenta' : post.platform === 'YOUTUBE' ? 'red' : post.platform === 'NEWS' ? 'cyan' : 'blue'}
                           className="!text-xs !px-2 !py-0.5 font-bold border-none"
                         >
-                          {post.sourcePlatform === 'REDDIT' || post.platform === 'REDDIT' ? `Reddit ${post.subreddit || ''}` : post.platform === 'THREADS' ? 'Threads' : post.platform === 'TIKTOK' ? 'TikTok' : post.platform === 'YOUTUBE' ? 'YouTube' : post.platform === 'NEWS' ? `Báo${post.author ? ` · ${post.author}` : ''}` : 'Facebook'}
+                          {post.sourcePlatform === 'REDDIT' || post.platform === 'REDDIT' ? `Reddit ${post.subreddit || ''}` : post.platform === 'THREADS' ? 'Threads' : post.platform === 'TIKTOK' ? 'TikTok' : post.platform === 'YOUTUBE' ? 'YouTube' : post.platform === 'NEWS' ? 'Báo' : 'Facebook'}
                         </Tag>
                         {post.isAlreadyImported ? (
                           <Tag color="error" className="!text-xs !px-2 !py-0.5 font-bold">
@@ -3360,18 +3382,18 @@ export default function ViralHunter() {
                     {/* Author & Group Source & Time */}
                     <div className="text-xs text-slate-300 flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-1.5 truncate max-w-[220px]">
-                        <span className="font-semibold text-slate-200 truncate">{post.author || 'Tác giả'}</span>
-                        {post.sourceGroup && (
+                        <span className="font-semibold text-slate-200 truncate">{(post.platform === 'NEWS' ? outletName(post.author) : post.author) || 'Tác giả'}</span>
+                        {post.sourceGroup && outletName(post.sourceGroup) !== outletName(post.author) && (
                           <span className="text-xs text-blue-400 truncate">({post.sourceGroup})</span>
                         )}
                       </div>
-                      {(post.postedTime || post.dateText || post.publishedAt) && (
+                      {postTimeText(post) && (
                         <span
                           className="text-xs text-slate-200 flex items-center gap-1 shrink-0 bg-slate-800/80 px-2 py-0.5 rounded-md border border-slate-700/60"
                           title="Thời gian bài viết được đăng trên nguồn gốc"
                         >
                           <ClockCircleOutlined className="text-amber-400 text-xs" />
-                          {post.postedTime || post.dateText || (post.publishedAt ? dayjs(post.publishedAt).format('DD/MM HH:mm') : '')}
+                          {postTimeText(post)}
                         </span>
                       )}
                     </div>
@@ -3455,6 +3477,21 @@ export default function ViralHunter() {
 
                   {/* Metrics Footer */}
                   <div className="pt-3 mt-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-300">
+                    {post.platform === 'NEWS' || post.platform === 'YOUTUBE' ? (
+                      <>
+                        <div className="flex items-center gap-3 text-xs text-slate-300 min-w-0">
+                          {post.platform === 'YOUTUBE' && post.views ? (
+                            <span className="flex items-center gap-1 text-slate-200"><EyeOutlined /> {viewsText(post.views)} lượt xem</span>
+                          ) : null}
+                          <span className="flex items-center gap-1 truncate"><GlobalOutlined />
+                            {(() => { try { return new URL(post.url).hostname.replace(/^www\./, ''); } catch { return post.platform === 'NEWS' ? 'Báo' : 'YouTube'; } })()}
+                          </span>
+                        </div>
+                        <a href={post.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-xs text-blue-400 hover:text-blue-300 shrink-0">
+                          {post.platform === 'NEWS' ? 'Đọc bài gốc' : 'Xem video'}
+                        </a>
+                      </>
+                    ) : (<>
                     <div className="flex items-center gap-3 font-mono text-xs">
                       <span className="flex items-center gap-1 text-slate-200">
                         <LikeOutlined /> {post.reactions || 0}
@@ -3472,6 +3509,7 @@ export default function ViralHunter() {
                         {post.viralScore || 0} pts
                       </span>
                     </div>
+                    </>)}
                   </div>
                 </div>
               );
