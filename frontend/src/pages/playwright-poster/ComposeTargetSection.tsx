@@ -516,22 +516,22 @@ export default function ComposeTargetSection({
           {(postMode === 'GROUP_ONLY' || postMode === 'FANPAGE_AND_GROUP') && (
             <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-emerald-500/30 shadow-xl backdrop-blur-md">
               <div className="space-y-3.5">
-                <div className="flex items-start sm:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-800">
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-slate-800">
+                  <div className="flex items-center gap-2.5 shrink-0">
                     <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 text-sm shadow-sm shrink-0">
                       <TeamOutlined />
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div>
                       <div className="text-sm font-bold text-slate-100 flex items-center gap-2">
                         <span className="whitespace-nowrap">Nhóm nhận bài</span>
-                        <span className={`text-xs font-semibold ${activeSelectedGroupIds.length > 0 ? 'text-emerald-300' : 'text-slate-400'}`}>
+                        <span className={`text-xs font-semibold whitespace-nowrap tabular-nums ${activeSelectedGroupIds.length > 0 ? 'text-emerald-300' : 'text-slate-400'}`}>
                           {activeSelectedGroupIds.length}/{groupAccountsWithId.length}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                     <Button
                       size="small"
                       icon={<ReloadOutlined className="text-sky-400" />}

@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { App, Button, Card, Input, Select, Table, Tooltip, Popover, Popconfirm } from 'antd';
+import { App, Button, Card, Dropdown, Input, Select, Table, Tooltip, Popover, Popconfirm } from 'antd';
 import type { TableProps } from 'antd';
 import {
   AppstoreOutlined,
@@ -12,6 +12,7 @@ import {
   CloseCircleFilled,
   RedoOutlined,
   HistoryOutlined,
+  MoreOutlined,
   DeleteOutlined,
   ThunderboltOutlined,
   ScheduleOutlined,
@@ -126,7 +127,7 @@ export default function HistoryPanel({
   historyTablePage,
   setHistoryTablePage,
 }: HistoryPanelProps) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [overviewTab, setOverviewTab] = useState<'GROUPS' | 'PAGES'>('GROUPS');
   const [exportLinksModalVisible, setExportLinksModalVisible] = useState(false);
   const [exportSelectedOnly, setExportSelectedOnly] = useState(false);
@@ -162,86 +163,61 @@ export default function HistoryPanel({
       className="poster-history-card border border-slate-700/60 bg-slate-900/90 shadow-lg rounded-2xl overflow-hidden backdrop-blur-md"
       styles={{ body: { display: historyOpen ? 'block' : 'none', padding: '16px 20px 20px' } }}
       title={
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-1">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 text-blue-400 flex items-center justify-center font-bold text-sm shrink-0 border border-blue-500/30 shadow-sm shadow-blue-950/40">
-              <HistoryOutlined />
-            </div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="font-bold text-base text-slate-100 tracking-tight">Lịch sử & Hàng đợi bài đăng</span>
-              <span className="px-2.5 py-0.5 rounded-lg bg-blue-500/15 text-blue-300 font-mono text-xs font-semibold border border-blue-400/30 shadow-sm">
-                {(filteredHistoryPosts?.length || 0).toLocaleString()} / {(posts?.length || 0).toLocaleString()} bài
-              </span>
-            </div>
+        <div className="ph-head">
+          <div className="ph-head-title">
+            <HistoryOutlined />
+            <span>Lịch sử & Hàng đợi bài đăng</span>
+            <em>{(filteredHistoryPosts?.length || 0).toLocaleString()} / {(posts?.length || 0).toLocaleString()} bài</em>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="ph-head-actions">
             {postCounts.failed > 0 && (
-              <>
-                <Button
-                  size="small"
-                  icon={<ThunderboltOutlined />}
-                  loading={isBulkProcessing}
-                  onClick={() => setResetFailedModalVisible(true)}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl h-8 px-3 border-none shadow-sm flex items-center gap-1.5 transition-all"
-                >
-                  Chuyển về Chờ đăng ({postCounts.failed})
-                </Button>
-
+              <span className="ph-failed">
                 <Popconfirm
-                  title="Xác nhận đăng lại tất cả bài lỗi"
-                  description={`Bạn có chắc muốn kích hoạt xuất bản lại cho toàn bộ ${postCounts.failed} bài viết bị lỗi?`}
+                  title="Đăng lại tất cả bài lỗi?"
+                  description={`Kích hoạt xuất bản lại cho ${postCounts.failed} bài bị lỗi.`}
                   onConfirm={handleRetryAllFailed}
-                  okText="Đăng lại tất cả"
+                  okText="Đăng lại"
                   cancelText="Hủy"
                 >
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<RedoOutlined />}
-                    loading={isBulkProcessing}
-                    className="bg-blue-600 hover:bg-blue-500 text-xs font-bold rounded-xl h-8 px-3 border-none shadow-sm transition-all"
-                  >
-                    Đăng lại tất cả bài lỗi ({postCounts.failed})
+                  <Button size="small" icon={<RedoOutlined />} loading={isBulkProcessing} className="ph-btn ph-btn-warn">
+                    Đăng lại {postCounts.failed} bài lỗi
                   </Button>
                 </Popconfirm>
-
-                <Popconfirm
-                  title="Xác nhận xóa tất cả bài lỗi vĩnh viễn"
-                  description={`Bạn có chắc muốn xóa VĨNH VIỄN toàn bộ ${postCounts.failed} bài viết bị lỗi khỏi CSDL?`}
-                  onConfirm={handleDeleteAllFailed}
-                  okText="Xóa hết"
-                  cancelText="Hủy"
-                  okButtonProps={{ danger: true }}
+                <Dropdown
+                  trigger={['click']}
+                  placement="bottomRight"
+                  menu={{
+                    items: [
+                      { key: 'reset', icon: <ThunderboltOutlined />, label: `Chuyển về Chờ đăng (${postCounts.failed})`, onClick: () => setResetFailedModalVisible(true) },
+                      {
+                        key: 'del', danger: true, icon: <DeleteOutlined />, label: `Xoá tất cả bài lỗi (${postCounts.failed})`,
+                        onClick: () => modal.confirm({
+                          title: 'Xoá vĩnh viễn tất cả bài lỗi?',
+                          content: `${postCounts.failed} bài lỗi sẽ bị xoá khỏi CSDL, không khôi phục được.`,
+                          okText: 'Xoá hết',
+                          okButtonProps: { danger: true },
+                          cancelText: 'Hủy',
+                          onOk: () => handleDeleteAllFailed(),
+                        }),
+                      },
+                    ],
+                  }}
                 >
-                  <Button
-                    size="small"
-                    danger
-                    icon={<DeleteOutlined />}
-                    loading={isBulkProcessing}
-                    className="bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-bold rounded-xl h-8 px-3 transition-all"
-                  >
-                    Xóa tất cả bài lỗi ({postCounts.failed})
-                  </Button>
-                </Popconfirm>
-              </>
+                  <Button size="small" icon={<MoreOutlined />} className="ph-btn ph-btn-warn ph-btn-icon" aria-label="Thao tác khác với bài lỗi" />
+                </Dropdown>
+              </span>
             )}
             {postCounts.pending > 1 && onRebalanceVias && (
               <Popconfirm
                 title="Cân bằng tất cả bài đang chờ qua các Via?"
-                description="Hệ thống sẽ chia đều toàn bộ bài PENDING qua các Via đang hoạt động (bỏ qua Via tạm dừng/hết cookie) và sắp xếp lại lịch chạy song song."
+                description="Chia đều toàn bộ bài đang chờ qua các Via đang hoạt động (bỏ qua Via tạm dừng/hết cookie) và xếp lại lịch chạy song song."
                 okText="Cân bằng ngay"
                 cancelText="Hủy"
                 onConfirm={() => onRebalanceVias()}
               >
-                <Button
-                  size="small"
-                  icon={<SwapOutlined />}
-                  loading={isReassigning}
-                  disabled={isBulkProcessing}
-                  className="bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 rounded-xl text-xs font-semibold h-8 px-3 transition-all"
-                  title="Tự động chia đều toàn bộ hàng đợi PENDING sang các Via đang rảnh"
-                >
+                <Button size="small" icon={<SwapOutlined />} loading={isReassigning} disabled={isBulkProcessing} className="ph-btn"
+                  title="Tự động chia đều hàng đợi sang các Via đang rảnh">
                   Cân bằng Via
                 </Button>
               </Popconfirm>
@@ -254,17 +230,13 @@ export default function HistoryPanel({
                   setExportSelectedOnly(false);
                   setExportLinksModalVisible(true);
                 }}
-                className="bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/40 rounded-xl text-xs font-semibold h-8 px-3 transition-all"
+                className="ph-btn"
                 title="Xem và xuất toàn bộ link các bài đang chờ đăng"
               >
-                🔗 Xuất link chờ ({postCounts.pending})
+                Xuất link chờ ({postCounts.pending})
               </Button>
             )}
-            <Button
-              size="small"
-              onClick={() => setHistoryOpen((open) => !open)}
-              className="bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 border-slate-700/80 rounded-xl text-xs font-semibold h-8 px-3 transition-all"
-            >
+            <Button size="small" onClick={() => setHistoryOpen((open) => !open)} className="ph-btn ph-btn-ghost">
               {historyOpen ? 'Thu gọn' : 'Xem lịch sử'}
             </Button>
           </div>

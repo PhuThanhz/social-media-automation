@@ -196,6 +196,25 @@ public class SocialAccountService {
         return updatedNames;
     }
 
+    /** Ghi cookie cho mọi Page/Group có postingIdentityAccountId = via (chưa mang đúng cookie đó). */
+    @CacheEvict(value = "socialAccountsByUser", allEntries = true)
+    public List<String> applyCookieToLinkedAccounts(Long userId, Long viaId, String cookie) {
+        List<String> updatedNames = new java.util.ArrayList<>();
+        if (userId == null || viaId == null || cookie == null || cookie.isBlank()) return updatedNames;
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        for (SocialAccount acc : repository.findByUserId(userId)) {
+            if (!viaId.equals(acc.getPostingIdentityAccountId())) continue;
+            if (!"PERSONAL_COOKIE".equals(acc.getAccountType()) && acc.getAccountType() != null) continue;
+            if (cookie.equals(acc.getAccessToken())) continue;
+            acc.setAccessToken(cookie);
+            acc.setTokenStatus("OK");
+            acc.setTokenCheckedAt(now);
+            saveAccount(acc);
+            updatedNames.add(acc.getPageName() != null ? acc.getPageName() : acc.getPlatformAccountId());
+        }
+        return updatedNames;
+    }
+
     /**
      * Tạm dừng / tiếp tục 1 kết nối. wholeNick=true áp dụng cho MỌI kết nối của user dùng chung c_user
      * (Via + các Page nick đó quản trị) vì scheduler khoá làn theo nick chứ không theo Page.

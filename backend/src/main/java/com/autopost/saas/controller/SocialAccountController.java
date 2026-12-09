@@ -35,6 +35,7 @@ public class SocialAccountController {
     private final com.autopost.saas.service.GroupHealthService groupHealthService;
     private final com.autopost.saas.service.PlaywrightHealthCheckService playwrightHealthCheckService;
     private final UserRepository userRepository;
+    private final com.autopost.saas.service.GraphPageImportService graphPageImportService;
     private final RestTemplate workerRestTemplate = PooledRestTemplateFactory.create(10000, 30000);
     /** Kết quả đã lưu của từng phiên đăng nhập Facebook — các lượt poll sau SUCCESS không lưu lại DB lần nữa. */
     private final Map<String, Map<String, Object>> fbLoginResults = new java.util.concurrent.ConcurrentHashMap<>();
@@ -275,6 +276,8 @@ public class SocialAccountController {
                 via.setPageName(name);
             }
             socialAccountService.saveAccount(via);
+            // Page/Group đã gắn "đăng bằng via này" cũng nhận cookie đúng nick (khôi phục khi từng bị ghi nhầm cookie nick khác)
+            updatedNames.addAll(socialAccountService.applyCookieToLinkedAccounts(user.getId(), via.getId(), cookie));
         }
         Map<String, Object> result = new java.util.LinkedHashMap<>();
         result.put("success", true);
@@ -306,6 +309,19 @@ public class SocialAccountController {
                         "c_user trong cookie đang là ID của chính Fanpage (" + incomingCUser + "), không phải UID nick Via. "
                                 + "Hãy dán cookie đầy đủ của nick Via quản trị Page (hoặc cập nhật cookie ngay ở Via sở hữu)."));
             }
+            // Via = 1 nick cố định (platformAccountId = UID). Cookie của nick khác mà ghi vào đây sẽ lan sang mọi
+            // Page/Group của via → toàn bộ đổi sang đăng bằng nick khác (sự cố 09/12: via Thành An nhận cookie Phú).
+            boolean existingIsVia = "PERSONAL_PROFILE_COOKIE".equals(existing.getAccountType()) || "FACEBOOK_PROFILE".equals(existing.getPlatform());
+            if (existingIsVia && incomingCUser != null && existing.getPlatformAccountId() != null
+                    && existing.getPlatformAccountId().matches("\\d+") && !incomingCUser.equals(existing.getPlatformAccountId())) {
+                String other = socialAccountService.getAccountsByUserId(user.getId()).stream()
+                        .filter(a -> incomingCUser.equals(a.getPlatformAccountId()) && "FACEBOOK_PROFILE".equals(a.getPlatform()))
+                        .map(SocialAccount::getPageName).findFirst().orElse("UID " + incomingCUser);
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message",
+                        "Cookie này là của nick " + other + ", không phải nick " + existing.getPageName() + " (UID " + existing.getPlatformAccountId()
+                                + "). Hãy mở trình duyệt đang đăng nhập đúng nick " + existing.getPageName() + " rồi lấy cookie lại."));
+            }
+            String oldCUser = extractCUser(existing.getAccessToken());
             existing.setAccessToken(newCookie);
             existing.setTokenStatus("OK");
             existing.setTokenCheckedAt(java.time.LocalDateTime.now());
@@ -334,6 +350,9 @@ public class SocialAccountController {
                 }
             }
 
+            final Long rootIdF = rootViaId;
+            String rootViaUid = rootIdF == null ? null : userAccounts.stream().filter(v -> v.getId().equals(rootIdF))
+                    .map(SocialAccount::getPlatformAccountId).filter(u -> u != null && u.matches("\\d+")).findFirst().orElse(null);
             for (SocialAccount acc : userAccounts) {
                 if (!acc.getId().equals(existing.getId())) {
                     String accCUser = extractCUser(acc.getAccessToken());
@@ -344,6 +363,22 @@ public class SocialAccountController {
                     boolean isSameViaFamily = rootViaId != null && (
                         rootViaId.equals(acc.getId()) || rootViaId.equals(acc.getPostingIdentityAccountId())
                     );
+                    // Đổi sang cookie của nick KHÁC (không phải gia hạn cùng nick): chỉ ghi cho các kết nối đang dùng
+                    // đúng nick mới, không kéo cả "họ" của nick cũ sang nick mới.
+                    boolean nickChanged = targetCUser != null && (rootViaUid != null
+                            ? !rootViaUid.equals(targetCUser)
+                            : oldCUser != null && !oldCUser.equalsIgnoreCase(targetCUser));
+                    if (nickChanged) {
+                        isLinkedIdentity = false;
+                        isReverseLinked = false;
+                        isSameViaFamily = false;
+                    }
+                    // Kết nối đã gắn với 1 via cụ thể có UID khác nick mới → không ghi đè
+                    if (acc.getPostingIdentityAccountId() != null && targetCUser != null) {
+                        String linkedUid = userAccounts.stream().filter(v -> v.getId().equals(acc.getPostingIdentityAccountId()))
+                                .map(SocialAccount::getPlatformAccountId).findFirst().orElse(null);
+                        if (linkedUid != null && linkedUid.matches("\\d+") && !linkedUid.equals(targetCUser)) continue;
+                    }
                     
                     if (isSameCUser || isPlatformMatch || isLinkedIdentity || isReverseLinked || isSameViaFamily) {
                         acc.setAccessToken(newCookie);
@@ -632,6 +667,38 @@ public class SocialAccountController {
                 "totalCount", added + updated,
                 "message", String.format("Đã đồng bộ %d Fanpage vào hệ thống (thêm mới %d, cập nhật %d).", added + updated, added, updated)
         ));
+    }
+
+    /** Kết nối hàng loạt page qua Graph API — bước 1: đọc danh sách page từ User Access Token. */
+    @PostMapping("/graph-import/preview")
+    public ResponseEntity<Map<String, Object>> graphImportPreview(@RequestBody Map<String, Object> body, Authentication authentication) {
+        try {
+            return ResponseEntity.ok(graphPageImportService.preview(resolveUser(authentication),
+                    str(body.get("userToken")), str(body.get("appId")), str(body.get("appSecret"))));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", String.valueOf(e.getMessage())));
+        }
+    }
+
+    /** Bước 2: tạo / gia hạn kết nối PAGE_TOKEN cho các page đã chọn. */
+    @PostMapping("/graph-import/apply")
+    public ResponseEntity<Map<String, Object>> graphImportApply(@RequestBody Map<String, Object> body, Authentication authentication) {
+        try {
+            return ResponseEntity.ok(graphPageImportService.importPages(resolveUser(authentication),
+                    str(body.get("sessionId")), strList(body.get("pageIds")), strList(body.get("convertPageIds"))));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", String.valueOf(e.getMessage())));
+        }
+    }
+
+    @GetMapping("/graph-import/config")
+    public ResponseEntity<Map<String, Object>> graphImportConfig() {
+        return ResponseEntity.ok(Map.of("hasAppCredentials", graphPageImportService.hasAppCredentials()));
+    }
+
+    private static String str(Object o) { return o == null ? null : o.toString(); }
+    private static List<String> strList(Object o) {
+        return o instanceof List<?> l ? l.stream().map(String::valueOf).toList() : List.of();
     }
 }
 

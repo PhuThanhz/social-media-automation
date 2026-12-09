@@ -39,6 +39,7 @@ import {
   MoreOutlined,
   FacebookFilled,
   DownOutlined,
+  ApiOutlined,
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../config/axios';
@@ -46,6 +47,7 @@ import TelegramBotPanel from '../components/connections/TelegramBotPanel';
 import { useSearchParams } from 'react-router-dom';
 import QuickUpdateCookieModal from '../components/modals/QuickUpdateCookieModal';
 import FacebookBrowserLoginModal from '../components/modals/FacebookBrowserLoginModal';
+import GraphPageImportModal from '../components/modals/GraphPageImportModal';
 import Groups from './Groups';
 import {
   FacebookCookies,
@@ -189,6 +191,7 @@ const Connections = () => {
   // login = mở Chrome đăng nhập; audit / scanOnlyAccount = dùng cookie hiện tại để kiểm kê Page ngay.
   const [fbLoginModal, setFbLoginModal] = useState<{ account?: SocialAccount; scanOnlyAccount?: SocialAccount; mode?: 'login' | 'audit' } | null>(null);
   const [extensionModalOpen, setExtensionModalOpen] = useState(false);
+  const [graphImportOpen, setGraphImportOpen] = useState(false);
 
   const [checkingHealthId, setCheckingHealthId] = useState<number | null>(null);
 
@@ -229,8 +232,9 @@ const Connections = () => {
     const isProfile = (a: SocialAccount) => a.platform === 'FACEBOOK_PROFILE' || a.accountType === 'PERSONAL_PROFILE_COOKIE';
     for (const account of accounts || []) {
       if (!isProfile(account) || account.platform === 'FACEBOOK_GROUP') continue;
+      // UID thật của via = platformAccountId; cookie có thể bị ghi nhầm của nick khác → không gom 2 via làm 1
       const { cUser } = parseCookieString(account.accessToken);
-      const uid = cUser || (account.platformAccountId?.match(/^\d+$/) ? account.platformAccountId : '');
+      const uid = (account.platformAccountId?.match(/^\d+$/) ? account.platformAccountId : '') || cUser;
       if (!uid) continue;
       const existing = uniqueVias.get(uid);
       const shouldReplace = !existing || (existing.tokenStatus !== 'OK' && account.tokenStatus === 'OK') || (account.id > existing.id);
@@ -240,6 +244,19 @@ const Connections = () => {
     }
     return Array.from(uniqueVias.entries()).map(([cUser, account]) => ({ cUser, account }));
   }, [accounts]);
+
+  // Via đang mang cookie của nick khác (c_user ≠ UID via) → mọi Page của via đó thực ra đăng bằng nick kia
+  const mismatchedVias = useMemo(
+    () => personalVias.filter(({ cUser, account }) => {
+      const c = parseCookieString(account.accessToken).cUser;
+      return !!c && c !== cUser;
+    }).map(({ account }) => {
+      const c = parseCookieString(account.accessToken).cUser;
+      const owner = personalVias.find((v) => v.cUser === c)?.account.pageName;
+      return { account, cookieOwner: owner || `UID ${c}` };
+    }),
+    [personalVias]
+  );
 
   // Lookup map theo c_user để lấy tên hiển thị của via (O(1))
   const viaNameMap = useMemo(() => {
@@ -284,7 +301,7 @@ const Connections = () => {
     (acc: SocialAccount) => {
       const via = followedViaById.get(acc.id);
       if (via) {
-        const viaCUser = parseCookieString(via.accessToken).cUser || via.platformAccountId;
+        const viaCUser = (via.platformAccountId?.match(/^\d+$/) ? via.platformAccountId : '') || parseCookieString(via.accessToken).cUser;
         if (viaCUser) return viaCUser;
       }
       return parseCookieString(acc.accessToken).cUser;
@@ -765,6 +782,17 @@ const Connections = () => {
               </div>
             )}
 
+            {mismatchedVias.map(({ account, cookieOwner }) => (
+              <div key={account.id} className="cb-alert">
+                <span className="cb-dot" />
+                <span className="cb-alert-text">
+                  <b>Via {account.pageName} đang mang cookie của nick {cookieOwner}</b> — các Page của {account.pageName} đang đăng bằng nick {cookieOwner}.
+                  Mở trình duyệt đăng nhập đúng nick {account.pageName}, bấm extension ToolZutter → Đồng bộ nick này để khôi phục.
+                </span>
+                <Button onClick={() => setFbLoginModal({})}>Đồng bộ lại</Button>
+              </div>
+            ))}
+
             <div className="cb-head">
               <div>
                 <div className="cb-eyebrow">Via & Fanpage</div>
@@ -780,6 +808,7 @@ const Connections = () => {
                     items: [
                       { key: 'ext', icon: <ThunderboltOutlined />, label: 'Đồng bộ 1-Chạm (Extension)', onClick: () => setExtensionModalOpen(true) },
                       { key: 'via', icon: <UserOutlined />, label: 'Thêm Via bằng Cookie / F12', onClick: () => setPersonalViaModalOpen(true) },
+                      { key: 'graph', icon: <ApiOutlined />, label: 'Kết nối hàng loạt Fanpage (Graph API)', onClick: () => setGraphImportOpen(true) },
                       { key: 'page', icon: <PlusOutlined />, label: 'Thêm Fanpage thủ công (Page ID / Link)', onClick: () => setIsModalVisible(true) },
                     ],
                   }}
@@ -2053,6 +2082,11 @@ const Connections = () => {
         )}
       </Modal>
 
+      <GraphPageImportModal
+        open={graphImportOpen}
+        onClose={() => setGraphImportOpen(false)}
+        onDone={() => queryClient.invalidateQueries({ queryKey: ['socialAccounts'] })}
+      />
       <FacebookBrowserLoginModal
         open={!!fbLoginModal}
         reloginAccount={fbLoginModal?.account}
