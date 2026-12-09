@@ -214,6 +214,10 @@ public class ViralSourceController {
             if (body.get("autoScan") != null) s.setAutoScan(Boolean.parseBoolean(body.get("autoScan").toString()));
             if (str(body.get("name")) != null) s.setName(str(body.get("name")));
             if (body.containsKey("laneId")) s.setLaneId(toLong(body.get("laneId")));
+            if (body.containsKey("trust")) {
+                Long t = toLong(body.get("trust"));
+                s.setTrust(t == null ? null : (int) Math.max(1, Math.min(5, t)));
+            }
             return ResponseEntity.ok((Object) sourceRepository.save(s));
         }).orElse(ResponseEntity.notFound().build());
     }

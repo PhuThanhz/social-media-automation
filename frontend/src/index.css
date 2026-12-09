@@ -17154,3 +17154,23 @@ body .ant-modal.apple-sheet-modal .ant-modal-content {
   font-weight: 600;
   line-height: 1.4;
 }
+
+/* Nguồn — độ tin cậy 1-5 cạnh tên (Dec 9d) */
+.ch-trust {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  vertical-align: 1px;
+  color: rgba(255, 255, 255, .55);
+  background: rgba(255, 255, 255, .08);
+}
+.ch-trust.is-5 { color: #34c759; background: rgba(52, 199, 89, .14); }
+.ch-trust.is-4 { color: #64a8ff; background: rgba(100, 168, 255, .14); }
+.ch-trust.is-1,
+.ch-trust.is-2 { color: #ff9f0a; background: rgba(255, 159, 10, .14); }

@@ -80,6 +80,8 @@ interface Source {
   lastScannedAt?: string | null;
   lastScanStatus?: string | null;
   lastScanError?: string | null;
+  /** Độ tin cậy 1-5 do người dùng chấm; null = app tự đoán */
+  trust?: number | null;
 }
 
 /** Tuyến content — lưu ở backend (/api/content-lanes). */
@@ -127,6 +129,20 @@ const NO_LANE = 'NONE';
 const PAGE_SIZE = 48;
 
 type OriginFilter = 'ALL' | 'VN' | 'FOREIGN';
+
+/* ── Độ tin cậy nguồn 1-5: nguồn tin cậy cao → bài xếp trên khi xếp "Viral nhất" ── */
+const TOP_OUTLETS = /(vnexpress|tuoitre|thanhnien|dantri|vietnamnet|vov\.vn|nhandan|baochinhphu|vtv\.vn|bbc\.|nytimes|reuters|apnews|cnn\.com|bloomberg|nikkei|technologyreview|openai\.com|deepmind|blog\.google)/i;
+const TRUST_LABELS: Record<number, string> = { 5: 'Rất tin cậy', 4: 'Tin cậy', 3: 'Bình thường', 2: 'Ít tin cậy', 1: 'Không tin cậy' };
+const TRUST_WEIGHT: Record<number, number> = { 1: 0.4, 2: 0.7, 3: 1, 4: 1.4, 5: 2 };
+/** Chưa chấm thì đoán: báo lớn 5, báo RSS khác 4, còn lại (fanpage, group, Threads, tin theo từ khoá…) 3 */
+const trustOfSource = (s?: { trust?: number | null; url?: string; type?: string } | null) => {
+  if (!s) return 3;
+  if (s.trust) return s.trust;
+  const url = s.url || '';
+  if (TOP_OUTLETS.test(url)) return 5;
+  if (s.type === 'RSS' && !/:1200\b|rsshub/i.test(url)) return 4;
+  return 3;
+};
 const VN_CHARS = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
 /** Dòng tiêu đề gốc của bài (tiêu đề báo, hoặc dòng đầu caption) */
 const headlineOf = (p: { title?: string; caption?: string }) => p.title || (p.caption || '').split('\n').find((l) => l.trim()) || '';
@@ -472,6 +488,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     },
     [sourceById],
   );
+  const trustOfPost = useCallback((p: InboxPost) => trustOfSource(p.sourceId ? sourceById.get(p.sourceId) : undefined), [sourceById]);
   const laneName = (key: string) => (key === NO_LANE ? 'Chưa xếp tuyến' : laneById.get(Number(key))?.name || 'Tuyến đã xoá');
   const loadHot = useCallback(async () => {
     setHotLoading(true);
@@ -499,6 +516,16 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       message.success(`Đã chuyển "${s.name}" sang ${laneName(key)}.`);
     } catch {
       message.error('Không chuyển được tuyến.');
+    }
+  };
+
+  const setSourceTrust = async (s: Source, trust: number | null) => {
+    try {
+      await api.patch(`/viral-sources/${s.id}`, { trust });
+      setSources((prev) => prev.map((x) => (x.id === s.id ? { ...x, trust } : x)));
+      message.success(trust ? `"${s.name}": tin cậy ${trust}/5 · ${TRUST_LABELS[trust]}.` : `"${s.name}": để app tự chọn độ tin cậy.`);
+    } catch {
+      message.error('Không đổi được độ tin cậy.');
     }
   };
 
@@ -719,11 +746,21 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       if (q && !`${p.titleVi || ''} ${p.caption || ''} ${p.sourceGroup || ''} ${p.author || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
-    list.sort((a, b) =>
-      sortBy === 'VIRAL' ? viralOf(b) - viralOf(a) : dayjs(b.foundAt || 0).valueOf() - dayjs(a.foundAt || 0).valueOf(),
-    );
+    // Tab "Tất cả": bài tiếng Việt lên trước, bài nước ngoài xếp sau
+    const foreign = originFilter === 'ALL' ? new Map(list.map((p) => [p.inboxId, isForeign(p) ? 1 : 0])) : null;
+    list.sort((a, b) => {
+      if (foreign) {
+        const d = (foreign.get(a.inboxId) || 0) - (foreign.get(b.inboxId) || 0);
+        if (d !== 0) return d;
+      }
+      if (sortBy === 'VIRAL') {
+        // Điểm = tương tác × hệ số tin cậy của nguồn (bài báo chưa có tương tác → nguồn tin cậy hơn lên trên)
+        return (viralOf(b) + 1) * TRUST_WEIGHT[trustOfPost(b)] - (viralOf(a) + 1) * TRUST_WEIGHT[trustOfPost(a)];
+      }
+      return dayjs(b.foundAt || 0).valueOf() - dayjs(a.foundAt || 0).valueOf();
+    });
     return list;
-  }, [scoped, query, mediaFilter, originFilter, isForeign, minReactions, timeFilter, sortBy]);
+  }, [scoped, query, mediaFilter, originFilter, isForeign, trustOfPost, minReactions, timeFilter, sortBy]);
 
   useEffect(() => setLimit(PAGE_SIZE), [laneFilter, sourceFilter, query, mediaFilter, originFilter, minReactions, timeFilter, sortBy]);
 
@@ -734,7 +771,8 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   const translateWarned = useRef(false);
   const [translating, setTranslating] = useState(false);
   useEffect(() => {
-    if (translating) return;
+    // Chỉ dịch khi đang xem tab "Nước ngoài" → không tốn lượt AI cho bài không ai xem
+    if (translating || originFilter !== 'FOREIGN') return;
     const apiKey = getStoredGeminiKeys();
     if (!apiKey) return;
     const need = shown.filter((p) => !p.titleVi && !translateTried.current.has(p.inboxId) && isForeign(p)).slice(0, 30);
@@ -759,7 +797,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       }
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [shown, isForeign, translating]);
+  }, [shown, isForeign, translating, originFilter]);
   const active = visible.find((p) => p.inboxId === activeId) || null;
 
   /* ── Tin hot: lọc theo tuyến / nguồn / chữ đang chọn ── */
@@ -801,7 +839,12 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     return m;
   }, [posts]);
 
-  const laneSources = sources.filter((s) => laneFilter === 'ALL' || laneOfSource(s) === laneFilter);
+  // Nguồn tiếng Việt lên đầu, nguồn nước ngoài xuống cuối; trong từng nhóm nguồn tin cậy cao lên trước
+  const laneSources = sources
+    .filter((s) => laneFilter === 'ALL' || laneOfSource(s) === laneFilter)
+    .map((s, i) => ({ s, i, f: s.category === 'Báo nước ngoài' ? 1 : 0, t: trustOfSource(s) }))
+    .sort((a, b) => a.f - b.f || b.t - a.t || a.i - b.i)
+    .map((x) => x.s);
   const hasUnassigned = sources.some((s) => !s.laneId) || (countByLane[NO_LANE] || 0) > 0;
 
   /* ── Hành động ── */
@@ -1126,7 +1169,10 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                       <i className={`ch-dot ${isErr ? 'is-err' : s.autoScan ? 'is-ok' : ''}`} />
                     </span>
                     {/* "Báo · Chuyên mục": tên báo dòng trên, chuyên mục dòng dưới → các mục cùng báo không bị trông giống hệt nhau */}
-                    <span className="ch-source-name">{s.name.includes(' · ') ? s.name.slice(0, s.name.lastIndexOf(' · ')) : s.name}</span>
+                    <span className="ch-source-name">
+                      {s.name.includes(' · ') ? s.name.slice(0, s.name.lastIndexOf(' · ')) : s.name}
+                      <span className={`ch-trust is-${trustOfSource(s)}`} title={`Độ tin cậy ${trustOfSource(s)}/5 · ${TRUST_LABELS[trustOfSource(s)]}${s.trust ? '' : ' (app tự chọn)'}`}>{trustOfSource(s)}</span>
+                    </span>
                     <span className="ch-source-meta">
                       {s.name.includes(' · ') ? <span className="ch-source-section">{s.name.slice(s.name.lastIndexOf(' · ') + 3)}</span> : sourceKindLabel(s.type, s.url)}
                       {countBySource[s.id] ? <> · <b>{fmt(countBySource[s.id])}</b> bài</> : null}
@@ -1148,11 +1194,20 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                             { key: `lane:${NO_LANE}`, label: 'Chưa xếp tuyến', disabled: !s.laneId },
                           ],
                         },
+                        {
+                          key: 'trust',
+                          label: `Độ tin cậy · ${trustOfSource(s)}/5`,
+                          children: [
+                            ...[5, 4, 3, 2, 1].map((t) => ({ key: `trust:${t}`, label: `${t} · ${TRUST_LABELS[t]}`, disabled: s.trust === t })),
+                            { key: 'trust:auto', label: 'Để app tự chọn', disabled: !s.trust },
+                          ],
+                        },
                       ],
                       onClick: ({ key }) => {
                         if (key === 'scan') scanOne(s);
                         else if (key === 'open') window.open(s.url.startsWith('http') ? s.url : `https://www.reddit.com/${s.url}`, '_blank', 'noopener');
                         else if (key.startsWith('lane:')) moveSourceToLane(s, key.slice(5));
+                        else if (key.startsWith('trust:')) setSourceTrust(s, key === 'trust:auto' ? null : Number(key.slice(6)));
                       },
                     }}
                   >

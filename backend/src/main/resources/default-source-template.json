@@ -982,6 +982,131 @@
           "autoScan": true
         }
       ]
+    },
+    {
+      "name": "Công nghệ & AI",
+      "keywords": "trí tuệ nhân tạo\nChatGPT\nđiện thoại mới\nlừa đảo công nghệ\nthủ thuật",
+      "scanIntervalHours": 1,
+      "autoScan": true,
+      "sources": [
+        {
+          "name": "VnExpress · Số hoá",
+          "url": "https://vnexpress.net/rss/so-hoa.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Dân trí · Công nghệ",
+          "url": "https://dantri.com.vn/rss/cong-nghe.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Tuổi Trẻ · Nhịp sống số",
+          "url": "https://tuoitre.vn/rss/nhip-song-so.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Thanh Niên · Công nghệ",
+          "url": "https://thanhnien.vn/rss/cong-nghe.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "VietnamNet · Thông tin truyền thông",
+          "url": "https://vietnamnet.vn/rss/thong-tin-truyen-thong.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 4
+        },
+        {
+          "name": "GenK · Trang chủ",
+          "url": "https://genk.vn/rss/home.rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 4
+        },
+        {
+          "name": "Tinh tế · Tin mới",
+          "url": "https://tinhte.vn/rss",
+          "type": "RSS",
+          "category": "Báo",
+          "description": "Báo Việt",
+          "autoScan": true,
+          "trust": 3
+        },
+        {
+          "name": "OpenAI · News",
+          "url": "https://openai.com/news/rss.xml",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Google · AI Blog",
+          "url": "https://blog.google/technology/ai/rss/",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "Google DeepMind · Blog",
+          "url": "https://deepmind.google/blog/rss.xml",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true,
+          "trust": 5
+        },
+        {
+          "name": "MIT Technology Review · AI",
+          "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true,
+          "trust": 4
+        },
+        {
+          "name": "Ars Technica · AI",
+          "url": "https://arstechnica.com/ai/feed/",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true,
+          "trust": 4
+        },
+        {
+          "name": "Hugging Face · Blog",
+          "url": "https://huggingface.co/blog/feed.xml",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true,
+          "trust": 4
+        }
+      ]
     }
   ],
   "unassignedSources": [

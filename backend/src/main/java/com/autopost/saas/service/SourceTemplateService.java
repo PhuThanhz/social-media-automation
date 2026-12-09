@@ -84,6 +84,7 @@ public class SourceTemplateService {
             m.put("description", s.getDescription());
             m.put("logoUrl", s.getLogoUrl());
             m.put("autoScan", s.getAutoScan());
+            if (s.getTrust() != null) m.put("trust", s.getTrust());
             if (s.getLaneId() == null) unassigned.add(m);
             else byLane.computeIfAbsent(s.getLaneId(), k -> new ArrayList<>()).add(m);
         }
@@ -234,6 +235,7 @@ public class SourceTemplateService {
                 .description(str(s.get("description")))
                 .logoUrl(str(s.get("logoUrl")))
                 .autoScan(bool(s.get("autoScan"), true))
+                .trust(trustOrNull(s.get("trust")))
                 .laneId(laneId)
                 .build();
         sourceRepository.save(src);
@@ -261,6 +263,11 @@ public class SourceTemplateService {
     private static Integer intOrNull(Object o) {
         if (o == null) return null;
         try { return Math.max(1, Integer.parseInt(o.toString().trim())); } catch (NumberFormatException e) { return null; }
+    }
+
+    private static Integer trustOrNull(Object o) {
+        if (o == null) return null;
+        try { return Math.max(1, Math.min(5, Integer.parseInt(o.toString().trim()))); } catch (NumberFormatException e) { return null; }
     }
 
     private static boolean bool(Object o, boolean def) {

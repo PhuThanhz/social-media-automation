@@ -56,6 +56,10 @@ public class ViralSource {
     private Integer lastNewCount;
 
     /** Ảnh đại diện kênh (VD avatar kênh YouTube); trống thì giao diện dùng favicon theo tên miền. */
+    /** Độ tin cậy 1-5 do người dùng chấm (null = app tự đoán theo loại nguồn). Nguồn tin cậy cao → bài xếp trên. */
+    @Column(name = "trust")
+    private Integer trust;
+
     @Column(name = "logo_url", length = 700)
     private String logoUrl;
 
