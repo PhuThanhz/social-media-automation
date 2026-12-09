@@ -1059,9 +1059,10 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                       <SourceLogo url={s.url} type={s.type} logoUrl={s.logoUrl} name={s.name} size={26} />
                       <i className={`ch-dot ${isErr ? 'is-err' : s.autoScan ? 'is-ok' : ''}`} />
                     </span>
-                    <span className="ch-source-name">{s.name}</span>
+                    {/* "Báo · Chuyên mục": tên báo dòng trên, chuyên mục dòng dưới → các mục cùng báo không bị trông giống hệt nhau */}
+                    <span className="ch-source-name">{s.name.includes(' · ') ? s.name.slice(0, s.name.lastIndexOf(' · ')) : s.name}</span>
                     <span className="ch-source-meta">
-                      {sourceKindLabel(s.type, s.url)}
+                      {s.name.includes(' · ') ? <span className="ch-source-section">{s.name.slice(s.name.lastIndexOf(' · ') + 3)}</span> : sourceKindLabel(s.type, s.url)}
                       {countBySource[s.id] ? <> · <b>{fmt(countBySource[s.id])}</b> bài</> : null}
                       {s.lastScannedAt ? ` · ${dayjs(s.lastScannedAt).isSame(dayjs(), 'day') ? dayjs(s.lastScannedAt).format('HH:mm') : dayjs(s.lastScannedAt).format('DD/MM')}` : ''}
                     </span>

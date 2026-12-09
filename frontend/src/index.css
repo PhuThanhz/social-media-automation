@@ -17078,3 +17078,6 @@ body .ant-modal.apple-sheet-modal .ant-modal-content {
 .nc-queue-list { overflow-x: hidden; }
 .nc-queue-list > div { min-width: 0; }
 .nc-src-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+/* Chuyên mục của nguồn báo (dòng dưới tên báo) */
+.ch-source-section { color: rgba(235,235,245,.78); font-weight: 500; }
