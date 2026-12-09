@@ -8,7 +8,6 @@ import {
   Alert,
   message,
   Flex,
-  Segmented,
   Tooltip,
   Collapse,
   Badge,
@@ -25,6 +24,7 @@ import {
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../config/axios';
+import AppTabs from '../common/AppTabs';
 import {
   FacebookCookies,
   INITIAL_FACEBOOK_COOKIES,
@@ -357,10 +357,11 @@ export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
 
         {/* Chế độ nhập */}
         <Flex align="center" justify="space-between" className="qcm-mode-row">
-          <Segmented
+          <AppTabs<'COLUMNS' | 'RAW'>
+            size="small"
+            ariaLabel="Cách nhập cookie"
             value={inputMode}
-            onChange={(val) => {
-              const newMode = val as 'COLUMNS' | 'RAW';
+            onChange={(newMode) => {
               if (newMode === 'RAW' && inputMode === 'COLUMNS') {
                 setRawCookieInput(buildCookieString(cookies));
               } else if (newMode === 'COLUMNS' && inputMode === 'RAW') {
@@ -369,9 +370,9 @@ export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
               }
               setInputMode(newMode);
             }}
-            options={[
-              { label: 'Từng cột', value: 'COLUMNS' },
-              { label: 'Dán chuỗi', value: 'RAW' },
+            items={[
+              { value: 'COLUMNS', label: 'Từng cột' },
+              { value: 'RAW', label: 'Dán chuỗi' },
             ]}
             className="qcm-mode"
           />
@@ -588,7 +589,7 @@ export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
                   onClick={handlePasteClipboardToColumns}
                   className="qcm-paste-btn"
                 >
-                  📋 Dán từ Clipboard
+                  Dán từ Clipboard
                 </Button>
                 {rawCookieInput && (
                   <Button
@@ -643,7 +644,7 @@ export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
 
           {parsedData.count === 0 ? (
             <div className="text-xs text-slate-400 py-1.5 italic">
-              💡 Ô nhập đang để trống. Bạn chỉ cần dán chuỗi Cookie mới vào (nhấn Ctrl+V hoặc bấm nút &quot;Dán từ Clipboard&quot;).
+              Ô nhập đang để trống. Bạn chỉ cần dán chuỗi Cookie mới vào (nhấn Ctrl+V hoặc bấm nút &quot;Dán từ Clipboard&quot;).
             </div>
           ) : (
             <div className="flex flex-wrap gap-1.5 pt-1">

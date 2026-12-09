@@ -17299,3 +17299,11 @@ body .poster-history-card .ph-btn-ghost.ant-btn { background: transparent !impor
 .fbl-steps + .ant-alert { align-items: center; padding: 10px 14px; border-radius: 10px; background: rgba(10, 132, 255, .08); border: 1px solid rgba(10, 132, 255, .25); }
 .fbl-steps + .ant-alert .ant-alert-icon { display: inline-flex; align-items: center; margin-inline-end: 10px; color: #64d2ff; font-size: 15px; }
 .fbl-steps + .ant-alert .ant-alert-message { font-size: 13.5px; color: rgba(245, 245, 247, .9); }
+
+/* Cập nhật cookie (Dec 9): hàng tab gọn bên trái, nút dán phẳng */
+.qcm-mode-row { gap: 10px; margin: 4px 0 2px; }
+.qcm-mode.app-tabs { width: auto; flex: none; }
+.qcm-field-label { font-size: 13px; font-weight: 600; color: rgba(245, 245, 247, .85); }
+body .ant-modal .qcm-paste-btn.ant-btn { border-style: solid !important; font-weight: 500; }
+.qcm-textarea { max-height: 220px; }
+.qcm-hint-row { font-size: 12px; color: rgba(235, 235, 245, .5); }
