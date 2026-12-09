@@ -276,6 +276,60 @@
           "category": "Báo nước ngoài",
           "description": "Báo nước ngoài",
           "autoScan": true
+        },
+        {
+          "name": "r/interestingasfuck · Chuyện thú vị",
+          "url": "https://www.reddit.com/r/interestingasfuck/hot/",
+          "type": "REDDIT",
+          "category": "Báo nước ngoài",
+          "description": "Subreddit Reddit",
+          "autoScan": true,
+          "trust": 4
+        },
+        {
+          "name": "r/nextfuckinglevel · Đỉnh cao",
+          "url": "https://www.reddit.com/r/nextfuckinglevel/hot/",
+          "type": "REDDIT",
+          "category": "Báo nước ngoài",
+          "description": "Subreddit Reddit",
+          "autoScan": true,
+          "trust": 4
+        },
+        {
+          "name": "r/BeAmazed · Kinh ngạc",
+          "url": "https://www.reddit.com/r/BeAmazed/hot/",
+          "type": "REDDIT",
+          "category": "Báo nước ngoài",
+          "description": "Subreddit Reddit",
+          "autoScan": true,
+          "trust": 4
+        },
+        {
+          "name": "r/MadeMeSmile · Cảm động",
+          "url": "https://www.reddit.com/r/MadeMeSmile/hot/",
+          "type": "REDDIT",
+          "category": "Báo nước ngoài",
+          "description": "Subreddit Reddit",
+          "autoScan": true,
+          "trust": 4
+        },
+        {
+          "name": "r/todayilearned · Hôm nay mới biết",
+          "url": "https://www.reddit.com/r/todayilearned/hot/",
+          "type": "REDDIT",
+          "category": "Báo nước ngoài",
+          "description": "Subreddit Reddit",
+          "autoScan": true,
+          "trust": 4
+        },
+        {
+          "name": "r/Damnthatsinteresting · Thú vị",
+          "url": "https://www.reddit.com/r/Damnthatsinteresting/hot/",
+          "type": "REDDIT",
+          "category": "Báo nước ngoài",
+          "description": "Subreddit Reddit",
+          "autoScan": true,
+          "trust": 4
         }
       ]
     },
