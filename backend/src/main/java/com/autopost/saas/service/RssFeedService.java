@@ -143,7 +143,17 @@ public class RssFeedService {
         HttpResponse<byte[]> res = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
         if (res.statusCode() == 403) res = sendFeed(url, FEED_UA);
         if (res.statusCode() >= 400) throw new IllegalStateException("Trang trả lỗi HTTP " + res.statusCode());
-        return new String(res.body(), StandardCharsets.UTF_8);
+        return new String(gunzipIfNeeded(res.body()), StandardCharsets.UTF_8);
+    }
+
+    /** Vài báo (Tiền Phong, SGGP, Live Science…) luôn trả gzip dù không xin → giải nén theo dấu 1F 8B. */
+    private static byte[] gunzipIfNeeded(byte[] b) {
+        if (b == null || b.length < 2 || (b[0] & 0xff) != 0x1f || (b[1] & 0xff) != 0x8b) return b;
+        try (var in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(b))) {
+            return in.readNBytes(20_000_000);
+        } catch (Exception e) {
+            return b;
+        }
     }
 
     private static String firstGroup(String regex, String s) {
@@ -184,7 +194,7 @@ public class RssFeedService {
     }
 
     private List<Map<String, Object>> parseFeed(String feedUrl, HttpResponse<byte[]> res, int limit) {
-        String xml = new String(res.body(), StandardCharsets.UTF_8);
+        String xml = new String(gunzipIfNeeded(res.body()), StandardCharsets.UTF_8);
         String site = defaultName(feedUrl).split(" · ")[0];
         // RSSHub (Facebook/TikTok/Instagram/Telegram…): tên nguồn = tiêu đề kênh, không phải "localhost"
         int firstItem = Math.max(0, Math.min(indexOrMax(xml, "<item"), indexOrMax(xml, "<entry")));

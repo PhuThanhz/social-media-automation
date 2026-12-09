@@ -664,6 +664,14 @@
           "category": "Báo",
           "description": "Báo Việt",
           "autoScan": true
+        },
+        {
+          "name": "Live Science · Khoa học",
+          "url": "https://www.livescience.com/feeds.xml",
+          "type": "RSS",
+          "category": "Báo nước ngoài",
+          "description": "Báo nước ngoài",
+          "autoScan": true
         }
       ]
     },
