@@ -1198,10 +1198,21 @@ export default function ViralHunter() {
         );
       }
 
-      const results = await Promise.all(tasks);
-      results.forEach((arr) => {
-        if (Array.isArray(arr)) combinedItems.push(...arr);
-      });
+      // Nền tảng nào xong trước hiện trước (Báo/YouTube vài giây; Facebook/Threads có thể vài phút)
+      let pending = tasks.length;
+      const progressKey = 'hunt-progress';
+      await Promise.all(tasks.map((t) => t.then((arr) => {
+        pending -= 1;
+        if (Array.isArray(arr) && arr.length > 0) {
+          combinedItems.push(...arr);
+          setPosts([...combinedItems].sort((a, b) => (b.viralScore || 0) - (a.viralScore || 0)));
+          setLoading(false);
+        }
+        if (pending > 0 && combinedItems.length > 0) {
+          message.loading({ content: `Đã có ${combinedItems.length} bài, đang lấy thêm từ ${pending} nền tảng nữa…`, key: progressKey, duration: 0 });
+        }
+      })));
+      message.destroy(progressKey);
 
       if (combinedItems.length > 0) {
         combinedItems.sort((a, b) => (b.viralScore || 0) - (a.viralScore || 0));
@@ -1736,11 +1747,13 @@ export default function ViralHunter() {
 
     const effectiveMinReactions = hunterMode === 'TARGET_SOURCES' ? targetMinReactions : minReactionsFilter;
     if (effectiveMinReactions > 0) {
-      list = list.filter((p) => (p.reactions || 0) >= effectiveMinReactions || (p.viralScore || 0) >= effectiveMinReactions);
+      // Báo không có lượt thích → không lọc theo tương tác (nếu không, săn Báo luôn ra trống)
+      list = list.filter((p) => p.platform === 'NEWS' || (p.reactions || 0) >= effectiveMinReactions || (p.viralScore || 0) >= effectiveMinReactions);
     }
 
     if (mediaFilter === 'MEDIA_ONLY') {
-      list = list.filter((p) => (p.mediaCount || 0) > 0 || p.hasVideo || p.mediaType === 'VIDEO' || p.mediaType === 'IMAGE');
+      // Bài báo không có ảnh trong RSS vẫn giữ: mở Studio sẽ cào đủ ảnh trong bài
+      list = list.filter((p) => p.platform === 'NEWS' || (p.mediaCount || 0) > 0 || p.hasVideo || p.mediaType === 'VIDEO' || p.mediaType === 'IMAGE');
     } else if (mediaFilter === 'IMAGE_ONLY') {
       list = list.filter((p) => p.mediaType === 'IMAGE');
     } else if (mediaFilter === 'VIDEO_ONLY') {
