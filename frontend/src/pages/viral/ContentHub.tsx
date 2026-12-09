@@ -1151,11 +1151,13 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
               {keywordsOf(currentLane).length > 0 && (
                 <div className="ch-lane-kws">
                   <i>Săn nhanh</i>
-                  {keywordsOf(currentLane).map((kw) => (
-                    <Tooltip key={kw} title={`Săn bài theo "${kw}"`}>
-                      <button type="button" className="ch-kw" onClick={() => onKeywordHunt(kw)}>{kw}</button>
-                    </Tooltip>
-                  ))}
+                  <div className="ch-kw-row">
+                    {keywordsOf(currentLane).map((kw) => (
+                      <button key={kw} type="button" className="ch-kw" title={`Săn bài theo "${kw}"`} onClick={() => onKeywordHunt(kw)}>
+                        <SearchOutlined />{kw}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
               <span className="ch-lane-bar-actions">

@@ -461,6 +461,14 @@ export const isPostInDateRange = (post: HuntedPost, range: 'ALL' | 'TODAY' | '3_
   return true;
 };
 
+/** Lỗi khi săn bài → câu dễ hiểu (worker treo/tắt hay gặp nhất). */
+const huntErrorText = (e: any): string => {
+  const raw = String(e?.response?.data?.error || e?.response?.data?.message || e?.message || '');
+  if (e?.code === 'ECONNABORTED' || /timeout|timed out|I\/O error|Connection refused|ECONNREFUSED/i.test(raw))
+    return 'Bộ cào bài (Worker) không phản hồi. Đợi khoảng 1 phút rồi thử lại; vẫn lỗi thì tắt hẳn app và mở lại.';
+  return raw ? `Săn bài lỗi: ${raw}` : 'Săn bài lỗi, thử lại sau.';
+};
+
 export default function ViralHunter() {
   const { message } = App.useApp();
   const navigate = useNavigate();
@@ -1046,6 +1054,7 @@ export default function ViralHunter() {
 
     setLoading(true);
     let combinedItems: HuntedPost[] = [];
+    const errors: string[] = [];
 
     try {
       const tasks: Promise<any>[] = [];
@@ -1076,6 +1085,7 @@ export default function ViralHunter() {
             })
             .catch((e) => {
               console.warn('Lỗi cào Threads:', e.message);
+              errors.push(huntErrorText(e));
               return [];
             })
         );
@@ -1109,6 +1119,7 @@ export default function ViralHunter() {
             })
             .catch((e) => {
               console.warn('Lỗi cào Facebook:', e.message);
+              errors.push(huntErrorText(e));
               return [];
             })
         );
@@ -1156,6 +1167,7 @@ export default function ViralHunter() {
               })
               .catch((e) => {
                 console.warn('Lỗi cào TikTok:', e.message);
+                errors.push(huntErrorText(e));
                 return [];
               })
           );
@@ -1186,7 +1198,9 @@ export default function ViralHunter() {
           handleGeminiCuratePosts(combinedItems);
         }
       } else {
-        message.warning('Không tìm thấy bài viết nào khớp với từ khoá này. Hãy thử từ khoá phổ biến hơn!');
+        // Cả các nền tảng đều lỗi (worker treo/tắt, mất mạng…) → báo lỗi thật, đừng nói "không có bài"
+        if (errors.length > 0 && errors.length === tasks.length) message.error(errors[0], 6);
+        else message.warning('Không tìm thấy bài viết nào khớp với từ khoá này. Hãy thử từ khoá phổ biến hơn!');
       }
     } catch (err: any) {
       message.error(err?.response?.data?.error || err?.message || 'Lỗi khi quét bài viết');
