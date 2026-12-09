@@ -348,6 +348,10 @@ const sourceName = (url: string) => {
       'cafef.vn': 'CafeF', 'vnexpress.net': 'VnExpress', 'dantri.com.vn': 'Dân Trí', 'tuoitre.vn': 'Tuổi Trẻ',
       'thanhnien.vn': 'Thanh Niên', 'vietnamnet.vn': 'VietNamNet', 'znews.vn': 'ZNews', 'kenh14.vn': 'Kênh 14',
       'cafebiz.vn': 'CafeBiz', 'vneconomy.vn': 'VnEconomy', 'laodong.vn': 'Lao Động', 'tienphong.vn': 'Tiền Phong',
+      'suckhoedoisong.vn': 'Sức khoẻ & Đời sống', 'giadinh.suckhoedoisong.vn': 'Gia đình & Xã hội',
+      'afamily.vn': 'Afamily', 'vtv.vn': 'VTV', 'vov.vn': 'VOV', 'nld.com.vn': 'Người Lao Động',
+      'plo.vn': 'Pháp Luật TP.HCM', 'baomoi.com': 'Báo Mới', 'soha.vn': 'Soha', 'genk.vn': 'GenK',
+      'ngoisao.vn': 'Ngôi Sao', 'giadinh.net.vn': 'Gia Đình', 'vietnamplus.vn': 'VietnamPlus',
       'reddit.com': 'Reddit', 'v.redd.it': 'Reddit', 'redd.it': 'Reddit',
       'threads.net': 'Threads', 'tiktok.com': 'TikTok', 'facebook.com': 'Facebook', 'fb.com': 'Facebook',
       'youtube.com': 'YouTube', 'youtu.be': 'YouTube',
@@ -453,6 +457,7 @@ export default function NewsCardStudio() {
   const [linkInput, setLinkInput] = useState('');
   const [exporting, setExporting] = useState(false);
   const processingRef = useRef(false);
+  const [scrapingId, setScrapingId] = useState<string | null>(null);
 
   // Gemini API key riêng của người dùng (lưu trên trình duyệt này, gửi kèm mỗi lần gọi AI)
   const [geminiKey, setGeminiKey] = useState<string>(() => getStoredGeminiKeys());
@@ -735,11 +740,13 @@ export default function NewsCardStudio() {
     const next = items.find((i) => i.status === 'loading');
     if (!next) return;
     processingRef.current = true;
+    setScrapingId(next.id);
     (async () => {
       try {
         let d: any = {};
         if (!next.preScraped) {
-          const res = await api.post('/news-radar/scrape-article', { url: next.url });
+          // Trang báo treo thì báo lỗi sau 90 giây (bấm Thử lại), không kẹt "Đang cào" mãi
+          const res = await api.post('/news-radar/scrape-article', { url: next.url }, { timeout: 90000 });
           if (!res.data?.success) throw new Error(res.data?.error || 'Không cào được bài');
           d = res.data;
         }
@@ -764,9 +771,11 @@ export default function NewsCardStudio() {
         };
         patchItem(next.id, updated);
       } catch (e: any) {
-        patchItem(next.id, { status: 'error', error: aiError(e) });
+        const timedOut = e?.code === 'ECONNABORTED' || /timeout/i.test(e?.message || '');
+        patchItem(next.id, { status: 'error', error: timedOut ? 'Trang báo phản hồi quá lâu, bấm Thử lại.' : aiError(e) });
       } finally {
         processingRef.current = false;
+        setScrapingId(null);
         setItems((prev) => [...prev]); // kích hoạt xử lý bài tiếp theo
       }
     })();
@@ -1428,7 +1437,9 @@ export default function NewsCardStudio() {
   };
 
   const statusTag = (it: StudioItem) => {
-    if (it.status === 'loading') return <Tag className="!m-0">Đang cào</Tag>;
+    if (it.status === 'loading') {
+      return it.id === scrapingId ? <Tag color="processing" className="!m-0">Đang cào…</Tag> : <Tag className="!m-0">Chờ cào</Tag>;
+    }
     if (it.status === 'error') return <Tag color="error" className="!m-0">Lỗi</Tag>;
     if (it.headlineLoading) return <Tag color="processing" className="!m-0">AI đang soạn</Tag>;
     if (it.aiPending) return <Tag className="!m-0">Chờ AI</Tag>;
@@ -2089,7 +2100,7 @@ export default function NewsCardStudio() {
           {displayedItems.length === 0 ? (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span className="text-sm">Không có bài nào phù hợp</span>} />
           ) : (
-            <div className="space-y-1.5 max-h-[60vh] xl:max-h-none overflow-y-auto pr-1">
+            <div className="nc-queue-list space-y-1.5 max-h-[60vh] xl:max-h-none overflow-y-auto pr-1">
               {displayedItems.map((it) => (
                 <div
                   key={it.id}
@@ -2109,8 +2120,8 @@ export default function NewsCardStudio() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] text-slate-100 font-medium line-clamp-2 leading-snug">{it.title}</div>
-                    <div className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
-                      <span>{sourceName(it.url)}</span>
+                    <div className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap min-w-0">
+                      <span className="nc-src-name" title={it.url}>{sourceName(it.url)}</span>
                       {it.channelName && (
                         <span
                           className="px-1.5 py-0.5 rounded text-[11px] font-semibold text-white nc-channel-tag"
