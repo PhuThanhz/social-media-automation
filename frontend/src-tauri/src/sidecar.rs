@@ -107,6 +107,15 @@ fn terminate(child: &mut Child) {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
+    // Windows: kill cả cây tiến trình (worker → Chromium) để không còn gì giữ file trong thư mục cài
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill")
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .status();
+    }
     let _ = child.kill();
     let _ = child.wait();
 }

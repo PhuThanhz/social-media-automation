@@ -59,7 +59,9 @@ export const AutoUpdateModal: React.FC = () => {
     let contentLength = 0;
 
     try {
-      await updateHandle.downloadAndInstall((event: any) => {
+      // Tải trước (app vẫn chạy bình thường), xong mới tắt backend + worker rồi cài:
+      // Windows không ghi đè được file đang bị java/node/Chromium giữ → "update failed".
+      await updateHandle.download((event: any) => {
         switch (event.event) {
           case 'Started':
             contentLength = event.data.contentLength || 0;
@@ -79,13 +81,21 @@ export const AutoUpdateModal: React.FC = () => {
         }
       });
 
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('stop_services');
+      } catch (e) {
+        console.warn('Không tắt được backend/worker trước khi cài:', e);
+      }
+      await updateHandle.install();
+
       setIsReadyToRestart(true);
     } catch (error) {
       console.error('Lỗi tải bản cập nhật:', error);
       setIsDownloading(false);
       setDownloadProgress(0);
       setDownloadedBytes(0);
-      setError(String((error as any)?.message || error || 'Không rõ lỗi'));
+      setError(`${String((error as any)?.message || error || 'Không rõ lỗi')}. Nếu app không còn chạy được, hãy tắt hẳn rồi mở lại app.`);
     }
   };
 

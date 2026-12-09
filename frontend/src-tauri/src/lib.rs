@@ -12,6 +12,14 @@ fn kill_application(app: tauri::AppHandle) {
     std::process::exit(1);
 }
 
+/// Tắt backend + worker trước khi chạy bộ cài bản cập nhật: trên Windows bộ cài không ghi đè được file
+/// đang bị java/node/Chromium giữ (báo "update failed"), mà updater thoát app bằng process::exit nên
+/// RunEvent::Exit không chạy.
+#[tauri::command]
+fn stop_services(app: tauri::AppHandle) {
+    app.state::<sidecar::Services>().stop_all();
+}
+
 #[tauri::command]
 fn is_desktop_mode() -> bool {
     true
@@ -80,6 +88,7 @@ pub fn run() {
             desktop_io::save_download,
             desktop_io::reveal_download,
             kill_application,
+            stop_services,
             is_desktop_mode
         ])
         .setup(|app| {
