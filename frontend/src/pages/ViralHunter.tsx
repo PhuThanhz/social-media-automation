@@ -90,7 +90,9 @@ export interface HuntedPost {
   shares: number;
   viralScore: number;
   isViral: boolean;
-  platform: 'THREADS' | 'FACEBOOK' | 'TIKTOK';
+  platform: 'THREADS' | 'FACEBOOK' | 'TIKTOK' | 'NEWS' | 'YOUTUBE' | 'REDDIT';
+  title?: string;
+  views?: number;
   originalCaption?: string;
   aiRewritten?: boolean;
   sourceGroup?: string;
@@ -545,7 +547,7 @@ export default function ViralHunter() {
 
   // Search by Keyword Controls (Direct Posts Hunt)
   const [keyword, setKeyword] = useState('');
-  const [platformFilter, setPlatformFilter] = useState<'ALL' | 'THREADS' | 'FACEBOOK' | 'TIKTOK'>('ALL');
+  const [platformFilter, setPlatformFilter] = useState<'ALL' | 'THREADS' | 'FACEBOOK' | 'TIKTOK' | 'NEWS' | 'YOUTUBE' | 'REDDIT'>('ALL');
   const [limit, setLimit] = useState<number>(20);
   const [minReactionsFilter, setMinReactionsFilter] = useState<number>(20);
   const [mediaFilter, setMediaFilter] = useState<'ALL' | 'MEDIA_ONLY' | 'IMAGE_ONLY' | 'VIDEO_ONLY'>('MEDIA_ONLY');
@@ -1126,7 +1128,9 @@ export default function ViralHunter() {
       }
 
       // TikTok Task
-      if (platformFilter === 'ALL' || platformFilter === 'TIKTOK' || customTargetUrl.includes('tiktok.com')) {
+      // TikTok chỉ tìm theo kênh: chạy khi chọn TikTok, dán link tiktok, hoặc từ khoá dạng @kênh
+      const tiktokHandleLike = /^@[\w.]{2,}$/.test(q);
+      if (platformFilter === 'TIKTOK' || customTargetUrl.includes('tiktok.com') || (platformFilter === 'ALL' && tiktokHandleLike)) {
         const targetHandle = customTargetUrl.includes('tiktok.com') ? customTargetUrl.trim() : q;
         if (targetHandle) {
           tasks.push(
@@ -1172,6 +1176,26 @@ export default function ViralHunter() {
               })
           );
         }
+      }
+
+      // Báo / YouTube / Reddit theo từ khoá (máy chủ tự đọc, không cần worker hay nick)
+      const webPlatforms = (['NEWS', 'YOUTUBE', 'REDDIT'] as const).filter((p) => platformFilter === 'ALL' || platformFilter === p);
+      if (q && !customTargetUrl.trim() && webPlatforms.length > 0) {
+        tasks.push(
+          api
+            .post('/tools/hunt-keyword-web', { keyword: q, platforms: webPlatforms, limit: platformFilter === 'ALL' ? Math.ceil(limit / 2) : limit }, { timeout: 60000 })
+            .then((res) => {
+              const errs = Object.values(res.data?.errors || {}) as string[];
+              const items = Array.isArray(res.data?.items) ? (res.data.items as HuntedPost[]) : [];
+              if (items.length === 0 && errs.length > 0) errors.push(`Săn bài lỗi: ${errs[0]}`);
+              return items.map((it) => ({ ...it, mediaUrls: it.mediaUrls || [] }));
+            })
+            .catch((e) => {
+              console.warn('Lỗi săn Báo/YouTube/Reddit:', e.message);
+              errors.push(huntErrorText(e));
+              return [];
+            })
+        );
       }
 
       const results = await Promise.all(tasks);
@@ -2581,8 +2605,11 @@ export default function ViralHunter() {
               <div className="shrink-0 flex items-center p-1 rounded-xl bg-slate-900/80 border border-slate-800 gap-1">
                 {[
                   { label: 'Tất cả', value: 'ALL' },
-                  { label: 'Threads', value: 'THREADS' },
+                  { label: 'Báo', value: 'NEWS' },
                   { label: 'Facebook', value: 'FACEBOOK' },
+                  { label: 'Threads', value: 'THREADS' },
+                  { label: 'YouTube', value: 'YOUTUBE' },
+                  { label: 'Reddit', value: 'REDDIT' },
                   { label: 'TikTok', value: 'TIKTOK' },
                 ].map((item) => (
                   <button
@@ -3238,10 +3265,10 @@ export default function ViralHunter() {
                           }}
                         />
                         <Tag
-                          color={post.sourcePlatform === 'REDDIT' ? 'orange' : post.platform === 'THREADS' ? 'purple' : post.platform === 'TIKTOK' ? 'magenta' : 'blue'}
+                          color={post.sourcePlatform === 'REDDIT' || post.platform === 'REDDIT' ? 'orange' : post.platform === 'THREADS' ? 'purple' : post.platform === 'TIKTOK' ? 'magenta' : post.platform === 'YOUTUBE' ? 'red' : post.platform === 'NEWS' ? 'cyan' : 'blue'}
                           className="!text-xs !px-2 !py-0.5 font-bold border-none"
                         >
-                          {post.sourcePlatform === 'REDDIT' ? `Reddit ${post.subreddit || ''}` : post.platform === 'THREADS' ? 'Threads' : post.platform === 'TIKTOK' ? 'TikTok' : 'Facebook'}
+                          {post.sourcePlatform === 'REDDIT' || post.platform === 'REDDIT' ? `Reddit ${post.subreddit || ''}` : post.platform === 'THREADS' ? 'Threads' : post.platform === 'TIKTOK' ? 'TikTok' : post.platform === 'YOUTUBE' ? 'YouTube' : post.platform === 'NEWS' ? `Báo${post.author ? ` · ${post.author}` : ''}` : 'Facebook'}
                         </Tag>
                         {post.isAlreadyImported ? (
                           <Tag color="error" className="!text-xs !px-2 !py-0.5 font-bold">
