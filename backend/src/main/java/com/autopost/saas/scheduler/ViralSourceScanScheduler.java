@@ -16,4 +16,10 @@ public class ViralSourceScanScheduler {
     public void tick() {
         scanService.runIfDue();
     }
+
+    /** Báo (RSS + tin theo từ khoá) quét riêng mỗi 10 phút — tin mới vào hộp sau ~10 phút thay vì chờ lịch tuyến. */
+    @Scheduled(fixedDelay = 600_000, initialDelay = 90_000)
+    public void newsTick() {
+        scanService.runNewsFast();
+    }
 }

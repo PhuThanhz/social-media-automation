@@ -40,6 +40,11 @@ interface InboxPost {
   inboxId: number;
   url: string;
   caption?: string;
+  /** Bài báo đã cào sẵn toàn văn lúc quét (máy chủ) */
+  content?: string;
+  sapo?: string;
+  fullText?: boolean;
+  wordCount?: number;
   author?: string;
   sourceGroup?: string;
   sourceId?: number | null;
@@ -786,12 +791,14 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       return {
         url: p.url,
         title: firstLine.slice(0, 200),
-        content: p.caption || '',
+        content: p.fullText && p.content ? p.content : p.caption || '',
+        sapo: p.fullText ? p.sapo : undefined,
         source: p.sourceGroup || '',
         images,
         coverImage: images[0],
         // Bài báo: để Studio tự cào toàn văn + đủ ảnh từ link; bài mạng xã hội đã có sẵn nội dung
-        preScraped: p.kind !== 'NEWS',
+        // Bài báo đã cào sẵn toàn văn lúc quét → Studio dùng luôn, không mở trình duyệt cào lại
+        preScraped: p.kind !== 'NEWS' || !!(p.fullText && p.content),
         isVideo,
         // Tuyến có kênh Studio → bài vào Studio đã gán sẵn khung/logo/màu của kênh đó
         channelId: lane?.studioChannelId || undefined,

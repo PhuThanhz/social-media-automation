@@ -151,11 +151,39 @@ public class RssFeedService {
         return m.find() ? m.group(1) : null;
     }
 
+    /** Dấu phiên bản feed lần trước (ETag / Last-Modified) để hỏi "có gì mới không" — báo trả 304 thì không tải lại. */
+    private final Map<String, String[]> validators = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Như fetch() nhưng hỏi có điều kiện: feed không đổi từ lần trước → trả danh sách rỗng ngay (gần như không tốn gì).
+     * Dùng cho vòng quét báo nhanh vài phút một lần.
+     */
+    public List<Map<String, Object>> fetchIfChanged(String feedUrl, int limit) throws Exception {
+        String[] v = validators.get(feedUrl);
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(feedUrl)).timeout(Duration.ofSeconds(20))
+                .header("User-Agent", UA)
+                .header("Accept", "application/rss+xml, application/xml, text/xml, */*");
+        if (v != null && v[0] != null) b.header("If-None-Match", v[0]);
+        if (v != null && v[1] != null) b.header("If-Modified-Since", v[1]);
+        HttpResponse<byte[]> res = http.send(b.GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        if (res.statusCode() == 304) return List.of();
+        if (res.statusCode() == 403 || res.statusCode() == 429) return fetch(feedUrl, limit);
+        if (res.statusCode() >= 400) throw new IllegalStateException("Báo trả lỗi HTTP " + res.statusCode());
+        String etag = res.headers().firstValue("ETag").orElse(null);
+        String lastMod = res.headers().firstValue("Last-Modified").orElse(null);
+        if (etag != null || lastMod != null) validators.put(feedUrl, new String[]{etag, lastMod});
+        return parseFeed(feedUrl, res, limit);
+    }
+
     public List<Map<String, Object>> fetch(String feedUrl, int limit) throws Exception {
         HttpResponse<byte[]> res = sendFeed(feedUrl, UA);
         // Vài báo (VOV…) chặn UA giả Chrome vì lệch dấu vân tay TLS — UA trình đọc RSS thì cho qua.
         if (res.statusCode() == 403 || res.statusCode() == 429) res = sendFeed(feedUrl, FEED_UA);
         if (res.statusCode() >= 400) throw new IllegalStateException("Báo trả lỗi HTTP " + res.statusCode());
+        return parseFeed(feedUrl, res, limit);
+    }
+
+    private List<Map<String, Object>> parseFeed(String feedUrl, HttpResponse<byte[]> res, int limit) {
         String xml = new String(res.body(), StandardCharsets.UTF_8);
         String site = defaultName(feedUrl).split(" · ")[0];
         // RSSHub (Facebook/TikTok/Instagram/Telegram…): tên nguồn = tiêu đề kênh, không phải "localhost"
