@@ -154,8 +154,7 @@ public class SourceTemplateService {
                         .autoScan(bool(l.get("autoScan"), true))
                         .sortOrder(++sortOrder)
                         .build();
-                // Lịch quét riêng: đếm từ lúc nạp, không quét dồn ngay khi vừa cài
-                if (lane.getScanIntervalHours() != null) lane.setLastScanAt(LocalDateTime.now());
+                // lastScanAt để trống → vòng tự quét kéo bài ngay sau khi nạp, khách mở app là có bài
                 lane = laneRepository.save(lane);
                 laneByName.put(key(name), lane);
                 lanesAdded++;
