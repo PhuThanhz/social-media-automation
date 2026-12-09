@@ -135,6 +135,19 @@ type OriginFilter = 'ALL' | 'VN' | 'FOREIGN';
 const TOP_OUTLETS = /(vnexpress|tuoitre|thanhnien|dantri|vietnamnet|vov\.vn|nhandan|baochinhphu|vtv\.vn|bbc\.|nytimes|reuters|apnews|cnn\.com|bloomberg|nikkei|technologyreview|openai\.com|deepmind|blog\.google)/i;
 const TRUST_LABELS: Record<number, string> = { 5: 'Rất tin cậy', 4: 'Tin cậy', 3: 'Bình thường', 2: 'Ít tin cậy', 1: 'Không tin cậy' };
 const TRUST_WEIGHT: Record<number, number> = { 1: 0.4, 2: 0.7, 3: 1, 4: 1.4, 5: 2 };
+/** Nhóm loại nguồn cho danh sách bên trái (thứ tự = thứ tự hiển thị) */
+const SOURCE_GROUP_ORDER = ['Tin theo từ khoá', 'Báo trong nước', 'Facebook', 'Threads', 'TikTok', 'YouTube', 'Instagram', 'Báo nước ngoài', 'Reddit'];
+const sourceGroupOf = (s: { type?: string; url: string; category?: string | null }) => {
+  const kind = sourceKindLabel(s.type, s.url);
+  if (kind === 'Tin theo từ khoá' || kind === 'Xu hướng Google') return 'Tin theo từ khoá';
+  if (kind === 'Fanpage' || kind === 'Group' || kind === 'Facebook') return 'Facebook';
+  if (kind === 'Báo') return s.category === 'Báo nước ngoài' ? 'Báo nước ngoài' : 'Báo trong nước';
+  return kind;
+};
+const groupRank = (k: string) => {
+  const i = SOURCE_GROUP_ORDER.indexOf(k);
+  return i < 0 ? SOURCE_GROUP_ORDER.length : i;
+};
 const isSourceErr = (s: { lastScanStatus?: string | null }) => !!s.lastScanStatus && s.lastScanStatus !== 'OK';
 /** Chưa chấm thì đoán: báo lớn 5, báo RSS khác 4, còn lại (fanpage, group, Threads, tin theo từ khoá…) 3 */
 const trustOfSource = (s?: { trust?: number | null; url?: string; type?: string } | null) => {
@@ -284,7 +297,8 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
   const [originFilter, setOriginFilter] = useState<OriginFilter>('ALL');
   const [sourceQuery, setSourceQuery] = useState('');
-  const [openSourceGroups, setOpenSourceGroups] = useState<Set<string>>(new Set());
+  const [toggledSourceGroups, setToggledSourceGroups] = useState<Set<string>>(new Set());
+  useEffect(() => setToggledSourceGroups(new Set()), [laneFilter]);
   /** Bài = lưới từng bài; HOT = gộp sự kiện nhiều nguồn cùng đưa, xếp theo độ hot. */
   const [view, setView] = useState<'POSTS' | 'HOT'>('POSTS');
   const [hotEvents, setHotEvents] = useState<HotEvent[]>([]);
@@ -1150,18 +1164,24 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     ...lanes.map((l) => ({ key: String(l.id), name: l.name, lane: l })),
     ...(hasUnassigned ? [{ key: NO_LANE, name: 'Chưa xếp tuyến' }] : []),
   ];
-  // "Tất cả" (không gõ tìm): gom nguồn theo tuyến thành nhóm gập/mở, mặc định gập
-  const groupedSources =
-    laneFilter === 'ALL' && !sourceQuery.trim()
-      ? laneRows
-          .map((r) => {
-            const items = laneSources.filter((s) => laneOfSource(s) === r.key);
-            return { key: r.key, name: r.name, items, errors: items.filter(isSourceErr).length };
-          })
-          .filter((g) => g.items.length > 0)
-      : null;
+  // Gom nguồn theo LOẠI (báo trong nước, Facebook, Threads…) — tuyến đã có danh sách riêng ở trên.
+  // "Tất cả": mặc định gập; trong một tuyến: mặc định mở. Đang gõ tìm thì hiện phẳng.
+  const groupedSources = srcQ
+    ? null
+    : (() => {
+        const map = new Map<string, Source[]>();
+        laneSources.forEach((s) => {
+          const k = sourceGroupOf(s);
+          if (!map.has(k)) map.set(k, []);
+          map.get(k)!.push(s);
+        });
+        return [...map.entries()]
+          .sort((a, b) => groupRank(a[0]) - groupRank(b[0]))
+          .map(([key, items]) => ({ key, name: key, items, errors: items.filter(isSourceErr).length }));
+      })();
+  const isGroupOpen = (key: string) => (laneFilter === 'ALL' ? toggledSourceGroups.has(key) : !toggledSourceGroups.has(key));
   const toggleSourceGroup = (key: string) =>
-    setOpenSourceGroups((prev) => {
+    setToggledSourceGroups((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -1254,7 +1274,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
           <div className="ch-sources">
             {groupedSources
               ? groupedSources.map((g) => {
-                  const open = openSourceGroups.has(g.key);
+                  const open = isGroupOpen(g.key);
                   return (
                     <div key={g.key} className={`ch-src-group ${open ? 'is-open' : ''}`}>
                       <button type="button" className="ch-src-group-head" onClick={() => toggleSourceGroup(g.key)}>

@@ -17225,3 +17225,6 @@ body .ant-modal.apple-sheet-modal .ant-modal-content {
   white-space: nowrap;
 }
 .discover-groups-table .ant-table-thead > tr > th { white-space: nowrap; }
+.ch-src-group-head:focus,
+.ch-src-group-head:focus-visible { outline: none; box-shadow: none; border: 0; }
+.ch-src-group-head:focus-visible { background: rgba(255, 255, 255, .06); }
