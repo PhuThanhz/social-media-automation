@@ -491,6 +491,45 @@ public class GeminiService {
         }
     }
 
+    /**
+     * Tóm tắt nhanh một bài (Hộp bài): 1 câu "chuyện gì xảy ra" + 3–5 ý chính ngắn, tiếng Việt dễ hiểu.
+     * Trả JSON {"gist": "...", "points": ["..."]}.
+     */
+    public Map<String, Object> summarizeArticle(String title, String text, String apiKeyOverride) {
+        if (parseKeys(apiKeyOverride).isEmpty()) {
+            throw new IllegalStateException("Chưa có Gemini API key — nhập key ở mục Cấu hình AI.");
+        }
+        String body = text == null ? "" : text.replaceAll("\\s+", " ").trim();
+        if (body.length() > 9000) body = body.substring(0, 9000);
+        String prompt = "Tóm tắt bài dưới đây cho người đọc lướt, bằng tiếng Việt đơn giản, dễ hiểu. "
+                + "Chỉ dùng thông tin có trong bài, không bịa, không emoji, không markdown. "
+                + "Trả về JSON: {\"gist\": \"1 câu (tối đa 30 chữ) nói chuyện gì xảy ra / bài nói gì\", "
+                + "\"points\": [3 đến 5 ý chính, mỗi ý tối đa 25 chữ, ưu tiên con số, ai, ở đâu, kết quả, lời khuyên]}. "
+                + "Bài viết quảng cáo / PR thì câu gist nói rõ đây là bài giới thiệu sản phẩm gì.\n\n"
+                + "Tiêu đề: " + (title == null ? "" : title) + "\n\nNội dung:\n" + body;
+        Map<String, Object> req = Map.of(
+                "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
+                "generationConfig", Map.of("responseMimeType", "application/json")
+        );
+        String raw = postWithModelFallback(req, apiKeyOverride).trim()
+                .replaceAll("^```(?:json)?\\s*", "").replaceAll("\\s*```$", "");
+        try {
+            JsonNode node = objectMapper.readTree(raw);
+            if (node.isArray() && node.size() > 0) node = node.get(0);
+            List<String> points = new ArrayList<>();
+            for (JsonNode v : node.path("points")) {
+                String t = stripMarkdownAsterisks(v.asText("").trim());
+                if (!t.isBlank()) points.add(t);
+            }
+            Map<String, Object> out = new java.util.LinkedHashMap<>();
+            out.put("gist", stripMarkdownAsterisks(node.path("gist").asText("").trim()));
+            out.put("points", points);
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("AI trả về sai định dạng, thử lại: " + e.getMessage());
+        }
+    }
+
     /** Viết lại caption bằng Gemini, giữ nguyên ý nghĩa nhưng đổi cách diễn đạt hoàn toàn. */
     public String rewriteCaption(String originalCaption) {
         if (!isConfigured()) {

@@ -20,6 +20,7 @@ import {
   SettingOutlined,
   ShareAltOutlined,
   ThunderboltOutlined,
+  LoadingOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
@@ -68,6 +69,8 @@ interface InboxPost {
   title?: string;
   /** Tiêu đề đã dịch sang tiếng Việt (bài nước ngoài) */
   titleVi?: string;
+  /** Tóm tắt AI đã lưu trên máy chủ */
+  aiSummary?: { gist: string; points: string[] };
 }
 
 interface Source {
@@ -286,6 +289,36 @@ interface ContentHubProps {
 const JUNK_RE = /x[oổ] s[oố]|\bxs(mb|mn|mt|kt|td)\b|vietlott|soi c[aầ]u|l[oô] [dđ][eề]|d[uự] [dđ]o[aá]n x[oổ]|k[eế]t qu[aả] (power|mega)|xo so|xoso/i;
 const isJunkPost = (p: InboxPost) =>
   JUNK_RE.test(`${p.title || ''} ${(p.url || '').replace(/-/g, ' ')} ${(p.caption || '').slice(0, 200)}`);
+
+/**
+ * Tóm tắt nhanh không cần AI: chấm điểm từng câu theo độ phổ biến của các từ trong bài
+ * (câu chứa nhiều từ khoá lặp lại = câu ý chính), lấy 3 câu cao điểm nhất, giữ thứ tự gốc.
+ */
+const quickSummary = (p: InboxPost): string[] => {
+  const raw = p.content || p.caption || '';
+  if (raw.length < 300) return [];
+  const sapo = (p.sapo || '').trim();
+  // Tách theo đoạn trước (bỏ dòng ngắn như tên tác giả / địa danh), rồi tách câu chỉ khi sau dấu chấm là chữ HOA
+  // → không gãy ở tên viết tắt kiểu "bé H.", "TP.HCM", "9.12".
+  const sentences = raw
+    .split(/\n+/)
+    .map((x) => x.replace(/\s+/g, ' ').trim())
+    .filter((x) => x.length >= 40)
+    .flatMap((x) => x.split(/(?<=[.!?…])\s+(?=["“(]?\p{Lu})/u))
+    .map((x) => x.trim())
+    .filter((x) => x.length >= 40 && x.length <= 320 && /^["“(]?[\p{Lu}\d]/u.test(x) && /[.!?…"”)]$/.test(x) && !sapo.includes(x));
+  if (sentences.length < 4) return [];
+  const words = (x: string) => x.toLowerCase().match(/[\p{L}\d]+/gu) || [];
+  const freq = new Map<string, number>();
+  sentences.forEach((x) => new Set(words(x)).forEach((w) => w.length > 2 && freq.set(w, (freq.get(w) || 0) + 1)));
+  const scored = sentences.map((x, idx) => {
+    const ws = words(x).filter((w) => w.length > 2);
+    const score = ws.reduce((a, w) => a + ((freq.get(w) || 1) - 1), 0) / Math.max(6, ws.length)
+      + (/\d/.test(x) ? 0.6 : 0) + (idx < 3 ? 0.4 : 0);
+    return { x, idx, score };
+  });
+  return scored.sort((a, b) => b.score - a.score).slice(0, 3).sort((a, b) => a.idx - b.idx).map((s2) => s2.x);
+};
 
 const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps) => {
   const navigate = useNavigate();
@@ -1102,6 +1135,26 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     });
 
   /* ── Giao diện ── */
+  const [aiSums, setAiSums] = useState<Record<number, { gist: string; points: string[] }>>({});
+  const [summarizing, setSummarizing] = useState<number | null>(null);
+  const summarizeActive = async () => {
+    if (!active) return;
+    // Key trên máy (Cấu hình AI) nếu có; không có thì máy chủ dùng key của nó
+    const apiKey = getStoredGeminiKeys() || undefined;
+    const id = active.inboxId;
+    setSummarizing(id);
+    try {
+      const res = await api.post(`/viral-sources/inbox/${id}/summary`, { apiKey });
+      if (res.data?.success) setAiSums((m) => ({ ...m, [id]: res.data.summary }));
+      else message.error(res.data?.error || 'Không tóm tắt được');
+    } catch (e: any) {
+      message.error(e?.response?.data?.error || 'Không tóm tắt được');
+    } finally {
+      setSummarizing((cur) => (cur === id ? null : cur));
+    }
+  };
+  const activeAiSum = active ? aiSums[active.inboxId] || active.aiSummary : undefined;
+  const activeQuickSum = useMemo(() => (active && !activeAiSum ? quickSummary(active) : []), [active, activeAiSum]);
   const activeImages = active ? (active.images?.length ? active.images : active.previewCover ? [active.previewCover] : []) : [];
   const fanpageOptions = connections
     .filter((c) => !c.paused)
@@ -1584,6 +1637,29 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                       <CopyOutlined /> Sao chép link
                     </button>
                   </div>
+                  {(activeAiSum || activeQuickSum.length > 0 || (active.content || active.caption || '').length > 300) && (
+                    <div className="ch-sum">
+                      <div className="ch-sum-head">
+                        <span>{activeAiSum ? 'Tóm tắt (AI)' : 'Tóm tắt nhanh'}</span>
+                        {!activeAiSum && (
+                          <button type="button" onClick={summarizeActive} disabled={summarizing === active.inboxId}>
+                            {summarizing === active.inboxId ? <LoadingOutlined /> : <ThunderboltOutlined />}
+                            {summarizing === active.inboxId ? 'Đang tóm tắt…' : 'Tóm tắt bằng AI'}
+                          </button>
+                        )}
+                      </div>
+                      {activeAiSum ? (
+                        <>
+                          {activeAiSum.gist && <p className="ch-sum-gist">{activeAiSum.gist}</p>}
+                          <ul>{activeAiSum.points.map((x, k) => <li key={k}>{x}</li>)}</ul>
+                        </>
+                      ) : activeQuickSum.length > 0 ? (
+                        <ul>{activeQuickSum.map((x, k) => <li key={k}>{x}</li>)}</ul>
+                      ) : (
+                        <p className="ch-sum-empty">Bấm "Tóm tắt bằng AI" để lấy ý chính của bài.</p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className={`ch-preview-media ${active.kind === 'NEWS' ? 'is-news' : ''}`}>

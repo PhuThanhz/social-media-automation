@@ -389,6 +389,34 @@ public class ViralSourceController {
         return ResponseEntity.ok(Map.of("success", true, "titles", out));
     }
 
+    /** Tóm tắt 1 bài trong hộp bằng Gemini; lưu vào payload.aiSummary → mỗi bài chỉ gọi AI một lần. */
+    @PostMapping("/inbox/{id}/summary")
+    public ResponseEntity<?> summarize(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
+        ViralInboxItem it = inboxRepository.findById(id).orElse(null);
+        if (it == null) return ResponseEntity.ok(Map.of("success", false, "error", "Không tìm thấy bài"));
+        Map<String, Object> p;
+        try {
+            p = objectMapper.readValue(it.getPayload() == null ? "{}" : it.getPayload(), new TypeReference<Map<String, Object>>() {});
+        } catch (Exception e) {
+            return ResponseEntity.ok(Map.of("success", false, "error", "Dữ liệu bài lỗi"));
+        }
+        if (p.get("aiSummary") instanceof Map<?, ?> cached) return ResponseEntity.ok(Map.of("success", true, "summary", cached));
+        String sapo = str(p.get("sapo"));
+        String content = str(p.get("content"));
+        if (content == null) content = str(p.get("caption"));
+        String text = ((sapo == null ? "" : sapo + "\n") + (content == null ? "" : content)).trim();
+        if (text.length() < 80) return ResponseEntity.ok(Map.of("success", false, "error", "Bài quá ngắn, không cần tóm tắt"));
+        try {
+            Map<String, Object> sum = geminiService.summarizeArticle(str(p.get("title")), text, body == null ? null : str(body.get("apiKey")));
+            p.put("aiSummary", sum);
+            it.setPayload(objectMapper.writeValueAsString(p));
+            inboxRepository.save(it);
+            return ResponseEntity.ok(Map.of("success", true, "summary", sum));
+        } catch (Exception e) {
+            return ResponseEntity.ok(Map.of("success", false, "error", e.getMessage() == null ? "Không tóm tắt được" : e.getMessage()));
+        }
+    }
+
     /** Đánh dấu bài trong hộp: QUEUED (đã đưa vào Hàng đợi / Đăng tự động) hoặc DISMISSED (bỏ qua). */
     @PostMapping("/inbox/mark")
     public ResponseEntity<?> mark(@RequestBody Map<String, Object> body) {
