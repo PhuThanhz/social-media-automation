@@ -17072,3 +17072,4 @@ body .ant-modal.apple-sheet-modal .ant-modal-content {
 .sidebar-account-update { color: #ffd60a; }
 /* Một dòng, không xuống hàng (thẻ tài khoản hẹp) */
 .sidebar-account-role { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sidebar-account-role { font-size: 12px; color: rgba(235, 235, 245, .5); font-variant-numeric: tabular-nums; letter-spacing: .01em; }

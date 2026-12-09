@@ -516,13 +516,8 @@ const DashboardLayout = () => {
                 <span className="sidebar-account-who">
                   <span className="sidebar-account-name">{profileName}</span>
                   <span className="sidebar-account-role" title={appVersion.latest ? `Có bản ${appVersion.latest}, mở lại app để cập nhật` : undefined}>
-                    {appVersion.latest ? (
-                      <>
-                        {appVersion.label} <span className="sidebar-account-update">· có bản mới</span>
-                      </>
-                    ) : (
-                      roleLabel
-                    )}
+                    {isTauri() ? appVersion.label : roleLabel}
+                    {appVersion.latest && <span className="sidebar-account-update"> · có bản mới</span>}
                   </span>
                 </span>
                 <span className="sidebar-account-caret" aria-hidden="true">
