@@ -14,6 +14,7 @@ import {
   PlayCircleFilled,
   PlusOutlined,
   ReloadOutlined,
+  RightOutlined,
   SearchOutlined,
   SettingOutlined,
   ShareAltOutlined,
@@ -134,6 +135,7 @@ type OriginFilter = 'ALL' | 'VN' | 'FOREIGN';
 const TOP_OUTLETS = /(vnexpress|tuoitre|thanhnien|dantri|vietnamnet|vov\.vn|nhandan|baochinhphu|vtv\.vn|bbc\.|nytimes|reuters|apnews|cnn\.com|bloomberg|nikkei|technologyreview|openai\.com|deepmind|blog\.google)/i;
 const TRUST_LABELS: Record<number, string> = { 5: 'Rất tin cậy', 4: 'Tin cậy', 3: 'Bình thường', 2: 'Ít tin cậy', 1: 'Không tin cậy' };
 const TRUST_WEIGHT: Record<number, number> = { 1: 0.4, 2: 0.7, 3: 1, 4: 1.4, 5: 2 };
+const isSourceErr = (s: { lastScanStatus?: string | null }) => !!s.lastScanStatus && s.lastScanStatus !== 'OK';
 /** Chưa chấm thì đoán: báo lớn 5, báo RSS khác 4, còn lại (fanpage, group, Threads, tin theo từ khoá…) 3 */
 const trustOfSource = (s?: { trust?: number | null; url?: string; type?: string } | null) => {
   if (!s) return 3;
@@ -281,6 +283,8 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   const [query, setQuery] = useState('');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
   const [originFilter, setOriginFilter] = useState<OriginFilter>('ALL');
+  const [sourceQuery, setSourceQuery] = useState('');
+  const [openSourceGroups, setOpenSourceGroups] = useState<Set<string>>(new Set());
   /** Bài = lưới từng bài; HOT = gộp sự kiện nhiều nguồn cùng đưa, xếp theo độ hot. */
   const [view, setView] = useState<'POSTS' | 'HOT'>('POSTS');
   const [hotEvents, setHotEvents] = useState<HotEvent[]>([]);
@@ -840,10 +844,13 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   }, [posts]);
 
   // Nguồn tiếng Việt lên đầu, nguồn nước ngoài xuống cuối; trong từng nhóm nguồn tin cậy cao lên trước
+  const srcQ = sourceQuery.trim().toLowerCase();
   const laneSources = sources
     .filter((s) => laneFilter === 'ALL' || laneOfSource(s) === laneFilter)
-    .map((s, i) => ({ s, i, f: s.category === 'Báo nước ngoài' ? 1 : 0, t: trustOfSource(s) }))
-    .sort((a, b) => a.f - b.f || b.t - a.t || a.i - b.i)
+    .filter((s) => !srcQ || `${s.name} ${s.url}`.toLowerCase().includes(srcQ))
+    // Nguồn lỗi lên đầu (để thấy mà sửa) → nguồn Việt → tin cậy cao
+    .map((s, i) => ({ s, i, e: isSourceErr(s) ? 0 : 1, f: s.category === 'Báo nước ngoài' ? 1 : 0, t: trustOfSource(s) }))
+    .sort((a, b) => a.e - b.e || a.f - b.f || b.t - a.t || a.i - b.i)
     .map((x) => x.s);
   const hasUnassigned = sources.some((s) => !s.laneId) || (countByLane[NO_LANE] || 0) > 0;
 
@@ -1082,10 +1089,85 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     }));
   const queueLane = queueTarget ? laneOfList(queueTarget) : null;
 
+  const renderSource = (s: Source) => {
+  const isErr = s.lastScanStatus && s.lastScanStatus !== 'OK';
+  return (
+    <div key={s.id} className={`ch-source ${sourceFilter === s.id ? 'is-active' : ''}`}>
+      <button type="button" className="ch-source-main" onClick={() => setSourceFilter(sourceFilter === s.id ? null : s.id)} title={s.lastScanError ? `${s.name}\nLỗi quét: ${s.lastScanError}` : s.name}>
+        <span className="ch-source-logo">
+          <SourceLogo url={s.url} type={s.type} logoUrl={s.logoUrl} name={s.name} size={26} />
+          <i className={`ch-dot ${isErr ? 'is-err' : s.autoScan ? 'is-ok' : ''}`} />
+        </span>
+        {/* "Báo · Chuyên mục": tên báo dòng trên, chuyên mục dòng dưới → các mục cùng báo không bị trông giống hệt nhau */}
+        <span className="ch-source-name">
+          {s.name.includes(' · ') ? s.name.slice(0, s.name.lastIndexOf(' · ')) : s.name}
+          <span className={`ch-trust is-${trustOfSource(s)}`} title={`Độ tin cậy ${trustOfSource(s)}/5 · ${TRUST_LABELS[trustOfSource(s)]}${s.trust ? '' : ' (app tự chọn)'}`}>{trustOfSource(s)}</span>
+        </span>
+        <span className="ch-source-meta">
+          {s.name.includes(' · ') ? <span className="ch-source-section">{s.name.slice(s.name.lastIndexOf(' · ') + 3)}</span> : sourceKindLabel(s.type, s.url)}
+          {countBySource[s.id] ? <> · <b>{fmt(countBySource[s.id])}</b> bài</> : null}
+          {s.lastScannedAt ? ` · ${dayjs(s.lastScannedAt).isSame(dayjs(), 'day') ? dayjs(s.lastScannedAt).format('HH:mm') : dayjs(s.lastScannedAt).format('DD/MM')}` : ''}
+        </span>
+      </button>
+      <Dropdown
+        trigger={['click']}
+        menu={{
+          items: [
+            { key: 'scan', icon: <ReloadOutlined />, label: 'Quét nguồn này ngay' },
+            { key: 'open', icon: <ExportOutlined />, label: 'Mở link nguồn' },
+            { type: 'divider' },
+            {
+              key: 'lane',
+              label: 'Chuyển sang tuyến',
+              children: [
+                ...lanes.map((l) => ({ key: `lane:${l.id}`, label: l.name, disabled: s.laneId === l.id })),
+                { key: `lane:${NO_LANE}`, label: 'Chưa xếp tuyến', disabled: !s.laneId },
+              ],
+            },
+            {
+              key: 'trust',
+              label: `Độ tin cậy · ${trustOfSource(s)}/5`,
+              children: [
+                ...[5, 4, 3, 2, 1].map((t) => ({ key: `trust:${t}`, label: `${t} · ${TRUST_LABELS[t]}`, disabled: s.trust === t })),
+                { key: 'trust:auto', label: 'Để app tự chọn', disabled: !s.trust },
+              ],
+            },
+          ],
+          onClick: ({ key }) => {
+            if (key === 'scan') scanOne(s);
+            else if (key === 'open') window.open(s.url.startsWith('http') ? s.url : `https://www.reddit.com/${s.url}`, '_blank', 'noopener');
+            else if (key.startsWith('lane:')) moveSourceToLane(s, key.slice(5));
+            else if (key.startsWith('trust:')) setSourceTrust(s, key === 'trust:auto' ? null : Number(key.slice(6)));
+          },
+        }}
+      >
+        <Button type="text" size="small" className="ch-source-more" icon={<EllipsisOutlined />} />
+      </Dropdown>
+    </div>
+  );
+  };
   const laneRows: { key: string; name: string; lane?: Lane }[] = [
     ...lanes.map((l) => ({ key: String(l.id), name: l.name, lane: l })),
     ...(hasUnassigned ? [{ key: NO_LANE, name: 'Chưa xếp tuyến' }] : []),
   ];
+  // "Tất cả" (không gõ tìm): gom nguồn theo tuyến thành nhóm gập/mở, mặc định gập
+  const groupedSources =
+    laneFilter === 'ALL' && !sourceQuery.trim()
+      ? laneRows
+          .map((r) => {
+            const items = laneSources.filter((s) => laneOfSource(s) === r.key);
+            return { key: r.key, name: r.name, items, errors: items.filter(isSourceErr).length };
+          })
+          .filter((g) => g.items.length > 0)
+      : null;
+  const toggleSourceGroup = (key: string) =>
+    setOpenSourceGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
 
   return (
     <div className="ch">
@@ -1158,65 +1240,37 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
               </Tooltip>
             </span>
           </div>
+          {sources.length > 8 && (
+            <Input
+              allowClear
+              size="small"
+              className="ch-src-search"
+              prefix={<SearchOutlined />}
+              placeholder="Tìm nguồn"
+              value={sourceQuery}
+              onChange={(e) => setSourceQuery(e.target.value)}
+            />
+          )}
           <div className="ch-sources">
-            {laneSources.map((s) => {
-              const isErr = s.lastScanStatus && s.lastScanStatus !== 'OK';
-              return (
-                <div key={s.id} className={`ch-source ${sourceFilter === s.id ? 'is-active' : ''}`}>
-                  <button type="button" className="ch-source-main" onClick={() => setSourceFilter(sourceFilter === s.id ? null : s.id)} title={s.lastScanError ? `${s.name}\nLỗi quét: ${s.lastScanError}` : s.name}>
-                    <span className="ch-source-logo">
-                      <SourceLogo url={s.url} type={s.type} logoUrl={s.logoUrl} name={s.name} size={26} />
-                      <i className={`ch-dot ${isErr ? 'is-err' : s.autoScan ? 'is-ok' : ''}`} />
-                    </span>
-                    {/* "Báo · Chuyên mục": tên báo dòng trên, chuyên mục dòng dưới → các mục cùng báo không bị trông giống hệt nhau */}
-                    <span className="ch-source-name">
-                      {s.name.includes(' · ') ? s.name.slice(0, s.name.lastIndexOf(' · ')) : s.name}
-                      <span className={`ch-trust is-${trustOfSource(s)}`} title={`Độ tin cậy ${trustOfSource(s)}/5 · ${TRUST_LABELS[trustOfSource(s)]}${s.trust ? '' : ' (app tự chọn)'}`}>{trustOfSource(s)}</span>
-                    </span>
-                    <span className="ch-source-meta">
-                      {s.name.includes(' · ') ? <span className="ch-source-section">{s.name.slice(s.name.lastIndexOf(' · ') + 3)}</span> : sourceKindLabel(s.type, s.url)}
-                      {countBySource[s.id] ? <> · <b>{fmt(countBySource[s.id])}</b> bài</> : null}
-                      {s.lastScannedAt ? ` · ${dayjs(s.lastScannedAt).isSame(dayjs(), 'day') ? dayjs(s.lastScannedAt).format('HH:mm') : dayjs(s.lastScannedAt).format('DD/MM')}` : ''}
-                    </span>
-                  </button>
-                  <Dropdown
-                    trigger={['click']}
-                    menu={{
-                      items: [
-                        { key: 'scan', icon: <ReloadOutlined />, label: 'Quét nguồn này ngay' },
-                        { key: 'open', icon: <ExportOutlined />, label: 'Mở link nguồn' },
-                        { type: 'divider' },
-                        {
-                          key: 'lane',
-                          label: 'Chuyển sang tuyến',
-                          children: [
-                            ...lanes.map((l) => ({ key: `lane:${l.id}`, label: l.name, disabled: s.laneId === l.id })),
-                            { key: `lane:${NO_LANE}`, label: 'Chưa xếp tuyến', disabled: !s.laneId },
-                          ],
-                        },
-                        {
-                          key: 'trust',
-                          label: `Độ tin cậy · ${trustOfSource(s)}/5`,
-                          children: [
-                            ...[5, 4, 3, 2, 1].map((t) => ({ key: `trust:${t}`, label: `${t} · ${TRUST_LABELS[t]}`, disabled: s.trust === t })),
-                            { key: 'trust:auto', label: 'Để app tự chọn', disabled: !s.trust },
-                          ],
-                        },
-                      ],
-                      onClick: ({ key }) => {
-                        if (key === 'scan') scanOne(s);
-                        else if (key === 'open') window.open(s.url.startsWith('http') ? s.url : `https://www.reddit.com/${s.url}`, '_blank', 'noopener');
-                        else if (key.startsWith('lane:')) moveSourceToLane(s, key.slice(5));
-                        else if (key.startsWith('trust:')) setSourceTrust(s, key === 'trust:auto' ? null : Number(key.slice(6)));
-                      },
-                    }}
-                  >
-                    <Button type="text" size="small" className="ch-source-more" icon={<EllipsisOutlined />} />
-                  </Dropdown>
-                </div>
-              );
-            })}
-            {laneSources.length === 0 && <div className="ch-muted">Tuyến này chưa có nguồn. Dán link group/page vào ô phía trên để thêm.</div>}
+            {groupedSources
+              ? groupedSources.map((g) => {
+                  const open = openSourceGroups.has(g.key);
+                  return (
+                    <div key={g.key} className={`ch-src-group ${open ? 'is-open' : ''}`}>
+                      <button type="button" className="ch-src-group-head" onClick={() => toggleSourceGroup(g.key)}>
+                        <RightOutlined className="ch-src-group-caret" />
+                        <span className="ch-src-group-name">{g.name}</span>
+                        {g.errors > 0 && <span className="ch-src-group-err">{g.errors} lỗi</span>}
+                        <em>{g.items.length}</em>
+                      </button>
+                      {open && g.items.map(renderSource)}
+                    </div>
+                  );
+                })
+              : laneSources.map(renderSource)}
+            {laneSources.length === 0 && (
+              <div className="ch-muted">{srcQ ? `Không có nguồn nào khớp "${sourceQuery.trim()}".` : 'Tuyến này chưa có nguồn. Dán link group/page vào ô phía trên để thêm.'}</div>
+            )}
           </div>
 
           <div className="ch-scan">

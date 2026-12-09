@@ -25,8 +25,6 @@ import {
   PlayCircleOutlined,
   PictureOutlined,
   CopyOutlined,
-  UnorderedListOutlined,
-  AppstoreOutlined,
   FileTextOutlined,
   RocketOutlined,
   ThunderboltFilled,
@@ -220,210 +218,24 @@ const TRENDING_GROUP_KEYWORDS = [
   'Phim chiếu rạp',
 ];
 
-const INITIAL_GROUPS: DiscoveredGroup[] = [
-  // ── KHU VỰC CHUYÊN ĐỀ: PHIM & ĐIỆN ẢNH (Bí ý tưởng bấm cào ngay) ──
-  {
-    id: 'cuongphimreview',
-    name: 'Cuồng Phim Review (Fanpage)',
-    url: 'https://www.facebook.com/cuongphimreview',
-    memberLine: '520K người theo dõi',
-    postFreqLine: 'Đăng bài review liên tục hàng ngày',
-    privacy: 'Công khai',
-    memberCount: 520000,
-    qualityBadge: 'Fanpage Review Khủng',
-    qualityScore: 99,
-    category: 'PHIM',
-  },
-  {
-    id: 'chikhenphimhay',
-    name: 'Khen Phim Hay - Chê Phim Dở',
-    url: 'https://www.facebook.com/groups/chikhenphimhay',
-    memberLine: '310K thành viên',
-    postFreqLine: 'Thảo luận & review phim cực xôm',
-    privacy: 'Công khai',
-    memberCount: 310000,
-    qualityBadge: 'Nguồn Ý Tưởng Phim',
-    qualityScore: 98,
-    category: 'PHIM',
-  },
-  {
-    id: 'xemphimgixemvoi',
-    name: 'Xem phim gì? Xem với!',
-    url: 'https://www.facebook.com/groups/xemphimgixemvoi/',
-    memberLine: '280K thành viên',
-    postFreqLine: 'Hàng chục bài review mỗi ngày',
-    privacy: 'Công khai',
-    memberCount: 280000,
-    qualityBadge: 'Nguồn Ý Tưởng Phim',
-    qualityScore: 97,
-    category: 'PHIM',
-  },
-  {
-    id: '898364887623372',
-    name: 'Netflix Việt Nam Group',
-    url: 'https://www.facebook.com/groups/898364887623372',
-    memberLine: '195K thành viên',
-    postFreqLine: 'Cập nhật phim bộ & phim hot liên tục',
-    privacy: 'Công khai',
-    memberCount: 195000,
-    qualityBadge: 'Nguồn Ý Tưởng Phim',
-    qualityScore: 96,
-    category: 'PHIM',
-  },
-  {
-    id: 'w2wcartoon',
-    name: 'W2W - Cộng Đồng Cartoon Việt Nam',
-    url: 'https://www.facebook.com/groups/w2wcartoon',
-    memberLine: '150K thành viên',
-    postFreqLine: 'Phân tích cốt truyện & nhân vật',
-    privacy: 'Công khai',
-    memberCount: 150000,
-    qualityBadge: 'Nguồn Ý Tưởng Phim',
-    qualityScore: 95,
-    category: 'PHIM',
-  },
-  {
-    id: 'khenphim',
-    name: 'Khen Phim - Review phim chiếu rạp',
-    url: 'https://www.facebook.com/groups/khenphim',
-    memberLine: '206K thành viên',
-    postFreqLine: 'Chuyên review phim chiếu rạp & bom tấn',
-    privacy: 'Công khai',
-    memberCount: 206000,
-    postsPerDay: 15,
-    qualityBadge: 'Nguồn Ý Tưởng Phim',
-    qualityScore: 94,
-    category: 'PHIM',
-  },
-  {
-    id: '170281847022614',
-    name: 'Hội Mê Phim Chiếu Rạp',
-    url: 'https://www.facebook.com/groups/170281847022614',
-    memberLine: '120K thành viên',
-    postFreqLine: 'Ý kiến khán giả & review sau khi xem',
-    privacy: 'Công khai',
-    memberCount: 120000,
-    qualityBadge: 'Nguồn Ý Tưởng Phim',
-    qualityScore: 93,
-    category: 'PHIM',
-  },
-  {
-    id: 'VietnamCinemas',
-    name: 'Diễn Đàn Rạp Chiếu Phim Việt Nam',
-    url: 'https://www.facebook.com/groups/VietnamCinemas/',
-    memberLine: '95K thành viên',
-    postFreqLine: 'Doanh thu phòng vé, lịch chiếu & hậu trường',
-    privacy: 'Công khai',
-    memberCount: 95000,
-    qualityBadge: 'Nguồn Ý Tưởng Phim',
-    qualityScore: 95,
-    category: 'PHIM',
-  },
-  {
-    id: '352102219461769',
-    name: 'Cinema Hà Nội',
-    url: 'https://www.facebook.com/groups/352102219461769',
-    memberLine: 'Cộng đồng điện ảnh & phim ảnh',
-    postFreqLine: 'Thảo luận điện ảnh, review phim & phòng vé',
-    privacy: 'Công khai',
-    memberCount: 85000,
-    qualityBadge: 'Nguồn Ý Tưởng Phim',
-    qualityScore: 95,
-    category: 'PHIM',
-  },
-  {
-    id: 'film.factoryyy',
-    name: 'FILM FACTORY (Kênh TikTok Review Phim)',
-    url: 'https://www.tiktok.com/@film.factoryyy',
-    memberLine: '462.3K Follower • 61.5M Thích',
-    postFreqLine: 'Review phim chiếu rạp, bom tấn & tin điện ảnh',
-    privacy: 'TikTok Channel',
-    memberCount: 462300,
-    postsPerDay: 20,
-    qualityBadge: 'Kênh TikTok Triệu View',
-    qualityScore: 100,
-    category: 'PHIM',
-  },
-  {
-    id: 'phimtalk000',
-    name: 'PhimTalk (Kênh TikTok Review Phim)',
-    url: 'https://www.tiktok.com/@phimtalk000',
-    memberLine: '26.9K Follower • 6.7M Thích',
-    postFreqLine: 'Review phim bộ & tóm tắt điện ảnh',
-    privacy: 'TikTok Channel',
-    memberCount: 26900,
-    postsPerDay: 10,
-    qualityBadge: 'Kênh TikTok Hot',
-    qualityScore: 92,
-    category: 'PHIM',
-  },
-  {
-    id: '1688305138304584',
-    name: 'Review Phim Tổng Tài & Điện Ảnh',
-    url: 'https://www.facebook.com/groups/1688305138304584/',
-    memberLine: '646K thành viên',
-    postFreqLine: '90+ bài viết/ngày',
-    privacy: 'Công khai',
-    memberCount: 646000,
-    postsPerDay: 90,
-    qualityBadge: 'Siêu Group Khủng',
-    qualityScore: 100,
-    category: 'PHIM',
-  },
-  {
-    id: '2468185960043571',
-    name: 'Review Phim Hay Trọn Bộ (Mọt Phim)',
-    url: 'https://www.facebook.com/groups/2468185960043571/',
-    memberLine: '471K thành viên',
-    postFreqLine: '90+ bài viết/ngày',
-    privacy: 'Công khai',
-    memberCount: 471000,
-    postsPerDay: 90,
-    qualityBadge: 'Siêu Group Khủng',
-    qualityScore: 95,
-    category: 'PHIM',
-  },
-  // ── KHU VỰC CHUYÊN ĐỀ: THÚ CƯNG / CHÓ MÈO ──
-  {
-    id: 'daomeo_official',
-    name: 'ĐẢO MÈO (Cộng đồng Đảo Mèo lớn nhất)',
-    url: 'https://www.facebook.com/groups/daomeo/',
-    memberLine: '2.5M thành viên',
-    postFreqLine: 'Hàng trăm bài viết hot/ngày',
-    privacy: 'Công khai',
-    memberCount: 2500000,
-    postsPerDay: 150,
-    qualityBadge: 'Siêu Group Triệu Member',
-    qualityScore: 100,
-    category: 'PETS',
-  },
-  {
-    id: 'yeuchomeovn',
-    name: 'Đảo Mèo Đảo Chó (Cộng đồng thú cưng lớn nhất)',
-    url: 'https://www.facebook.com/groups/yeuchomeovn/',
-    memberLine: '706K thành viên',
-    postFreqLine: '70+ bài viết/ngày',
-    privacy: 'Công khai',
-    memberCount: 706000,
-    postsPerDay: 70,
-    qualityBadge: 'Top Cộng Đồng Lớn',
-    qualityScore: 99,
-    category: 'PETS',
-  },
-  {
-    id: 'nghienchomeo',
-    name: 'NGHIỆN CHÓ - MÈO',
-    url: 'https://www.facebook.com/groups/nghienchomeo/',
-    memberLine: '419K thành viên',
-    postFreqLine: '70+ bài viết/ngày',
-    privacy: 'Công khai',
-    memberCount: 419000,
-    postsPerDay: 70,
-    qualityBadge: 'Top Cộng Đồng Lớn',
-    qualityScore: 92,
-    category: 'PETS',
-  },
-];
+/** Số thành viên của nhóm: số đã có, hoặc đọc từ chữ ("646K thành viên", "1,2 Tr", "12.345 members"). Không đọc được → null. */
+const memberCountOf = (g: DiscoveredGroup): number | null => {
+  if (g.memberCount && g.memberCount > 0) return g.memberCount;
+  const m = (g.memberLine || '').match(/([\d.,]+)\s*(K|N|M|Tr|triệu|nghìn)?/i);
+  if (!m) return null;
+  const unit = (m[2] || '').toLowerCase();
+  if (!unit) {
+    const n = Number(m[1].replace(/[.,]/g, ''));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  const v = Number(m[1].replace(',', '.'));
+  if (!Number.isFinite(v)) return null;
+  return Math.round(v * (unit === 'k' || unit === 'n' || unit === 'nghìn' ? 1_000 : 1_000_000));
+};
+
+/** Chuẩn hoá link nhóm/page để so "đã thêm chưa" (bỏ www/m., dấu / cuối, tham số). */
+const normGroupUrl = (u: string) =>
+  (u || '').trim().toLowerCase().replace(/^https?:\/\/(www\.|m\.|web\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
 
 export const isPostInDateRange = (post: HuntedPost, range: 'ALL' | 'TODAY' | '3_DAYS' | '7_DAYS'): boolean => {
   if (range === 'ALL') return true;
@@ -548,15 +360,17 @@ export default function ViralHunter() {
   // Discover Groups State
   const [groupKeyword, setGroupKeyword] = useState('Review phim');
   const [groupLoading, setGroupLoading] = useState(false);
-  const [discoveredGroups, setDiscoveredGroups] = useState<DiscoveredGroup[]>(INITIAL_GROUPS);
-  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'PHIM' | 'PETS'>('ALL');
+  const [discoveredGroups, setDiscoveredGroups] = useState<DiscoveredGroup[]>([]);
   
   // Smart Filters for Discovered Groups
   const [groupMinMembers, setGroupMinMembers] = useState<number>(50000); // Mặc định chỉ lấy nhóm trên 50K TV
   const [filterSpamGroups, setFilterSpamGroups] = useState<boolean>(true); // Lọc bỏ nhóm tìm đồ lạc / cứu trợ / thanh lý
   const [publicOnly, setPublicOnly] = useState<boolean>(true); // Chỉ nhóm công khai
   const [groupSearchLimit, setGroupSearchLimit] = useState<number>(50); // Số lượng nhóm muốn quét: 25, 50, 80, 100
-  const [groupViewMode, setGroupViewMode] = useState<'TABLE' | 'GRID'>('TABLE'); // Mặc định Bảng tra cứu gọn gàng
+  // Tuyến + nguồn đã có (để "Thêm vào tuyến" và đánh dấu nhóm "Đã thêm")
+  const [hubLanes, setHubLanes] = useState<{ id: number; name: string }[]>([]);
+  const [hubSources, setHubSources] = useState<{ id: number; url: string; laneId?: number | null }[]>([]);
+  const [addingGroupUrl, setAddingGroupUrl] = useState<string | null>(null);
   const [quickTextModalOpen, setQuickTextModalOpen] = useState<boolean>(false);
 
   const [savedGroups, setSavedGroups] = useState<DiscoveredGroup[]>(() => {
@@ -686,16 +500,7 @@ export default function ViralHunter() {
     if (match) {
       return match[1].toUpperCase() + ' TV';
     }
-    return '150K TV';
-  };
-
-  const formatActivityDisplay = (g: DiscoveredGroup) => {
-    if (g.postsPerDay && g.postsPerDay > 0) {
-      return `${g.postsPerDay}+ bài/ngày`;
-    }
-    const clean = (g.postFreqLine || '').replace(/^Công khai\s*[·•]\s*|bài viết\//gi, '').trim();
-    if (clean) return clean.includes('ngày') ? clean : `${clean}/ngày`;
-    return 'Rất sôi nổi';
+    return '—';
   };
 
   // Handle Search Groups by Keyword
@@ -708,8 +513,6 @@ export default function ViralHunter() {
     if (overrideKw !== undefined) {
       setGroupKeyword(overrideKw);
     }
-    // Tự động bỏ lọc chuyên đề để hiển thị toàn bộ kết quả tìm kiếm mới
-    setCategoryFilter('ALL');
 
     const currentLimit = overrideLimit || groupSearchLimit;
     setGroupLoading(true);
@@ -810,23 +613,15 @@ export default function ViralHunter() {
   const filteredGroups = useMemo(() => {
     let list = [...discoveredGroups];
 
-    // Chỉ áp dụng categoryFilter khi đang xem danh sách mẫu (INITIAL_GROUPS)
-    if (categoryFilter !== 'ALL' && discoveredGroups === INITIAL_GROUPS) {
-      list = list.filter((g) => g.category === categoryFilter);
+    if (publicOnly) {
+      list = list.filter((g) => !g.privacy || /công khai|public/i.test(g.privacy));
     }
 
-    if (publicOnly && categoryFilter === 'ALL') {
-      list = list.filter((g) => g.privacy === 'Công khai' || g.privacy === 'TikTok Channel');
-    }
-
-    if (groupMinMembers > 0 && categoryFilter === 'ALL') {
+    if (groupMinMembers > 0) {
+      // Nhóm không đọc được số thành viên vẫn giữ lại (không đoán bừa)
       list = list.filter((g) => {
-        if (g.memberCount && g.memberCount > 0) return g.memberCount >= groupMinMembers;
-        const line = g.memberLine || '';
-        if (groupMinMembers >= 100000) {
-          return line.includes('K') && !line.includes('1') && !line.includes('2') && !line.includes('3') && !line.includes('8,6K');
-        }
-        return true;
+        const n = memberCountOf(g);
+        return n === null || n >= groupMinMembers;
       });
     }
 
@@ -846,7 +641,48 @@ export default function ViralHunter() {
     });
 
     return list;
-  }, [discoveredGroups, groupMinMembers, filterSpamGroups, publicOnly, categoryFilter]);
+  }, [discoveredGroups, groupMinMembers, filterSpamGroups, publicOnly]);
+
+  // Nạp tuyến + nguồn khi mở Tìm nguồn mới
+  const loadHubSources = async () => {
+    try {
+      const [lanesRes, srcRes] = await Promise.all([api.get('/content-lanes'), api.get('/viral-sources')]);
+      setHubLanes(Array.isArray(lanesRes.data) ? lanesRes.data.map((l: any) => ({ id: l.id, name: l.name })) : []);
+      setHubSources(Array.isArray(srcRes.data) ? srcRes.data.map((s: any) => ({ id: s.id, url: s.url, laneId: s.laneId })) : []);
+    } catch {
+      /* chưa có tuyến → nút Thêm vào tuyến chỉ hiện "Chưa xếp tuyến" */
+    }
+  };
+  useEffect(() => {
+    if (hunterMode === 'DISCOVER_GROUPS') loadHubSources();
+  }, [hunterMode]);
+
+  const sourceByGroupUrl = useMemo(() => {
+    const m = new Map<string, { id: number; laneId?: number | null }>();
+    hubSources.forEach((s) => m.set(normGroupUrl(s.url), s));
+    return m;
+  }, [hubSources]);
+
+  const addGroupToLane = async (g: DiscoveredGroup, laneId: number | null) => {
+    setAddingGroupUrl(g.url);
+    try {
+      const res = await api.post('/viral-sources', {
+        url: g.url,
+        name: g.name,
+        type: /\/groups\//.test(g.url) ? 'GROUP' : 'PAGE',
+        laneId,
+        autoScan: true,
+      });
+      const saved = res.data;
+      setHubSources((prev) => [...prev.filter((x) => x.id !== saved?.id), { id: saved?.id, url: saved?.url || g.url, laneId }]);
+      const laneName = hubLanes.find((l) => l.id === laneId)?.name;
+      message.success(`Đã thêm "${g.name}" ${laneName ? `vào tuyến ${laneName}` : 'vào nguồn'} — sẽ tự quét ở lượt quét tới.`);
+    } catch (err: any) {
+      message.error(err?.response?.data?.error || 'Không thêm được nhóm vào nguồn.');
+    } finally {
+      setAddingGroupUrl(null);
+    }
+  };
 
   // Toggle Save Group into favorites
   const toggleSaveGroup = (group: DiscoveredGroup) => {
@@ -2181,21 +2017,6 @@ export default function ViralHunter() {
             {/* Thanh Bộ Lọc Chất Lượng Nhóm */}
             <div className="pt-2.5 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-4 flex-wrap">
-                <Segmented
-                  size="small"
-                  value={categoryFilter}
-                  onChange={(v) => {
-                    const val = v as typeof categoryFilter;
-                    setCategoryFilter(val);
-                    if (val === 'PHIM') setGroupKeyword('Review phim');
-                    if (val === 'PETS') setGroupKeyword('Yêu chó mèo');
-                  }}
-                  options={[
-                    { value: 'ALL', label: `Tất cả (${discoveredGroups.length})` },
-                    { value: 'PHIM', label: 'Phim ảnh' },
-                    { value: 'PETS', label: 'Thú cưng' },
-                  ]}
-                />
                 <div className="flex items-center gap-1.5">
                   <span className="text-slate-400">Quy mô:</span>
                   <Select
@@ -2774,322 +2595,133 @@ export default function ViralHunter() {
 
       {/* ────────── HIỂN THỊ KẾT QUẢ TÌM NHÓM CHẤT LƯỢNG (TRA CỨU NHANH) ────────── */}
       {hunterMode === 'DISCOVER_GROUPS' && (
-        <section className="space-y-4 mt-6">
-          {/* Thanh công cụ kết quả */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 sm:p-3.5 rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-white/10 shadow-lg">
-            <div className="flex items-center gap-3 flex-wrap">
-              <span className="text-sm font-semibold text-white">
-                {filteredGroups.length} nhóm{groupKeyword ? <span className="text-slate-400 font-normal"> · “{groupKeyword}”</span> : null}
-              </span>
-
-              {/* Chế độ xem: Bảng vs Thẻ */}
-              <div className="flex items-center gap-1 bg-slate-950/80 p-0.5 rounded-xl border border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setGroupViewMode('TABLE')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                    groupViewMode === 'TABLE'
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <UnorderedListOutlined /> Bảng
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGroupViewMode('GRID')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                    groupViewMode === 'GRID'
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <AppstoreOutlined /> Thẻ
-                </button>
+        <section className="space-y-3 mt-6">
+          {discoveredGroups.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-slate-900/80 backdrop-blur-xl px-6 py-10 text-center">
+              <div className="text-sm font-semibold text-white">Chưa có kết quả</div>
+              <div className="text-xs text-slate-400 mt-1.5">
+                Nhập từ khoá (hoặc bấm một gợi ý) rồi bấm <b className="text-slate-200">Tìm nhóm</b>. App dùng nick{' '}
+                {activeCookieAcc?.pageName ? <b className="text-slate-200">{activeCookieAcc.pageName}</b> : 'đang chọn'} để tìm trên Facebook, mất khoảng 30–60 giây.
               </div>
             </div>
+          ) : (
+            <>
+              {/* Thanh kết quả */}
+              <div className="flex items-center justify-between gap-3 px-1">
+                <span className="text-sm font-semibold text-white">
+                  {filteredGroups.length} nhóm{groupKeyword ? <span className="text-slate-400 font-normal"> · “{groupKeyword}”</span> : null}
+                </span>
+                <Dropdown
+                  trigger={['click']}
+                  menu={{
+                    items: [
+                      { key: 'excel', icon: <FileExcelOutlined />, label: 'Tải file Excel', onClick: handleExportExcelFile },
+                      { key: 'copy', icon: <CopyOutlined />, label: 'Chép tên + link', onClick: handleCopyGroupsList },
+                      { key: 'sheets', icon: <ShareAltOutlined />, label: 'Chép dạng bảng (dán Sheets)', onClick: handleCopyGroupsExcel },
+                      { key: 'text', icon: <FileTextOutlined />, label: 'Xem dạng văn bản', onClick: () => setQuickTextModalOpen(true) },
+                    ],
+                  }}
+                >
+                  <Button size="small" icon={<FileExcelOutlined />}>Xuất danh sách</Button>
+                </Dropdown>
+              </div>
 
-            {/* Xuất danh sách nhóm: gộp 4 nút thành 1 menu */}
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: [
-                  { key: 'excel', icon: <FileExcelOutlined />, label: 'Tải file Excel', onClick: handleExportExcelFile },
-                  { key: 'copy', icon: <CopyOutlined />, label: 'Chép tên + link', onClick: handleCopyGroupsList },
-                  { key: 'sheets', icon: <ShareAltOutlined />, label: 'Chép dạng bảng (dán Sheets)', onClick: handleCopyGroupsExcel },
-                  { key: 'text', icon: <FileTextOutlined />, label: 'Xem dạng văn bản', onClick: () => setQuickTextModalOpen(true) },
-                ],
-              }}
-            >
-              <Button size="middle" icon={<FileExcelOutlined />}>Xuất danh sách</Button>
-            </Dropdown>
-          </div>
-
-          {/* ── CHẾ ĐỘ 1: BẢNG TRA CỨU NHANH (FROSTED GLASS TABLE) ── */}
-          {groupViewMode === 'TABLE' ? (
-            <div className="rounded-2xl border border-white/10 bg-slate-900/80 backdrop-blur-xl overflow-hidden shadow-2xl">
-              <Table<DiscoveredGroup>
-                dataSource={filteredGroups}
-                rowKey={(record) => record.url || record.id}
-                pagination={{
-                  pageSize: 25,
-                  showSizeChanger: true,
-                  pageSizeOptions: ['25', '50', '80', '100'],
-                  className: '!px-4 !py-3 !mb-0 text-slate-400 font-medium',
-                }}
-                scroll={{ x: 860 }}
-                className="lookup-groups-table"
-                columns={[
-                  {
-                    title: '#',
-                    key: 'stt',
-                    width: 55,
-                    align: 'center',
-                    render: (_, __, idx) => (
-                      <span className="font-mono text-xs text-slate-400 font-semibold">
-                        #{idx + 1}
-                      </span>
-                    ),
-                  },
-                  {
-                    title: 'Nhóm',
-                    key: 'name',
-                    render: (_, record) => {
-                      const isSaved = savedGroups.some((g) => g.url === record.url || g.id === record.id);
-                      return (
-                        <div className="flex items-center gap-3 py-1">
-                          <div className="w-9 h-9 rounded-xl bg-slate-800/90 border border-white/10 shrink-0 overflow-hidden flex items-center justify-center">
-                            {record.avatar ? (
-                              <img src={record.avatar} alt={record.name} className="w-full h-full object-cover" />
-                            ) : (
-                              <TeamOutlined className="text-slate-400 text-sm" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
+              <div className="rounded-2xl border border-white/10 bg-slate-900/80 backdrop-blur-xl overflow-hidden">
+                <Table<DiscoveredGroup>
+                  dataSource={filteredGroups}
+                  rowKey={(record) => record.url || record.id}
+                  size="small"
+                  pagination={filteredGroups.length > 25 ? { pageSize: 25, showSizeChanger: false, className: '!px-4 !py-2 !mb-0' } : false}
+                  scroll={{ x: 640 }}
+                  className="lookup-groups-table discover-groups-table"
+                  columns={[
+                    {
+                      title: 'Nhóm',
+                      key: 'name',
+                      render: (_, record) => {
+                        const isSaved = savedGroups.some((g) => g.url === record.url || g.id === record.id);
+                        return (
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-8 h-8 rounded-lg bg-slate-800/90 border border-white/10 shrink-0 overflow-hidden flex items-center justify-center">
+                              {record.avatar ? (
+                                <img src={record.avatar} alt="" className="w-full h-full object-cover" />
+                              ) : (
+                                <TeamOutlined className="text-slate-400 text-sm" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
                               <a
                                 href={record.url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="font-bold text-white hover:text-blue-400 transition-colors text-sm line-clamp-1"
-                                title={record.name}
+                                className="font-semibold text-white hover:text-blue-400 text-[13px] line-clamp-1"
+                                title={record.url}
                               >
+                                {isSaved && <StarFilled className="text-amber-400 text-[11px] mr-1.5" />}
                                 {record.name}
                               </a>
-                              {isSaved && <StarFilled className="text-amber-400 text-xs shrink-0" />}
-                            </div>
-                            <div className="text-xs text-slate-400 mt-0.5">
-                              {[record.privacy || 'Công khai', record.category === 'PHIM' ? 'Phim' : record.category === 'PETS' ? 'Thú cưng' : null].filter(Boolean).join(' · ')}
+                              <div className="text-xs text-slate-400 mt-0.5 truncate">
+                                {[record.privacy || 'Công khai', record.postFreqLine].filter(Boolean).join(' · ')}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      );
+                        );
+                      },
                     },
-                  },
-                  {
-                    title: 'Link',
-                    key: 'url',
-                    render: (_, record) => (
-                      <div className="flex items-center gap-1.5 font-mono text-xs">
-                        <a
-                          href={record.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-slate-300 hover:text-blue-400 hover:underline transition-colors truncate max-w-[300px]"
-                          title={record.url}
-                        >
-                          {record.url}
-                        </a>
-                        <Tooltip title="Sao chép link này">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(record.url);
-                              message.success(`Đã chép link: ${record.url}`);
-                            }}
-                            className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors shrink-0"
-                          >
-                            <CopyOutlined className="text-xs" />
-                          </button>
-                        </Tooltip>
-                      </div>
-                    ),
-                  },
-                  {
-                    title: 'Thành viên',
-                    key: 'members',
-                    width: 140,
-                    sorter: (a, b) => (a.memberCount || 0) - (b.memberCount || 0),
-                    render: (_, record) => (
-                      <div className="font-mono">
-                        <span className="text-sm font-bold text-white tracking-tight">
-                          {formatMemberDisplay(record)}
-                        </span>
-                      </div>
-                    ),
-                  },
-                  {
-                    title: 'Thao Tác',
-                    key: 'actions',
-                    width: 170,
-                    align: 'right',
-                    render: (_, record) => {
-                      const isSaved = savedGroups.some((g) => g.url === record.url || g.id === record.id);
-                      return (
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Tooltip title={isSaved ? 'Bỏ lưu' : 'Lưu nhóm yêu thích'}>
-                            <button
-                              type="button"
-                              onClick={() => toggleSaveGroup(record)}
-                              className="w-8 h-8 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 flex items-center justify-center text-slate-400 hover:text-amber-400 transition-colors cursor-pointer"
-                            >
-                              {isSaved ? (
-                                <StarFilled className="text-amber-400 text-xs" />
-                              ) : (
-                                <StarOutlined className="text-xs" />
-                              )}
-                            </button>
-                          </Tooltip>
-
-                          <Tooltip title="Mở nhóm">
-                            <a
-                              href={record.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="w-8 h-8 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
-                            >
-                              <LinkOutlined className="text-xs" />
-                            </a>
-                          </Tooltip>
-
-                          <Button
-                            type="primary"
-                            size="small"
-                            onClick={() => handleScanPostsFromGroup(record)}
-                            className="bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs h-8 rounded-xl px-3"
-                          >
-                            Quét bài
-                          </Button>
-                        </div>
-                      );
+                    {
+                      title: 'Thành viên',
+                      key: 'members',
+                      width: 130,
+                      align: 'right',
+                      sorter: (a, b) => (memberCountOf(a) || 0) - (memberCountOf(b) || 0),
+                      render: (_, record) => <span className="text-[13px] font-semibold text-white">{formatMemberDisplay(record)}</span>,
                     },
-                  },
-                ]}
-              />
-            </div>
-          ) : (
-            /* ── CHẾ ĐỘ 2: THẺ LƯỚI (CLEAN SLATE CARDS) ── */
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredGroups.map((group, index) => {
-                const isSaved = savedGroups.some((g) => g.url === group.url || g.id === group.id);
-
-                return (
-                  <div
-                    key={group.url}
-                    className="p-4 rounded-xl bg-slate-900 border border-slate-700/80 hover:border-slate-600 transition-all flex flex-col justify-between space-y-3.5 shadow-xl"
-                  >
-                    {/* Card Top: Avatar + Rank + Name + Badges */}
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="relative shrink-0">
-                            <div className="w-11 h-11 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center overflow-hidden">
-                              {group.avatar ? (
-                                <img src={group.avatar} alt={group.name} className="w-full h-full object-cover" />
-                              ) : (
-                                <TeamOutlined className="text-slate-400 text-xl" />
-                              )}
-                            </div>
-                            <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md text-xs font-mono font-bold bg-slate-950 text-slate-200 border border-slate-700">
-                              #{index + 1}
-                            </span>
-                          </div>
-
-                          <div className="min-w-0">
-                            <a
-                              href={group.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="font-bold text-white hover:text-blue-400 transition-colors line-clamp-1 text-sm leading-snug block"
-                              title={group.name}
-                            >
-                              {group.name}
-                            </a>
-                            <div className="flex items-center gap-1 mt-1 flex-wrap">
-                              <span className="text-xs font-medium px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700">
-                                {group.privacy || 'Công khai'}
+                    {
+                      title: '',
+                      key: 'actions',
+                      width: 250,
+                      align: 'right',
+                      render: (_, record) => {
+                        const isSaved = savedGroups.some((g) => g.url === record.url || g.id === record.id);
+                        const existing = sourceByGroupUrl.get(normGroupUrl(record.url));
+                        const existingLane = existing ? hubLanes.find((l) => l.id === existing.laneId)?.name : undefined;
+                        return (
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Tooltip title={isSaved ? 'Bỏ lưu' : 'Lưu nhóm'}>
+                              <Button size="small" type="text" icon={isSaved ? <StarFilled className="text-amber-400" /> : <StarOutlined />} onClick={() => toggleSaveGroup(record)} />
+                            </Tooltip>
+                            <Tooltip title="Cào thử bài của nhóm ngay (không lưu thành nguồn)">
+                              <Button size="small" onClick={() => handleScanPostsFromGroup(record)}>Xem bài</Button>
+                            </Tooltip>
+                            {existing ? (
+                              <span className="discover-added" title="Nhóm đã có trong nguồn, được tự quét theo tuyến">
+                                <CheckOutlined /> {existingLane ? existingLane : 'Đã thêm'}
                               </span>
-                              {group.qualityBadge && (
-                                <span className="text-xs font-medium px-1.5 py-0.5 rounded bg-amber-950/40 text-amber-300 border border-amber-800/40">
-                                  {group.qualityBadge}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <Tooltip title={isSaved ? 'Bỏ lưu nhóm' : 'Lưu nhóm yêu thích'}>
-                          <button
-                            type="button"
-                            onClick={() => toggleSaveGroup(group)}
-                            className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center transition-all shrink-0 cursor-pointer"
-                          >
-                            {isSaved ? (
-                              <StarFilled className="text-amber-400 text-xs" />
                             ) : (
-                              <StarOutlined className="text-slate-400 text-xs hover:text-amber-400" />
+                              <Dropdown
+                                trigger={['click']}
+                                menu={{
+                                  items: [
+                                    ...hubLanes.map((l) => ({ key: String(l.id), label: l.name })),
+                                    ...(hubLanes.length ? [{ type: 'divider' as const }] : []),
+                                    { key: 'none', label: 'Chưa xếp tuyến' },
+                                  ],
+                                  onClick: ({ key }) => addGroupToLane(record, key === 'none' ? null : Number(key)),
+                                }}
+                              >
+                                <Button size="small" type="primary" icon={<PlusOutlined />} loading={addingGroupUrl === record.url}>
+                                  Thêm vào tuyến
+                                </Button>
+                              </Dropdown>
                             )}
-                          </button>
-                        </Tooltip>
-                      </div>
-
-                      {/* Stats: Chỉ hiển thị Số Member */}
-                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                        <span className="text-xs text-slate-400 font-medium">Thành viên:</span>
-                        <span className="text-sm font-bold font-mono text-emerald-400">
-                          {formatMemberDisplay(group)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Action Footer */}
-                    <div className="pt-2 border-t border-slate-800 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleScanPostsFromGroup(group)}
-                        className="flex-1 h-9 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
-                      >
-                        <FireOutlined /> {group.url.includes('tiktok.com') ? 'Quét TikTok' : 'Quét bài từ nhóm này'}
-                      </button>
-
-                      <Tooltip title="Mở trên Facebook">
-                        <a
-                          href={group.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-all shrink-0"
-                        >
-                          <LinkOutlined className="text-xs" />
-                        </a>
-                      </Tooltip>
-
-                      <Tooltip title="Sao chép link">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(group.url);
-                            message.success(`Đã sao chép link nhóm: ${group.url}`);
-                          }}
-                          className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-all shrink-0 cursor-pointer"
-                        >
-                          <CopyOutlined className="text-xs" />
-                        </button>
-                      </Tooltip>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                          </div>
+                        );
+                      },
+                    },
+                  ]}
+                />
+              </div>
+            </>
           )}
         </section>
       )}
