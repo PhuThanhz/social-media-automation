@@ -5,6 +5,7 @@ import {
   ArrowRightOutlined,
   CloseOutlined,
   CommentOutlined,
+  CopyOutlined,
   CompassOutlined,
   DeleteOutlined,
   EllipsisOutlined,
@@ -148,7 +149,8 @@ const groupRank = (k: string) => {
   const i = SOURCE_GROUP_ORDER.indexOf(k);
   return i < 0 ? SOURCE_GROUP_ORDER.length : i;
 };
-const isSourceErr = (s: { lastScanStatus?: string | null }) => !!s.lastScanStatus && s.lastScanStatus !== 'OK';
+/** RETRY = lỗi tạm (mạng / worker bận), app tự thử lại → không tính là nguồn lỗi */
+const isSourceErr = (s: { lastScanStatus?: string | null }) => !!s.lastScanStatus && s.lastScanStatus !== 'OK' && s.lastScanStatus !== 'RETRY';
 /** Chưa chấm thì đoán: báo lớn 5, báo RSS khác 4, còn lại (fanpage, group, Threads, tin theo từ khoá…) 3 */
 const trustOfSource = (s?: { trust?: number | null; url?: string; type?: string } | null) => {
   if (!s) return 3;
@@ -279,6 +281,11 @@ interface ContentHubProps {
   /** "Tìm nguồn mới" → chuyển sang chế độ Khám phá Group với từ khoá gợi ý. */
   onFindSources: (keyword: string) => void;
 }
+
+/** Tin xổ số / soi cầu… — máy chủ đã bỏ khi quét, đây ẩn nốt bài cũ còn trong hộp. */
+const JUNK_RE = /x[oổ] s[oố]|\bxs(mb|mn|mt|kt|td)\b|vietlott|soi c[aầ]u|l[oô] [dđ][eề]|d[uự] [dđ]o[aá]n x[oổ]|k[eế]t qu[aả] (power|mega)|xo so|xoso/i;
+const isJunkPost = (p: InboxPost) =>
+  JUNK_RE.test(`${p.title || ''} ${(p.url || '').replace(/-/g, ' ')} ${(p.caption || '').slice(0, 200)}`);
 
 const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps) => {
   const navigate = useNavigate();
@@ -757,6 +764,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     const q = query.trim().toLowerCase();
     const since = timeFilter === 'ALL' ? null : dayjs().subtract(Number(timeFilter), 'day');
     const list = scoped.filter((p) => {
+      if (isJunkPost(p)) return false;
       if (mediaFilter !== 'ALL' && (p.mediaType || 'TEXT') !== mediaFilter) return false;
       if (originFilter !== 'ALL' && isForeign(p) !== (originFilter === 'FOREIGN')) return false;
       if ((p.reactions || 0) < minReactions) return false;
@@ -1104,13 +1112,14 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   const queueLane = queueTarget ? laneOfList(queueTarget) : null;
 
   const renderSource = (s: Source) => {
-  const isErr = s.lastScanStatus && s.lastScanStatus !== 'OK';
+  const isErr = isSourceErr(s);
+  const isRetry = s.lastScanStatus === 'RETRY';
   return (
     <div key={s.id} className={`ch-source ${sourceFilter === s.id ? 'is-active' : ''}`}>
-      <button type="button" className="ch-source-main" onClick={() => setSourceFilter(sourceFilter === s.id ? null : s.id)} title={s.lastScanError ? `${s.name}\nLỗi quét: ${s.lastScanError}` : s.name}>
+      <button type="button" className="ch-source-main" onClick={() => setSourceFilter(sourceFilter === s.id ? null : s.id)} title={s.lastScanError ? `${s.name}\n${isRetry ? 'Tạm hoãn' : 'Lỗi quét'}: ${s.lastScanError}` : s.name}>
         <span className="ch-source-logo">
           <SourceLogo url={s.url} type={s.type} logoUrl={s.logoUrl} name={s.name} size={26} />
-          <i className={`ch-dot ${isErr ? 'is-err' : s.autoScan ? 'is-ok' : ''}`} />
+          <i className={`ch-dot ${isErr ? 'is-err' : isRetry ? 'is-retry' : s.autoScan ? 'is-ok' : ''}`} />
         </span>
         {/* "Báo · Chuyên mục": tên báo dòng trên, chuyên mục dòng dưới → các mục cùng báo không bị trông giống hệt nhau */}
         <span className="ch-source-name">
@@ -1356,9 +1365,9 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                 </div>
               )}
               <span className="ch-lane-bar-actions">
-                <Button size="small" icon={<PlusOutlined />} onClick={openCatalog}>Thêm nguồn</Button>
+                <Tooltip title="Thêm nguồn từ kho nguồn"><Button size="small" icon={<PlusOutlined />} onClick={openCatalog} aria-label="Thêm nguồn" className="ch-icon-btn" /></Tooltip>
                 <Button size="small" icon={<ReloadOutlined />} onClick={() => scanLane(currentLane)} loading={!!autoScan?.running}>Quét tuyến</Button>
-                <Button size="small" icon={<SettingOutlined />} onClick={() => setEditLane({ ...currentLane })}>Cài đặt</Button>
+                <Tooltip title="Cài đặt tuyến"><Button size="small" icon={<SettingOutlined />} onClick={() => setEditLane({ ...currentLane })} aria-label="Cài đặt tuyến" className="ch-icon-btn" /></Tooltip>
               </span>
             </div>
           )}
@@ -1543,7 +1552,41 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
           ) : (
             <>
               <div className="ch-preview-scroll">
-                <div className="ch-preview-media">
+                {/* Thông tin chính lên đầu: tiêu đề, nguồn · tuyến · giờ, số chữ / ảnh, mở & sao chép link */}
+                <div className="ch-preview-head">
+                  {headlineOf(active) && <h3 className="ch-preview-title">{active.titleVi || headlineOf(active)}</h3>}
+                  {active.titleVi && headlineOf(active) && <div className="ch-preview-orig">{headlineOf(active)}</div>}
+                  <div className="ch-preview-meta">
+                    <span className="ch-preview-srcname"><SourceLogo {...logoOf(active)} size={18} />{srcName(active)}</span>
+                    <span>{laneName(laneOfPost(active))}</span>
+                    <span>{whenOf(active)}</span>
+                    {active.wordCount ? <span>{fmt(active.wordCount)} chữ</span> : null}
+                    {activeImages.length > 0 && <span>{activeImages.length} ảnh</span>}
+                    {active.matchedKeyword ? <span>khớp “{active.matchedKeyword}”</span> : null}
+                  </div>
+                  {active.kind !== 'NEWS' && (
+                    <div className="ch-preview-stats">
+                      <span className="is-like"><HeartFilled /> {fmt(active.reactions)}</span>
+                      <span><CommentOutlined /> {fmt(active.comments)}</span>
+                      <span><ShareAltOutlined /> {fmt(active.shares)}</span>
+                    </div>
+                  )}
+                  <div className="ch-preview-links">
+                    <a href={active.url} target="_blank" rel="noreferrer"><ExportOutlined /> Mở bài gốc</a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(active.url)
+                          .then(() => message.success('Đã sao chép link bài'))
+                          .catch(() => message.error('Không sao chép được — mở bài gốc rồi copy link'));
+                      }}
+                    >
+                      <CopyOutlined /> Sao chép link
+                    </button>
+                  </div>
+                </div>
+
+                <div className={`ch-preview-media ${active.kind === 'NEWS' ? 'is-news' : ''}`}>
                   {activeImages.length > 0 && !brokenImg.has(activeImages[Math.min(imgIdx, activeImages.length - 1)]) ? (
                     <img
                       src={activeImages[Math.min(imgIdx, activeImages.length - 1)]}
@@ -1565,28 +1608,8 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                     ))}
                   </div>
                 )}
-                {active.kind !== 'NEWS' && (
-                  <div className="ch-preview-stats">
-                    <span className="is-like"><HeartFilled /> {fmt(active.reactions)}</span>
-                    <span><CommentOutlined /> {fmt(active.comments)}</span>
-                    <span><ShareAltOutlined /> {fmt(active.shares)}</span>
-                  </div>
-                )}
-                <div className="ch-preview-src">
-                  <b className="ch-preview-srcname"><SourceLogo {...logoOf(active)} size={22} />{srcName(active)}</b>
-                  <span>
-                    {laneName(laneOfPost(active))} · {whenOf(active)}
-                    {active.matchedKeyword ? ` · khớp "${active.matchedKeyword}"` : ''}
-                  </span>
-                  <a href={active.url} target="_blank" rel="noreferrer">Mở bài gốc <ExportOutlined /></a>
-                </div>
-                {active.titleVi && (
-                  <div className="ch-preview-vi">
-                    <i>Tiêu đề dịch</i>
-                    <b>{active.titleVi}</b>
-                  </div>
-                )}
-                <p className="ch-preview-caption">{active.caption || 'Bài không có chữ.'}</p>
+                {active.sapo && active.sapo !== headlineOf(active) && <p className="ch-preview-sapo">{active.sapo}</p>}
+                <p className="ch-preview-caption">{(active.content || active.caption || 'Bài không có chữ.').slice(0, 1500)}{(active.content || active.caption || '').length > 1500 ? '…' : ''}</p>
               </div>
               <div className="ch-preview-actions">
                 <Tooltip title="Phím A">

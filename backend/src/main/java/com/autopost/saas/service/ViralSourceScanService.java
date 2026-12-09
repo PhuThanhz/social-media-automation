@@ -70,6 +70,44 @@ public class ViralSourceScanService {
         return t;
     });
     private final AtomicBoolean newsRunning = new AtomicBoolean(false);
+    /**
+     * Mỗi báo (host) được gọi thưa: cách nhau ≥ 4s giữa 2 mục cùng báo, và khi báo không phản hồi (timeout / từ chối
+     * kết nối — thường do tường lửa chống gọi dồn) thì cho cả báo nghỉ 30 phút thay vì gọi tiếp từng mục.
+     */
+    private static final long HOST_GAP_MS = 4000;
+    private static final long HOST_COOLDOWN_MS = 30 * 60_000L;
+    private final Map<String, Long> hostLastHit = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, Long> hostCooldownUntil = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static String hostOf(String url) {
+        try {
+            String h = java.net.URI.create(url.trim()).getHost();
+            return h == null ? "" : h.toLowerCase(Locale.ROOT).replaceFirst("^www\\.", "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Lỗi tạm thời (mạng chập chờn, worker bận) — tự thử lại lượt sau, không coi là nguồn hỏng. */
+    static boolean isTransientError(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.net.http.HttpTimeoutException || t instanceof java.net.ConnectException
+                    || t instanceof java.net.SocketTimeoutException || t instanceof java.net.UnknownHostException) return true;
+        }
+        return isTransientMessage(e.getMessage());
+    }
+
+    static boolean isTransientMessage(String m) {
+        if (m == null) return false;
+        String x = m.toLowerCase(Locale.ROOT);
+        return x.contains("timed out") || x.contains("timeout") || x.contains("connection reset")
+                || x.contains("connection refused") || x.contains("i/o error") || x.contains("worker không phản hồi");
+    }
+
+    private static String nowPlusText(long ms) {
+        return LocalDateTime.now().plusNanos(ms * 1_000_000).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+    }
+
     /** Hai vòng quét (tuyến + báo nhanh) cùng ghi hộp bài → khoá để không lưu trùng 1 link. */
     private final Object inboxLock = new Object();
 
@@ -103,9 +141,23 @@ public class ViralSourceScanService {
                         .toList();
                 int totalNew = 0;
                 long t0 = System.currentTimeMillis();
-                for (ViralSource src : sources) {
+                // Xen kẽ theo báo (A1, B1, C1, A2, B2…) để không dồn nhiều mục cùng 1 báo liền nhau
+                Map<String, java.util.ArrayDeque<ViralSource>> byHost = new LinkedHashMap<>();
+                for (ViralSource src : sources) byHost.computeIfAbsent(hostOf(src.getUrl()), k -> new java.util.ArrayDeque<>()).add(src);
+                List<ViralSource> ordered = new ArrayList<>();
+                while (byHost.values().stream().anyMatch(q -> !q.isEmpty())) {
+                    for (java.util.ArrayDeque<ViralSource> q : byHost.values()) if (!q.isEmpty()) ordered.add(q.poll());
+                }
+                for (ViralSource src : ordered) {
+                    String host = hostOf(src.getUrl());
+                    Long until = hostCooldownUntil.get(host);
+                    if (until != null && until > System.currentTimeMillis()) continue; // báo đang nghỉ → để nguyên trạng thái "tạm hoãn"
+                    Long last = hostLastHit.get(host);
+                    long wait = last == null ? 0 : HOST_GAP_MS - (System.currentTimeMillis() - last);
+                    if (wait > 0) Thread.sleep(wait);
+                    hostLastHit.put(host, System.currentTimeMillis());
                     totalNew += scanOne(src, true);
-                    Thread.sleep(500);
+                    Thread.sleep(300);
                 }
                 if (totalNew > 0) log.info("[NewsFast] {} nguồn báo, {} bài mới ({}s)", sources.size(), totalNew, (System.currentTimeMillis() - t0) / 1000);
             } catch (InterruptedException ie) {
@@ -369,7 +421,7 @@ public class ViralSourceScanService {
                 Map<String, Object> body = resp.getBody();
                 if (body == null || !Boolean.TRUE.equals(body.get("success"))) {
                     String err = body != null && body.get("error") != null ? body.get("error").toString() : "Worker không phản hồi";
-                    markSource(source, "ERROR", err, 0);
+                    markSource(source, isTransientMessage(err) ? "RETRY" : "ERROR", isTransientMessage(err) ? "Worker bận / quá thời gian — tự thử lại lượt quét sau. (" + firstLine(err) + ")" : err, 0);
                     return 0;
                 }
                 List<Map<String, Object>> raw = body.get("items") instanceof List<?> l ? (List<Map<String, Object>>) l : List.of();
@@ -394,7 +446,8 @@ public class ViralSourceScanService {
                 Map<String, Object> body = resp.getBody();
                 if (body == null || !Boolean.TRUE.equals(body.get("success"))) {
                     String err = body != null && body.get("error") != null ? body.get("error").toString() : "Worker không phản hồi";
-                    markSource(source, "ERROR", err, 0);
+                    boolean transientErr = isTransientMessage(err);
+                    markSource(source, transientErr ? "RETRY" : "ERROR", transientErr ? "Worker bận / quá thời gian — tự thử lại lượt quét sau. (" + firstLine(err) + ")" : err, 0);
                     log.warn("[ViralScan] {} lỗi: {}", source.getName(), err);
                     return 0;
                 }
@@ -404,6 +457,7 @@ public class ViralSourceScanService {
             for (Map<String, Object> it : items) {
                 Object url = it.get("url");
                 if (url == null || url.toString().isBlank() || Boolean.TRUE.equals(it.get("isAlreadyImported"))) continue;
+                if (isJunk(it)) continue;
                 fresh.add(it);
             }
             Set<String> urls = new HashSet<>();
@@ -437,11 +491,35 @@ public class ViralSourceScanService {
             markSource(source, "OK", null, added);
             log.info("[ViralScan] {}: quét {} bài, {} bài mới", source.getName(), items.size(), added);
         } catch (Exception e) {
-            markSource(source, "ERROR", e.getMessage(), added);
-            log.warn("[ViralScan] {} lỗi: {}", source.getName(), e.getMessage());
+            if (isTransientError(e)) {
+                String host = hostOf(source.getUrl());
+                boolean isNews = isNewsSource(source);
+                if (isNews && !host.isBlank()) hostCooldownUntil.put(host, System.currentTimeMillis() + HOST_COOLDOWN_MS);
+                String msg = isNews
+                        ? host + " không phản hồi (" + firstLine(e.getMessage()) + ") — tạm nghỉ, tự thử lại lúc " + nowPlusText(HOST_COOLDOWN_MS)
+                        : "Mạng / worker chập chờn — tự thử lại lượt quét sau. (" + firstLine(e.getMessage()) + ")";
+                markSource(source, "RETRY", msg, added);
+                log.info("[ViralScan] {} tạm hoãn: {}", source.getName(), e.getMessage());
+            } else {
+                markSource(source, "ERROR", e.getMessage(), added);
+                log.warn("[ViralScan] {} lỗi: {}", source.getName(), e.getMessage());
+            }
         }
         return added;
     }
+
+    /** Tin rác không đăng được cho tuyến nội dung: kết quả xổ số, soi cầu, lô đề… (báo nào cũng đăng hằng ngày). */
+    private static final java.util.regex.Pattern JUNK = java.util.regex.Pattern.compile(
+            "x[oổ] s[oố]|\\bxs(mb|mn|mt|kt|td)\\b|vietlott|soi c[aầ]u|l[oô] [dđ][eề]|d[uự] [dđ]o[aá]n x[oổ]|k[eế]t qu[aả] (power|mega)",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+
+    static boolean isJunk(Map<String, Object> it) {
+        String head = (String.valueOf(it.getOrDefault("title", "")) + " " + String.valueOf(it.getOrDefault("url", "")).replace('-', ' ')
+                + " " + firstChars(String.valueOf(it.getOrDefault("caption", "")), 200)).toLowerCase();
+        return JUNK.matcher(head).find() || head.contains("xo so") || head.contains("xoso");
+    }
+
+    private static String firstChars(String s, int n) { return s.length() > n ? s.substring(0, n) : s; }
 
     /**
      * Bài báo mới: cào sẵn toàn văn + đủ ảnh trong bài (HTTP thường, không mở trình duyệt) → mở Studio là có ngay,
@@ -532,6 +610,12 @@ public class ViralSourceScanService {
             }
             log.info("[ImageCache] Đã lưu ảnh cho {} bài trong hộp", done);
         });
+    }
+
+    private static String firstLine(String m) {
+        if (m == null) return "";
+        String f = m.split("\\R", 2)[0].trim();
+        return f.length() > 140 ? f.substring(0, 140) + "…" : f;
     }
 
     private void markSource(ViralSource source, String status, String error, int newCount) {

@@ -139,7 +139,7 @@ public class ViralSourceController {
             return ResponseEntity.status(409).body(Map.of("success", false, "error", "Đang có lượt quét khác chạy, thử lại sau ít phút."));
         }
         ViralSource fresh = sourceRepository.findById(id).orElse(source.get());
-        if ("ERROR".equals(fresh.getLastScanStatus())) {
+        if ("ERROR".equals(fresh.getLastScanStatus()) || "RETRY".equals(fresh.getLastScanStatus())) {
             return ResponseEntity.ok(Map.of("success", false, "error", String.valueOf(fresh.getLastScanError()), "source", fresh));
         }
         return ResponseEntity.ok(Map.of("success", true, "added", added, "source", fresh, "newCount", inboxRepository.countByStatus("NEW")));
