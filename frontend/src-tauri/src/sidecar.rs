@@ -382,35 +382,91 @@ fn boot(app: &AppHandle, services: &Services) -> Result<(), String> {
     .map_err(|e| format!("Không chạy được backend: {e}"))?;
     services.0.lock().unwrap().children.push(backend);
 
-    let (out, err) = log_file(&p.logs, "worker.log")?;
-    let worker = hide_window(
-        Command::new(&node)
-            .arg(p.data.join("worker/server.js"))
-            .env("PORT", WORKER_PORT.to_string())
-            .env("BIND_HOST", "127.0.0.1")
-            .env("BACKEND_URL", &backend_url)
-            .env("WORKER_PUBLIC_URL", &worker_url)
-            .env("DESKTOP_SESSION_TOKEN", &token)
-            .env("BACKEND_TOKEN", &worker_token)
-            .env("PARENT_PID", &parent_pid)
-            .env("PLAYWRIGHT_BROWSERS_PATH", p.data.join("ms-playwright"))
-            .current_dir(p.data.join("worker"))
-            .stdout(out)
-            .stderr(err),
-    )
-    .spawn()
-    .map_err(|e| format!("Không chạy được worker: {e}"))?;
+    // Lệnh chạy worker dùng lại được: watchdog chạy lại worker khi nó chết giữa chừng
+    let make_worker = {
+        let (node, script, cwd, logs) = (node.clone(), p.data.join("worker/server.js"), p.data.join("worker"), p.logs.clone());
+        let browsers = p.data.join("ms-playwright");
+        let (backend_url, worker_url, token, worker_token, parent_pid) =
+            (backend_url.clone(), worker_url.clone(), token.clone(), worker_token.clone(), parent_pid.clone());
+        move || -> Result<Child, String> {
+            let (out, err) = log_file(&logs, "worker.log")?;
+            hide_window(
+                Command::new(&node)
+                    .arg(&script)
+                    .env("PORT", WORKER_PORT.to_string())
+                    .env("BIND_HOST", "127.0.0.1")
+                    .env("BACKEND_URL", &backend_url)
+                    .env("WORKER_PUBLIC_URL", &worker_url)
+                    .env("DESKTOP_SESSION_TOKEN", &token)
+                    .env("BACKEND_TOKEN", &worker_token)
+                    .env("PARENT_PID", &parent_pid)
+                    .env("PLAYWRIGHT_BROWSERS_PATH", &browsers)
+                    .current_dir(&cwd)
+                    .stdout(out)
+                    .stderr(err),
+            )
+            .spawn()
+            .map_err(|e| format!("Không chạy được worker: {e}"))
+        }
+    };
+    let worker = make_worker()?;
     services.0.lock().unwrap().children.push(worker);
 
     wait_healthy(services, &p, &backend_url, &worker_url)?;
 
+    let worker_url_for_watchdog = worker_url.clone();
     let mut inner = services.0.lock().unwrap();
     inner.status.api_base = Some(backend_url);
     inner.status.worker_base = Some(worker_url);
     inner.status.token = Some(token);
     inner.status.phase = Phase::Ready;
     inner.status.message = "Sẵn sàng".into();
+    drop(inner);
+    spawn_worker_watchdog(app.clone(), p.logs.clone(), worker_url_for_watchdog, make_worker);
     Ok(())
+}
+
+/// Worker chết (crash, hết RAM, Chromium kéo sập…) hoặc treo không trả lời health ~90 giây
+/// → tự chạy lại, không để app kẹt "0/1 Worker" tới khi khách tắt mở lại.
+fn spawn_worker_watchdog(
+    app: AppHandle,
+    logs: PathBuf,
+    worker_url: String,
+    make_worker: impl Fn() -> Result<Child, String> + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        let health = format!("{worker_url}/api/health");
+        let mut fails = 0u32;
+        loop {
+            std::thread::sleep(Duration::from_secs(10));
+            let services = app.state::<Services>();
+            let exited = {
+                let mut inner = services.0.lock().unwrap();
+                if inner.status.phase != Phase::Ready || inner.children.len() < 2 {
+                    return; // app đang tắt / khởi động lại dịch vụ
+                }
+                inner.children[1].try_wait().ok().flatten().is_some()
+            };
+            if !exited {
+                fails = if http_status(&health) == Some(200) { 0 } else { fails + 1 };
+                if fails < 9 {
+                    continue;
+                }
+            }
+            eprintln!("[Sidecar] Worker {} → chạy lại", if exited { "đã dừng" } else { "không phản hồi" });
+            let _ = fs::copy(logs.join("worker.log"), logs.join("worker.prev.log"));
+            let mut inner = services.0.lock().unwrap();
+            if inner.status.phase != Phase::Ready || inner.children.len() < 2 {
+                return;
+            }
+            terminate(&mut inner.children[1]);
+            match make_worker() {
+                Ok(child) => inner.children[1] = child,
+                Err(e) => eprintln!("[Sidecar] {e}"),
+            }
+            fails = 0;
+        }
+    });
 }
 
 fn wait_healthy(services: &Services, p: &Paths, backend_url: &str, worker_url: &str) -> Result<(), String> {

@@ -86,6 +86,13 @@ public class NewsRadarController {
         } catch (HttpStatusCodeException e) {
             log.warn("[NewsRadar] Worker trả lỗi khi cào bài báo: {}", e.getResponseBodyAsString());
             return ResponseEntity.status(e.getStatusCode()).body(Map.of("success", false, "error", e.getResponseBodyAsString()));
+        } catch (org.springframework.web.client.ResourceAccessException e) {
+            // Worker chưa chạy / đang khởi động lại / treo → báo dễ hiểu thay vì "I/O error ... 127.0.0.1"
+            log.warn("[NewsRadar] Không gọi được worker: {}", e.getMessage());
+            String msg = e.getMessage() != null && e.getMessage().contains("timed out")
+                    ? "Bộ cào bài đang bận hoặc trang báo phản hồi quá lâu, đợi chút rồi bấm Thử lại."
+                    : "Bộ cào bài (Worker) đang khởi động lại, đợi khoảng 30 giây rồi bấm Thử lại.";
+            return ResponseEntity.status(503).body(Map.of("success", false, "error", msg));
         } catch (Exception e) {
             log.error("[NewsRadar] Lỗi cào bài báo: {}", e.getMessage());
             return ResponseEntity.internalServerError().body(Map.of("success", false, "error", e.getMessage()));
