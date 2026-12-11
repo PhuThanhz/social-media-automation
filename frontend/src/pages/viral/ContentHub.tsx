@@ -308,7 +308,7 @@ const quickSummary = (p: InboxPost): string[] => {
     .map((x) => x.trim())
     .filter((x) => x.length >= 40 && x.length <= 320 && /^["“(]?[\p{Lu}\d]/u.test(x) && /[.!?…"”)]$/.test(x) && !sapo.includes(x));
   if (sentences.length < 4) return [];
-  const words = (x: string) => x.toLowerCase().match(/[\p{L}\d]+/gu) || [];
+  const words = (x: string): string[] => x.toLowerCase().match(/[\p{L}\d]+/gu) || [];
   const freq = new Map<string, number>();
   sentences.forEach((x) => new Set(words(x)).forEach((w) => w.length > 2 && freq.set(w, (freq.get(w) || 0) + 1)));
   const scored = sentences.map((x, idx) => {
