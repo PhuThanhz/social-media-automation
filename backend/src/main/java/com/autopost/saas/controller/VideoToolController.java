@@ -459,6 +459,39 @@ public class VideoToolController {
     }
 
     @SuppressWarnings("unchecked")
+    private static final long SCAN_COOKIE_COOLDOWN_MS = 60 * 60 * 1000L;
+    /** c_user → thời điểm hết tạm bỏ qua (cookie bị Facebook đá ra khi cào). Không đụng tokenStatus để không ảnh hưởng đăng bài. */
+    private final Map<String, Long> scanCookieCooldown = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicInteger scanCookieCursor = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * Cookie Facebook để cào: chỉ lấy cookie thật có c_user (bỏ Threads/TikTok/Graph token), tokenStatus OK,
+     * nick không tạm dừng, không đang bị tạm bỏ qua; mỗi c_user một lần; xoay vòng để không dồn vào một nick.
+     */
+    private List<String> pickScanCookies() {
+        long now = System.currentTimeMillis();
+        Map<String, String> byCUser = new java.util.LinkedHashMap<>();
+        try {
+            socialAccountRepository.findAll().stream()
+                    .filter(a -> "OK".equalsIgnoreCase(a.getTokenStatus()) && !Boolean.TRUE.equals(a.getPaused()))
+                    .filter(a -> a.getPlatform() == null || a.getPlatform().toUpperCase().startsWith("FACEBOOK"))
+                    .sorted((a, b) -> Long.compare(b.getId(), a.getId()))
+                    .forEach(a -> {
+                        String c = a.getAccessToken();
+                        String cUser = com.autopost.saas.service.SocialAccountService.extractCUser(c);
+                        if (cUser == null || !c.contains("xs=")) return;
+                        Long until = scanCookieCooldown.get(cUser);
+                        if (until != null && until > now) return;
+                        byCUser.putIfAbsent(cUser, c);
+                    });
+        } catch (Exception e) {
+            log.warn("Không lấy được cookie để cào: {}", e.getMessage());
+        }
+        List<String> list = new java.util.ArrayList<>(byCUser.values());
+        if (list.size() > 1) java.util.Collections.rotate(list, -Math.floorMod(scanCookieCursor.getAndIncrement(), list.size()));
+        return list;
+    }
+
     @PostMapping("/hunt-facebook-group")
     public ResponseEntity<Map<String, Object>> huntFacebookGroup(@RequestBody Map<String, Object> body) {
         try {
@@ -493,20 +526,14 @@ public class VideoToolController {
                 }
             }
 
+            // Tự chọn cookie (khi không truyền / cookie truyền vào đã hết hạn) — có thể thử lần lượt vài via
+            List<String> fallbackCookies = java.util.Collections.emptyList();
             if (cookieString == null || cookieString.isBlank() || isProvidedCookieExpired) {
-                // Tự động fallback sang Cookie Facebook còn hạn (tokenStatus == "OK") từ CSDL
-                try {
-                    String healthyCookie = socialAccountRepository.findAll().stream()
-                            .filter(a -> a.getAccessToken() != null && !a.getAccessToken().isBlank() && "OK".equalsIgnoreCase(a.getTokenStatus()))
-                            .sorted((a, b) -> Long.compare(b.getId(), a.getId()))
-                            .map(com.autopost.saas.entity.SocialAccount::getAccessToken)
-                            .findFirst()
-                            .orElse(null);
-                    if (healthyCookie != null) {
-                        cookieString = healthyCookie;
-                        reqBody.put("cookieString", cookieString);
-                    }
-                } catch (Exception ignored) {}
+                fallbackCookies = pickScanCookies();
+                if (!fallbackCookies.isEmpty()) {
+                    cookieString = fallbackCookies.get(0);
+                    reqBody.put("cookieString", cookieString);
+                }
             }
 
             // Lấy danh sách URL, ID và trích đoạn nội dung các bài viết đã có trong Lịch Đăng để báo cho Worker cuộn sâu lấy đủ số bài MỚI chưa đăng
@@ -545,9 +572,25 @@ public class VideoToolController {
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            HttpEntity<Map<String, Object>> request = new HttpEntity<>(reqBody, headers);
-            Map<String, Object> response = restTemplate.postForObject(
-                    LocalServices.WORKER_BASE + "/api/hunt-facebook-group", request, Map.class);
+            Map<String, Object> response = null;
+            int attempts = Math.max(1, Math.min(3, fallbackCookies.size()));
+            for (int attempt = 0; attempt < attempts; attempt++) {
+                if (attempt > 0) reqBody.put("cookieString", fallbackCookies.get(attempt));
+                HttpEntity<Map<String, Object>> request = new HttpEntity<>(reqBody, headers);
+                try {
+                    response = restTemplate.postForObject(
+                            LocalServices.WORKER_BASE + "/api/hunt-facebook-group", request, Map.class);
+                    break;
+                } catch (HttpStatusCodeException hse) {
+                    String err = hse.getResponseBodyAsString();
+                    boolean cookieDead = err != null && (err.contains("hết hạn") || err.contains("đăng xuất") || err.contains("checkpoint"));
+                    if (!cookieDead || fallbackCookies.isEmpty()) throw hse;
+                    String cUser = com.autopost.saas.service.SocialAccountService.extractCUser((String) reqBody.get("cookieString"));
+                    if (cUser != null) scanCookieCooldown.put(cUser, System.currentTimeMillis() + SCAN_COOKIE_COOLDOWN_MS);
+                    log.warn("Cookie quét c_user={} đã chết khi cào — tạm bỏ qua 1h{}", cUser, attempt + 1 < attempts ? ", thử via khác" : "");
+                    if (attempt + 1 >= attempts) throw hse;
+                }
+            }
 
             if (response != null && Boolean.TRUE.equals(response.get("success")) && response.get("items") instanceof List) {
                 List<Map<String, Object>> items = (List<Map<String, Object>>) response.get("items");
