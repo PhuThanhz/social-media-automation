@@ -143,7 +143,8 @@ async function revealPagePermalinks(page, target, onUnitDone) {
         const hidden = !h || h.startsWith('#') || h.includes('__cft__');
         // Mốc giờ bài chính bị FB làm rối chữ ("r͏S͏d͏o͏…" chèn ký tự U+034F) → vẫn là ứng viên
         const obfuscated = /͏/.test(txt);
-        if (hidden && (obfuscated || timeWords.test(txt) || a.querySelector('abbr, time') || (txt.length <= 30 && /\d/.test(txt)))) {
+        // 12/2026: mốc giờ Fanpage là link "?__cft__" KHÔNG còn chữ (giờ vẽ bằng span ẩn/SVG) → link ẩn rỗng chữ cũng là ứng viên
+        if (hidden && (!txt || obfuscated || timeWords.test(txt) || a.querySelector('abbr, time') || (txt.length <= 30 && /\d/.test(txt)))) {
           indices.push(i);
         }
       }
