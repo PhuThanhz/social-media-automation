@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Modal, Input, Button, Badge, Popconfirm, Tooltip, Typography, message } from 'antd';
 import { ThunderboltOutlined, ReloadOutlined, PlusOutlined } from '@ant-design/icons';
 import api from '../../config/axios';
+import { activeExternalKey } from '../../config/aiProvider';
 
 interface AiSettingsModalProps {
   open: boolean;
@@ -23,13 +24,21 @@ export const STORAGE_KEYS = [
   'gemini_api_keys',
 ];
 
-export const getStoredGeminiKeys = (): string => {
+/** Chỉ key Gemini (trang quản lý key Gemini, giọng đọc AI). */
+export const getGeminiKeysOnly = (): string => {
   for (const k of STORAGE_KEYS) {
     const val = localStorage.getItem(k);
     if (val && val.trim()) return val.trim();
   }
   return '';
 };
+
+/**
+ * Key AI cho các tính năng (gửi trong body `apiKey`, kiểm tra "đã có key chưa"). Ưu tiên key Gemini như cũ;
+ * khi đang chọn nhà cung cấp khác mà chưa có key Gemini thì trả key của nhà cung cấp đó để các nút AI không bị chặn
+ * (backend lấy key thật của nhà cung cấp từ header X-AI-Key).
+ */
+export const getStoredGeminiKeys = (): string => getGeminiKeysOnly() || activeExternalKey();
 
 export const saveStoredGeminiKeys = (val: string) => {
   const trimmed = val.trim();
@@ -108,7 +117,7 @@ const AiSettingsModal: React.FC<AiSettingsModalProps> = ({ open, onClose }) => {
 
   useEffect(() => {
     if (open) {
-      const stored = splitKeys(getStoredGeminiKeys());
+      const stored = splitKeys(getGeminiKeysOnly());
       setKeys(stored);
       setNotes(loadNotes());
       setDraft('');

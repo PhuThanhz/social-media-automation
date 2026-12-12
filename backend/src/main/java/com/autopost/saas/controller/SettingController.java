@@ -22,7 +22,8 @@ public class SettingController {
 
     /** Khoá bí mật của bot Telegram (tgbot.*) chỉ đọc/ghi qua TelegramController, không qua endpoint chung này. */
     static boolean isProtected(String key) {
-        return key != null && key.toLowerCase().startsWith(com.autopost.saas.service.telegram.TelegramConfigService.PREFIX);
+        return key != null && (key.toLowerCase().startsWith(com.autopost.saas.service.telegram.TelegramConfigService.PREFIX)
+                || key.toLowerCase().startsWith("aiprovider.")); // key AI đọc/ghi qua AiProviderController (che key)
     }
 
     @GetMapping("/{key}")

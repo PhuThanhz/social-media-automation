@@ -269,11 +269,30 @@ public class ViralSourceController {
             for (Map<String, Object> m : out) {
                 for (String k : List.of("id", "isAlreadyImported", "isViral", "publishedAt", "viralScore", "videoUrl", "status")) m.remove(k);
                 if (m.get("postedAt") != null) m.remove("postedTime");
+                // Toàn văn bài báo chiếm ~2/3 dung lượng hộp (47MB/73MB với 19K bài) → chỉ gửi độ dài, mở bài mới tải /inbox/{id}/content
+                Object content = m.remove("content");
+                if (content instanceof String c && !c.isEmpty()) m.put("contentLen", c.length());
                 Object imgs = m.get("images");
                 if (imgs instanceof List<?> l && !l.isEmpty() && Objects.equals(l.get(0), m.get("previewCover"))) m.remove("previewCover");
             }
         }
         return out;
+    }
+
+    /** Toàn văn 1 bài trong hộp (bản lite không kèm content). */
+    @GetMapping("/inbox/{id}/content")
+    public ResponseEntity<?> inboxContent(@PathVariable Long id) {
+        return inboxRepository.findById(id).map(it -> {
+            Object content = null;
+            try {
+                Map<String, Object> m = objectMapper.readValue(it.getPayload() == null ? "{}" : it.getPayload(), new TypeReference<Map<String, Object>>() {});
+                content = m.get("content");
+            } catch (Exception ignored) { }
+            Map<String, Object> body = new HashMap<>();
+            body.put("inboxId", id);
+            body.put("content", content);
+            return ResponseEntity.ok(body);
+        }).orElse(ResponseEntity.notFound().build());
     }
 
     /**

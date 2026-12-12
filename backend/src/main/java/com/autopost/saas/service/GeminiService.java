@@ -39,6 +39,41 @@ public class GeminiService {
     private final RestTemplate generateRestTemplate = PooledRestTemplateFactory.create(10000, 45000);
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    // Lớp adapter nhà cung cấp AI: header X-AI-* từ giao diện hoặc cấu hình đã lưu → OpenAI / Claude / API tương thích.
+    // Không chọn gì (hoặc chọn Gemini) → chạy đường Gemini bên dưới như cũ. Có thể null trong unit test.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.autopost.saas.service.ai.AiProviderResolver aiProviderResolver;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.autopost.saas.service.ai.ExternalAiClient externalAiClient;
+
+    /** Nhà cung cấp hiệu lực cho lần gọi này; null nghĩa là Gemini. */
+    private com.autopost.saas.service.ai.AiProviderConfig externalProvider() {
+        if (aiProviderResolver == null || externalAiClient == null) return null;
+        try {
+            com.autopost.saas.service.ai.AiProviderConfig c = aiProviderResolver.resolve();
+            return c == null || c.isGemini() ? null : c;
+        } catch (Exception e) {
+            log.warn("[AI] Không xác định được nhà cung cấp, dùng Gemini: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /** Model Gemini người dùng chọn trên trang Cấu hình AI (header X-AI-Model khi provider=gemini). */
+    private String preferredGeminiModel() {
+        if (aiProviderResolver == null) return null;
+        try {
+            com.autopost.saas.service.ai.AiProviderConfig c = aiProviderResolver.resolve();
+            return c != null && c.isGemini() && c.model() != null && c.model().startsWith("gemini") ? c.model() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Có cách gọi AI không: nhà cung cấp khác đã chọn, hoặc có Gemini key (override hoặc server). */
+    private boolean hasAnyKey(String apiKeyOverride) {
+        return externalProvider() != null || !parseKeys(apiKeyOverride).isEmpty();
+    }
+
     // Cache kết quả AI (TTL 30 phút, tối đa 500 mục) để tiết kiệm token và quota Gemini khi người dùng re-generate cùng nội dung
     private final com.github.benmanes.caffeine.cache.Cache<String, String> aiResponseCache =
             com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
@@ -50,6 +85,8 @@ public class GeminiService {
     private String getCacheKey(String prefix, String input) {
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            com.autopost.saas.service.ai.AiProviderConfig ext = externalProvider();
+            if (ext != null) prefix = ext.provider() + "/" + ext.model() + ":" + prefix;
             byte[] hash = md.digest((prefix + ":" + (input != null ? input.trim() : "")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             return java.util.HexFormat.of().formatHex(hash);
         } catch (Exception e) {
@@ -82,7 +119,7 @@ public class GeminiService {
     }
 
     public boolean isConfigured() {
-        return !parseKeys(null).isEmpty();
+        return hasAnyKey(null);
     }
 
     private java.util.List<String> parseKeys(String apiKeyOverride) {
@@ -95,6 +132,16 @@ public class GeminiService {
                 .filter(s -> !s.isEmpty())
                 .distinct()
                 .collect(java.util.stream.Collectors.toList());
+    }
+
+    /**
+     * Key chỉ dùng được cho Gemini (giọng đọc TTS): khi đang chọn nhà cung cấp khác, ô apiKey có thể chứa key
+     * OpenAI/Claude → chỉ giữ key dạng Gemini (AIza…), không có thì dùng key Gemini của server.
+     */
+    private java.util.List<String> geminiOnlyKeys(String apiKeyOverride) {
+        if (externalProvider() == null) return parseKeys(apiKeyOverride);
+        java.util.List<String> g = parseKeys(apiKeyOverride).stream().filter(k -> k.startsWith("AIza")).toList();
+        return g.isEmpty() ? parseKeys(null) : g;
     }
 
     private String maskKey(String key) {
@@ -131,6 +178,10 @@ public class GeminiService {
     }
 
     public String postWithModelFallback(Map<String, Object> body, String apiKeyOverride) {
+        com.autopost.saas.service.ai.AiProviderConfig ext = externalProvider();
+        if (ext != null) {
+            return externalAiClient.generate(ext, body);
+        }
         java.util.List<String> keyPool = parseKeys(apiKeyOverride);
         if (keyPool.isEmpty()) {
             throw new IllegalStateException("Chưa cấu hình GEMINI_API_KEY — nhập key ở nút 'Cài đặt AI' trong Studio Ảnh Tin.");
@@ -140,7 +191,11 @@ public class GeminiService {
         headers.setContentType(MediaType.APPLICATION_JSON);
 
         List<String> modelsToTry = new java.util.ArrayList<>();
-        if (model != null && !model.isBlank()) {
+        String preferred = preferredGeminiModel();
+        if (preferred != null) {
+            modelsToTry.add(preferred);
+        }
+        if (model != null && !model.isBlank() && !modelsToTry.contains(model.trim())) {
             modelsToTry.add(model.trim());
         }
         // Cập nhật 2026-10-06: gemini-1.5-*, 2.0-* và 2.5-flash-lite đã bị Google khai tử (404); 2.5-flash hay hết quota.
@@ -237,7 +292,7 @@ public class GeminiService {
      * Trả về PCM thô 16-bit, mono, 24kHz (định dạng Gemini trả) — bên gọi tự đổi sang m4a bằng FFmpeg.
      */
     public byte[] generateSpeech(String text, String voiceName, String apiKeyOverride) {
-        java.util.List<String> keyPool = parseKeys(apiKeyOverride);
+        java.util.List<String> keyPool = geminiOnlyKeys(apiKeyOverride);
         if (keyPool.isEmpty()) {
             throw new IllegalStateException("Chưa cấu hình GEMINI_API_KEY — nhập key ở nút 'Cài đặt AI'.");
         }
@@ -305,7 +360,7 @@ public class GeminiService {
      * Trả JSON {"headline": "...[[cụm nhấn]]...", "voice": "câu đọc", "caption": "caption đăng bài"}.
      */
     public String generateClipPanel(String caption, String sourceName, List<byte[]> frames, String apiKeyOverride) {
-        if (parseKeys(apiKeyOverride).isEmpty()) {
+        if (!hasAnyKey(apiKeyOverride)) {
             throw new IllegalStateException("Chưa cấu hình GEMINI_API_KEY — nhập key ở nút 'Cài đặt AI'.");
         }
         String prompt = "Bạn là admin một Fanpage video giải trí/đời sống triệu follow tại Việt Nam (kiểu nexa24h, Theanh28). "
@@ -339,7 +394,7 @@ public class GeminiService {
     }
 
     public String generateNewsCardHeadline(String title, String sapo, String content, String apiKeyOverride) {
-        if (parseKeys(apiKeyOverride).isEmpty()) {
+        if (!hasAnyKey(apiKeyOverride)) {
             throw new IllegalStateException("Chưa cấu hình GEMINI_API_KEY — nhập key ở nút 'Cài đặt AI' trong Studio Ảnh Tin.");
         }
         String source = "Tiêu đề: " + (title == null ? "" : title)
@@ -394,7 +449,7 @@ public class GeminiService {
      * Trả về JSON string: {"headline","hook","summary","badge"}.
      */
     public String generateNewsPostPackage(String title, String sapo, String content, String sourceName, String apiKeyOverride) {
-        if (parseKeys(apiKeyOverride).isEmpty()) {
+        if (!hasAnyKey(apiKeyOverride)) {
             throw new IllegalStateException("Chưa có Gemini API key — nhập key ở nút Cài đặt AI trong Studio Ảnh Tin.");
         }
         String cleanSource = cleanSourceName(sourceName);
@@ -455,7 +510,7 @@ public class GeminiService {
      */
     public List<String> translateTitlesToVietnamese(List<String> titles, String apiKeyOverride) {
         if (titles == null || titles.isEmpty()) return List.of();
-        if (parseKeys(apiKeyOverride).isEmpty()) {
+        if (!hasAnyKey(apiKeyOverride)) {
             throw new IllegalStateException("Chưa có Gemini API key — nhập key ở mục Cấu hình AI.");
         }
         StringBuilder list = new StringBuilder();
@@ -496,7 +551,7 @@ public class GeminiService {
      * Trả JSON {"gist": "...", "points": ["..."]}.
      */
     public Map<String, Object> summarizeArticle(String title, String text, String apiKeyOverride) {
-        if (parseKeys(apiKeyOverride).isEmpty()) {
+        if (!hasAnyKey(apiKeyOverride)) {
             throw new IllegalStateException("Chưa có Gemini API key — nhập key ở mục Cấu hình AI.");
         }
         String body = text == null ? "" : text.replaceAll("\\s+", " ").trim();
@@ -586,7 +641,7 @@ public class GeminiService {
      * Viết lại bài viết Viral (từ Facebook Group hoặc Threads) theo phong cách & nền tảng mục tiêu
      */
     public String rewriteViralPost(String content, String platform, String mode, String apiKeyOverride) {
-        if (parseKeys(apiKeyOverride).isEmpty()) {
+        if (!hasAnyKey(apiKeyOverride)) {
             throw new IllegalStateException("Chưa cấu hình GEMINI_API_KEY — vui lòng nhập key tại Cài đặt AI.");
         }
 
@@ -692,7 +747,7 @@ public class GeminiService {
      */
     public String rewriteRealEstateArticle(String title, String sapo, String content, String style, String apiKeyOverride) {
         String effectiveKey = (apiKeyOverride != null && !apiKeyOverride.trim().isEmpty()) ? apiKeyOverride.trim() : this.apiKey;
-        if (effectiveKey == null || effectiveKey.trim().isEmpty()) {
+        if (!hasAnyKey(apiKeyOverride)) {
             throw new IllegalStateException("Chưa cấu hình GEMINI_API_KEY. Vui lòng nhập Gemini API Key trong ô Cấu Hình trên giao diện Web hoặc file .env!");
         }
 

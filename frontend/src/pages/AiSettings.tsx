@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Badge, Button, Input, Popconfirm, Table, Tooltip, Typography, message } from 'antd';
+import { AutoComplete, Badge, Button, Input, Popconfirm, Select, Table, Tooltip, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { PlusOutlined, ReloadOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import api from '../config/axios';
 import AppTabs from '../components/common/AppTabs';
 import {
+  AI_PROVIDERS,
+  activeAiConfig,
+  loadAiProvider,
+  providerMeta,
+  saveAiProvider,
+  type AiProviderId,
+  type AiProviderSettings,
+} from '../config/aiProvider';
+import {
   DAILY_LIMIT,
-  getStoredGeminiKeys,
+  getGeminiKeysOnly,
   loadNotes,
   maskKey,
   saveNotes,
@@ -24,9 +33,182 @@ interface Row {
   health?: KeyHealthItem;
 }
 
-/** Trang Cấu hình AI (Gemini) — bảng key chung, thêm/xoá/kiểm tra ngay trên trang. */
+/** Chọn nhà cung cấp AI (Gemini / OpenAI / Claude / API tương thích) — form phẳng nhãn trái, ô nhập phải. */
+const ProviderSection = () => {
+  const [settings, setSettings] = useState<AiProviderSettings>(() => loadAiProvider());
+  const [savedProvider, setSavedProvider] = useState<AiProviderId>(() => loadAiProvider().provider);
+  const [testing, setTesting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<{ success: boolean; message: string } | null>(null);
+
+  const p = settings.provider;
+  const meta = providerMeta(p);
+  const external = p !== 'gemini';
+  const cfg = activeAiConfig(settings);
+  const needsBaseUrl = p === 'compatible';
+  const needsModel = p === 'compatible';
+  const missing =
+    (external && p !== 'compatible' && !cfg.key) ? 'Chưa nhập API key.'
+      : needsBaseUrl && !cfg.baseUrl ? 'Chưa nhập Base URL.'
+      : needsModel && !cfg.model ? 'Chưa nhập tên model.'
+      : null;
+
+  const patch = (fn: (s: AiProviderSettings) => AiProviderSettings) => {
+    setSettings((s) => fn(s));
+    setResult(null);
+  };
+  const setModel = (v: string) => patch((s) => ({ ...s, models: { ...s.models, [s.provider]: v } }));
+  const setKey = (v: string) => patch((s) => (s.provider === 'gemini' ? s : { ...s, keys: { ...s.keys, [s.provider]: v } }));
+  const setBaseUrl = (v: string) => patch((s) => (s.provider === 'gemini' ? s : { ...s, baseUrls: { ...s.baseUrls, [s.provider]: v } }));
+
+  const headersOf = () => {
+    const h: Record<string, string> = { 'X-AI-Provider': cfg.provider };
+    if (cfg.model) h['X-AI-Model'] = cfg.model;
+    if (external && cfg.key) h['X-AI-Key'] = cfg.key.split(/[\n\r,;\s]+/).filter(Boolean).join(',');
+    if (external && cfg.baseUrl) h['X-AI-Base-Url'] = cfg.baseUrl;
+    return h;
+  };
+
+  const handleSave = async () => {
+    if (missing) {
+      message.warning(missing);
+      return;
+    }
+    setSaving(true);
+    saveAiProvider(settings);
+    setSavedProvider(settings.provider);
+    try {
+      // Đồng bộ cho việc chạy nền (bot Telegram, hàng đợi) — request từ giao diện đã tự gửi header
+      await api.post('/ai/provider', { provider: cfg.provider, model: cfg.model, baseUrl: cfg.baseUrl, key: cfg.key });
+      message.success(`Đã chuyển sang ${meta.label}.`);
+    } catch {
+      message.warning('Đã lưu trên trình duyệt; chưa đồng bộ được cho tác vụ chạy nền (backend chưa cập nhật?).');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTest = async () => {
+    if (missing) {
+      message.warning(missing);
+      return;
+    }
+    setTesting(true);
+    setResult(null);
+    try {
+      const res = await api.post(
+        '/news-card/headline',
+        {
+          title: 'Kiểm tra kết nối hệ thống',
+          content: `Đây là bài kiểm tra phản hồi từ ${meta.label}.`,
+          ...(external ? {} : { apiKey: getGeminiKeysOnly() || undefined }),
+        },
+        { headers: headersOf() },
+      );
+      if (res.data?.success && res.data?.headline) {
+        setResult({ success: true, message: `${meta.label} trả lời được: "${String(res.data.headline).slice(0, 70)}"` });
+      } else {
+        throw new Error(res.data?.error || 'AI không trả về kết quả');
+      }
+    } catch (e: any) {
+      setResult({ success: false, message: `Gọi thử thất bại: ${e.response?.data?.error || e.message || 'Lỗi không xác định'}` });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <section className="aip-card">
+      <div className="aip-head">
+        <div>
+          <div className="aip-kicker">Nhà cung cấp AI</div>
+          <div className="aip-title">Đang dùng: {providerMeta(savedProvider).label}</div>
+        </div>
+        <div className="aip-head-actions">
+          <Button icon={<ThunderboltOutlined />} loading={testing} onClick={handleTest}>
+            Gọi thử
+          </Button>
+          <Button type="primary" loading={saving} onClick={handleSave}>
+            Lưu
+          </Button>
+        </div>
+      </div>
+
+      <div className="aip-form">
+        <label className="aip-row">
+          <span className="aip-label">Nhà cung cấp</span>
+          <Select<AiProviderId>
+            className="aip-field"
+            value={p}
+            onChange={(v) => patch((s) => ({ ...s, provider: v }))}
+            options={AI_PROVIDERS.map((x) => ({ value: x.id, label: x.label }))}
+          />
+        </label>
+        <label className="aip-row">
+          <span className="aip-label">Model</span>
+          <AutoComplete
+            className="aip-field"
+            value={settings.models[p] || ''}
+            onChange={setModel}
+            options={meta.models.map((m) => ({ value: m }))}
+            filterOption={(input, opt) => String(opt?.value || '').toLowerCase().includes(input.toLowerCase())}
+            placeholder={p === 'gemini' ? 'Tự động (gemini-3.5-flash, dự phòng khi hết lượt)' : meta.defaultModel ? `Mặc định: ${meta.defaultModel}` : 'Tên model của dịch vụ'}
+            allowClear
+          />
+        </label>
+        {external ? (
+          <label className="aip-row">
+            <span className="aip-label">API key</span>
+            <Input.Password
+              className="aip-field aip-mono"
+              value={settings.keys[p as Exclude<AiProviderId, 'gemini'>] || ''}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder={meta.keyPlaceholder}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+        ) : (
+          <div className="aip-row">
+            <span className="aip-label">API key</span>
+            <span className="aip-field aip-hint">Quản lý ở bảng Gemini API key bên dưới.</span>
+          </div>
+        )}
+        {(p === 'openai' || p === 'compatible') && (
+          <label className="aip-row">
+            <span className="aip-label">Base URL</span>
+            <Input
+              className="aip-field aip-mono"
+              value={settings.baseUrls[p] || ''}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder={meta.baseUrlPlaceholder}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+        )}
+        <div className="aip-row">
+          <span className="aip-label" />
+          <span className="aip-field aip-hint">
+            {meta.note}
+            {meta.keyUrl && (
+              <>
+                {' '}
+                <a className="aip-get-link" href={meta.keyUrl} target="_blank" rel="noreferrer">Lấy key</a>
+              </>
+            )}
+          </span>
+        </div>
+      </div>
+
+      {result && <div className={`aip-result ${result.success ? 'is-ok' : 'is-bad'}`}>{result.message}</div>}
+    </section>
+  );
+};
+
+/** Trang Cấu hình AI — chọn nhà cung cấp + bảng key Gemini chung, thêm/xoá/kiểm tra ngay trên trang. */
 const AiSettings = () => {
-  const [keys, setKeys] = useState<string[]>(() => splitKeys(getStoredGeminiKeys()));
+  const [keys, setKeys] = useState<string[]>(() => splitKeys(getGeminiKeysOnly()));
   const [notes, setNotes] = useState<Record<string, string>>(() => loadNotes());
   const [draft, setDraft] = useState('');
   const [draftNote, setDraftNote] = useState('');
@@ -116,7 +298,7 @@ const AiSettings = () => {
         title: 'Kiểm tra kết nối hệ thống',
         content: 'Đây là bài kiểm tra phản hồi từ Google Gemini AI.',
         apiKey: keys.join('\n'),
-      });
+      }, { headers: { 'X-AI-Provider': 'gemini' } });
       if (res.data?.success && res.data?.headline) {
         setTestResult({ success: true, message: `AI trả lời được: "${res.data.headline.slice(0, 70)}"` });
         fetchHealth(keys);
@@ -222,10 +404,11 @@ const AiSettings = () => {
 
   return (
     <div className="aip">
+      <ProviderSection />
       <section className="aip-card">
         <div className="aip-head">
           <div>
-            <div className="aip-kicker">Gemini API key</div>
+            <div className="aip-kicker">Gemini API key · dùng cho Gemini và giọng đọc AI</div>
             <div className="aip-title">
               {keys.length} key · {counts.OK} hoạt động · {usedToday.toLocaleString('vi-VN')} lượt hôm nay
             </div>

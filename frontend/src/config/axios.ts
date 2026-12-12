@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { apiBaseUrl, sessionHeaders } from './runtime';
+import { aiHeaders } from './aiProvider';
 
 const api = axios.create({
   baseURL: apiBaseUrl(),
@@ -12,6 +13,8 @@ const api = axios.create({
 // Interceptor request: đính kèm JWT token
 api.interceptors.request.use((config) => {
   Object.assign(config.headers, sessionHeaders()); // token phiên của bản Desktop
+  // Nhà cung cấp AI đang chọn (trang Cấu hình AI); request tự đặt X-AI-Provider (nút Gọi thử) thì giữ nguyên
+  if (!config.headers['X-AI-Provider']) Object.assign(config.headers, aiHeaders());
   const token = localStorage.getItem('access_token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
