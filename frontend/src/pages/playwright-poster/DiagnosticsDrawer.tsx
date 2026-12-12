@@ -109,10 +109,15 @@ function DiagnosticsDrawer({
                 <div className="diagnostic-match-note">
                   {diagnosticEvidence.exactMatch
                     ? `Đã tìm thấy ${diagnosticEvidence.matchCount} vị trí khớp với bài này.`
-                    : 'Chưa tìm thấy định danh chính xác — đang hiển thị các lỗi Worker gần nhất để tham khảo.'}
+                    : diagnosticEvidence.lines.length
+                      ? 'Không có dòng log nào khớp bài này. Dưới đây là các lỗi đăng bài gần nhất của Worker (đã bỏ log quét/săn bài) để tham khảo.'
+                      : 'Không có dòng log nào khớp bài này. Hãy dựa vào lỗi hệ thống ghi nhận ở trên.'}
                 </div>
               </div>
-              <Badge status={diagnosticEvidence.exactMatch ? 'success' : 'warning'} text={diagnosticEvidence.exactMatch ? 'Khớp chính xác' : 'Dữ liệu tham khảo'} />
+              <Badge
+                status={diagnosticEvidence.exactMatch ? 'success' : diagnosticEvidence.lines.length ? 'warning' : 'default'}
+                text={diagnosticEvidence.exactMatch ? 'Khớp chính xác' : diagnosticEvidence.lines.length ? 'Dữ liệu tham khảo' : 'Không có dấu vết'}
+              />
             </div>
 
             <div className="diagnostic-terminal">
@@ -123,7 +128,7 @@ function DiagnosticsDrawer({
               ) : diagnosticEvidence.lines.length ? (
                 diagnosticEvidence.lines.map((line, index) => <code key={`${index}-${line}`}>{line || ' '}</code>)
               ) : (
-                <div className="diagnostic-empty">Không có dòng lỗi phù hợp.</div>
+                <div className="diagnostic-empty">Không có dấu vết đăng bài nào trong {diagnosticLog?.returned || 0} dòng log gần nhất.</div>
               )}
             </div>
           </section>

@@ -6,14 +6,14 @@ import {
   Progress, Popover, Input, Flex,
 } from 'antd';
 import {
-  MenuOutlined, DashboardOutlined, PlusOutlined, UpOutlined,
+  MenuOutlined, DashboardOutlined, UpOutlined,
   ClockCircleOutlined, DownloadOutlined, BellOutlined,
   UserOutlined, LogoutOutlined, ExclamationCircleOutlined,
   TeamOutlined, VideoCameraOutlined, PlayCircleOutlined, PictureOutlined,
   FacebookFilled, QuestionCircleOutlined, CalendarOutlined, BankOutlined,
   CodeOutlined, AimOutlined, LikeOutlined, FireOutlined, SearchOutlined, RadarChartOutlined,
   RobotOutlined, BgColorsOutlined, CloseOutlined, SafetyCertificateOutlined,
-  DownOutlined, RightOutlined, SettingOutlined,
+  DownOutlined, RightOutlined, SettingOutlined, DoubleLeftOutlined,
 } from '@ant-design/icons';
 import api from '../../config/axios';
 import dayjs from 'dayjs';
@@ -32,6 +32,8 @@ interface SocialAccountLite {
   tokenStatus?: string;
   pageName?: string;
   platformAccountId?: string;
+  accessToken?: string;
+  postingIdentityAccountId?: number;
 }
 
 interface PostTargetItem {
@@ -69,7 +71,7 @@ const navigation = [
   },
   {
     type: 'group' as const, label: 'HỆ THỐNG', children: [
-      { key: '/dashboard/ai-settings', icon: <RobotOutlined className="app-nav-icon-cyan app-nav-icon-bold" />, label: 'Cấu hình AI (Gemini)' },
+      { key: '/dashboard/ai-settings', icon: <RobotOutlined className="app-nav-icon-cyan app-nav-icon-bold" />, label: 'Cấu hình AI' },
       // Trang quản trị key chỉ dành cho chủ phần mềm, ẩn khỏi bản Desktop giao khách
       ...(isTauri() ? [{ key: '/dashboard/users', icon: <TeamOutlined />, label: 'Người dùng' }] : []),
       ...(isTauri() ? [] : [{ key: '/dashboard/license', icon: <SafetyCertificateOutlined className="app-nav-icon-amber app-nav-icon-bold" />, label: 'Quản lý bản quyền' }]),
@@ -87,7 +89,7 @@ const pageMeta: Record<string, { title: string; description: string }> = {
   '/dashboard/connections': { title: 'Quản lý kết nối', description: '' },
   '/dashboard/license': { title: 'Quản lý bản quyền', description: 'Kiểm soát ai đang dùng phần mềm, tạo key và khóa tức thì từ xa (Kill-Switch)' },
   '/dashboard/users': { title: 'Người dùng', description: 'Tài khoản đăng nhập trên máy này và giới hạn gói bản quyền' },
-  '/dashboard/ai-settings': { title: 'Cấu hình AI (Gemini)', description: 'Quản lý API key Gemini dùng cho viết tiêu đề, săn viral và Studio' },
+  '/dashboard/ai-settings': { title: 'Cấu hình AI', description: 'Quản lý API key AI dùng cho viết tiêu đề, săn viral và Studio' },
   '/dashboard/logs': { title: 'Nhật ký hệ thống', description: 'Theo dõi Worker, Backend và Frontend theo thời gian thực' },
 };
 
@@ -142,6 +144,22 @@ const DashboardLayout = () => {
     return Array.from(map.values());
   }, [connections, pageIdsWithActiveCookie]);
   const expiredCookieCount = expiredCookieAccounts.length;
+  // Cookie thuộc về nick Via chứ không thuộc Page → gom Page hết hạn theo Via để báo "Via X hết hạn (N page)"
+  const expiredVias = useMemo(() => {
+    const isProfile = (a?: SocialAccountLite) => !!a && (a.platform === 'FACEBOOK_PROFILE' || a.accountType === 'PERSONAL_PROFILE_COOKIE');
+    const map = new Map<string, { name: string; pages: string[]; firstId: number }>();
+    for (const p of expiredCookieAccounts) {
+      const cUser = p.accessToken?.match(/c_user=([^;]+)/)?.[1]?.trim();
+      const via = connections.find((c) => c.id === p.postingIdentityAccountId)
+        || connections.find((c) => isProfile(c) && !!cUser && c.platformAccountId === cUser);
+      const key = via ? `v${via.id}` : cUser || `p${p.id}`;
+      const name = (via?.pageName || '').replace(/^👤\s*Nick Cá Nhân\s*\((.*)\)$/, '$1') || (cUser ? `Nick ${cUser}` : p.pageName || p.platformAccountId || '');
+      const entry = map.get(key) || { name, pages: [], firstId: p.id };
+      entry.pages.push(p.pageName || p.platformAccountId || '');
+      map.set(key, entry);
+    }
+    return Array.from(map.values());
+  }, [expiredCookieAccounts, connections]);
 
   // Global KPI fetch — dùng cho floating button mọi trang
   const todayDate = dayjs().format('YYYY-MM-DD');
@@ -243,10 +261,12 @@ const DashboardLayout = () => {
         <div className="udm-who">
           <div className="udm-name">{profileName}</div>
           <div className="udm-role">{roleLabel}</div>
-          {isTauri() && (
+          {isTauri() ? (
             <div className={`udm-version ${appVersion.latest ? 'has-update' : ''}`}>
               {appVersion.latest ? `Có bản ${appVersion.latest} — mở lại app để cập nhật` : 'Đang dùng bản mới nhất'}
             </div>
+          ) : (
+            <div className="udm-version is-web">Phiên bản {appVersion.label}</div>
           )}
         </div>
       </div>
@@ -261,7 +281,7 @@ const DashboardLayout = () => {
           <BgColorsOutlined /> Hình nền
         </button>
         <button type="button" className="udm-item" onClick={closeMenuThen(() => navigate('/dashboard/ai-settings'))}>
-          <RobotOutlined /> Cấu hình AI (Gemini)
+          <RobotOutlined /> Cấu hình AI
         </button>
         <button type="button" className="udm-item" onClick={closeMenuThen(() => navigate('/dashboard/logs'))}>
           <CodeOutlined /> Nhật ký hệ thống
@@ -482,6 +502,16 @@ const DashboardLayout = () => {
         className={`app-sidebar-brand app-sidebar-brand-box ${collapsed && isDesktop ? '' : 'app-sidebar-brand-pad'}`}
       >
         <BrandLogo compact={collapsed && isDesktop} light to="/" />
+        {isDesktop && !collapsed && (
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            aria-label="Thu gọn thanh bên"
+            onClick={() => setCollapsed(true)}
+          >
+            <DoubleLeftOutlined />
+          </button>
+        )}
       </Flex>
 
       <div className="app-sidebar-scroll">
@@ -516,7 +546,7 @@ const DashboardLayout = () => {
                 <span className="sidebar-account-who">
                   <span className="sidebar-account-name">{profileName}</span>
                   <span className="sidebar-account-role" title={appVersion.latest ? `Có bản ${appVersion.latest}, mở lại app để cập nhật` : undefined}>
-                    {isTauri() ? appVersion.label : roleLabel}
+                    {isTauri() ? appVersion.label : `${roleLabel} · ${appVersion.label}`}
                     {appVersion.latest && <span className="sidebar-account-update"> · có bản mới</span>}
                   </span>
                 </span>
@@ -535,11 +565,11 @@ const DashboardLayout = () => {
   return (
     <Layout className="dashboard-shell app-shell-min" style={shellStyle}>
       {isDesktop ? (
-        <Sider trigger={null} collapsible collapsed={collapsed} theme="dark" width={236} collapsedWidth={72} className="app-sidebar app-sidebar-sticky">
+        <Sider trigger={null} collapsible collapsed={collapsed} theme="dark" width={256} collapsedWidth={88} className="app-sidebar app-sidebar-sticky">
           {sidebar}
         </Sider>
       ) : (
-        <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} placement="left" size={236} closable={false}>{sidebar}</Drawer>
+        <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} placement="left" size={256} closable={false}>{sidebar}</Drawer>
       )}
 
       <Layout className="app-main-column">
@@ -552,7 +582,6 @@ const DashboardLayout = () => {
               aria-label={isDesktop && !collapsed ? 'Thu gọn menu' : 'Mở menu'}
               className="topbar-icon-btn topbar-menu-btn"
             />
-            <div className="topbar-search"><LinkCheckBar /></div>
           </Flex>
 
           <Flex align="center" gap={8} className="app-topbar-actions shrink-0">
@@ -561,17 +590,7 @@ const DashboardLayout = () => {
               <span className="topbar-status-sep" aria-hidden="true" />
               <QueueFinishBadge />
             </div>
-            {location.pathname !== '/dashboard/playwright' && (
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={() => navigate('/dashboard/playwright')}
-                className="app-topbar-create"
-              >
-                <span className="hidden md:inline">Tạo bài mới</span>
-              </Button>
-            )}
-            <Tooltip title={expiredCookieCount > 0 ? `${expiredCookieCount} Fanpage có Cookie hết hạn — Bấm để cập nhật ngay` : 'Không có cảnh báo'}>
+            <Tooltip title={expiredCookieCount > 0 ? `${expiredVias.length} Via hết hạn cookie (${expiredCookieCount} page) — bấm để cập nhật` : 'Không có cảnh báo'}>
               <Badge count={expiredCookieCount} size="small" offset={[-2, 2]}>
                 <Button
                   type="text"
@@ -597,8 +616,12 @@ const DashboardLayout = () => {
           <div className="cookie-alert" role="alert">
             <ExclamationCircleOutlined className="cookie-alert-ic" />
             <div className="cookie-alert-text">
-              <b>{expiredCookieCount} Fanpage hết hạn Cookie</b>
-              <span>{expiredCookieAccounts.map((a) => a.pageName || a.platformAccountId).join(', ')}</span>
+              <b>
+                {expiredVias.length === 1
+                  ? `Via ${expiredVias[0].name} hết hạn cookie`
+                  : `${expiredVias.length} Via hết hạn cookie: ${expiredVias.map((v) => v.name).join(', ')}`}
+              </b>
+              <span>{expiredCookieCount} page đang bị ảnh hưởng: {expiredCookieAccounts.map((a) => a.pageName || a.platformAccountId).join(', ')}</span>
             </div>
             <Button
               type="primary"

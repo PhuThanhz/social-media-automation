@@ -17,6 +17,7 @@ import {
   Segmented,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
+import AccountPicker, { type AccountQuota } from './AccountPicker';
 import {
   AppstoreOutlined,
   SendOutlined,
@@ -27,7 +28,6 @@ import {
   DeleteOutlined,
   ThunderboltOutlined,
   WarningOutlined,
-  TeamOutlined,
   ReloadOutlined,
   SyncOutlined,
   EditOutlined,
@@ -35,13 +35,8 @@ import {
   CloseOutlined,
   ThunderboltFilled,
   SafetyCertificateOutlined,
-  FileTextOutlined,
-  ShareAltOutlined,
   SaveOutlined,
-  UserOutlined,
   DeploymentUnitOutlined,
-  EyeInvisibleOutlined,
-  BulbOutlined,
   BarChartOutlined,
   AimOutlined,
 } from '@ant-design/icons';
@@ -107,8 +102,8 @@ interface ComposeTargetSectionProps {
   hasMultipleGroupsSelected: boolean;
   setIsMultiDistributeActive: React.Dispatch<React.SetStateAction<boolean>>;
   setMultiSelectedTargets: React.Dispatch<React.SetStateAction<string[]>>;
-  setDistributionStrategy: React.Dispatch<React.SetStateAction<"ROUND_ROBIN" | "DAILY_QUOTA" | "STAGGERED">>;
-  distributionStrategy: "ROUND_ROBIN" | "DAILY_QUOTA" | "STAGGERED";
+  setDistributionStrategy: React.Dispatch<React.SetStateAction<"ROUND_ROBIN" | "DAILY_QUOTA" | "STAGGERED" | "ALL_PAGES">>;
+  distributionStrategy: "ROUND_ROBIN" | "DAILY_QUOTA" | "STAGGERED" | "ALL_PAGES";
   staggerIntervalMinutes: number;
   setStaggerIntervalMinutes: React.Dispatch<React.SetStateAction<number>>;
   isAnonymous: boolean;
@@ -141,6 +136,7 @@ interface ComposeTargetSectionProps {
   handleDeletePreset: (presetId: string, e?: React.MouseEvent<Element, MouseEvent>) => void;
   handleAutoSpreadPagesForGroups: () => void;
   unifiedAccountOptions: any[];
+  accountQuotaByValue?: Map<string, AccountQuota>;
   unifiedGroupOptions: { value: string; filterLabel: string; label: React.JSX.Element; }[];
   calculatedTotalQueueCount: number;
   setGroupCheckModalVisible: React.Dispatch<React.SetStateAction<boolean>>;
@@ -207,6 +203,7 @@ export default function ComposeTargetSection({
   handleDeletePreset,
   handleAutoSpreadPagesForGroups,
   unifiedAccountOptions,
+  accountQuotaByValue,
   unifiedGroupOptions,
   calculatedTotalQueueCount,
   setGroupCheckModalVisible,
@@ -225,6 +222,7 @@ export default function ComposeTargetSection({
     return DEFAULT_GROUP_CLUSTERS;
   });
   const [clusterModalOpen, setClusterModalOpen] = useState(false);
+  // Danh sách tài khoản đã chọn: mặc định thu gọn (6 thẻ + "+N"), bấm để xem hết
   const [clusterNameInput, setClusterNameInput] = useState('');
   const [clusterStaggerInput, setClusterStaggerInput] = useState<number>(20);
 
@@ -342,34 +340,7 @@ export default function ComposeTargetSection({
         </div>
       </div>
 
-      {/* Cảnh báo nổi bật khi Fanpage đang chọn bị hết hạn Cookie */}
-      {isCurrentTargetExpired && (
-        <Alert
-          type="error"
-          showIcon
-          message={
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span className="text-xs sm:text-sm font-semibold text-red-400">
-                Fanpage <b>{selectedTargetAccount?.pageName || selectedTargetAccount?.platformAccountId}</b> đang <b>BỊ HẾT HẠN COOKIE</b>! Bài đăng chắc chắn sẽ bị lỗi nếu không cập nhật cookie mới.
-              </span>
-              <Button
-                type="primary"
-                danger
-                size="small"
-                icon={<KeyOutlined />}
-                onClick={() => {
-                  setQuickCookieTargetId(selectedTargetAccount?.id);
-                  setQuickCookieModalOpen(true);
-                }}
-                className="font-extrabold text-xs rounded-lg h-8 px-3 shadow-md shrink-0 self-start sm:self-auto"
-              >
-                Cập Nhật Cookie Ngay
-              </Button>
-            </div>
-          }
-          className="rounded-2xl border-red-500/30 bg-red-950/40 mb-4 shadow-sm"
-        />
-      )}
+      {/* Cảnh báo hết cookie hiện ở banner đầu trang (DashboardLayout) — không lặp ở đây */}
 
       {/* THANH COMBO THƯỜNG DÙNG (SPEED PRESETS BAR) */}
       <div className="poster-preset-bar">
@@ -490,7 +461,6 @@ export default function ComposeTargetSection({
             </Button>
           </Tooltip>
           <Button
-            type="primary"
             size="middle"
             icon={<PlusOutlined />}
             onClick={() => {
@@ -501,9 +471,9 @@ export default function ComposeTargetSection({
               setNewPresetName(`Combo ${activeSelectedGroupIds.length} Nhóm • ${activeSelectedFanpageIds.length} Page`);
               setSavePresetModalOpen(true);
             }}
-            className="text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-500 text-white border-0 shadow-sm shrink-0"
+            className="shrink-0"
           >
-            Lưu mới
+            Lưu cấu hình
           </Button>
         </div>
       </div>
@@ -514,50 +484,44 @@ export default function ComposeTargetSection({
         <div className={postMode !== 'FANPAGE_ONLY' ? 'grid grid-cols-1 xl:grid-cols-2 gap-4 items-start' : 'space-y-4'}>
           {/* NẾU LÀ GROUP_ONLY HOẶC FANPAGE_AND_GROUP: HIỂN THỊ KHUNG CHỌN NHÓM ĐẦU TIÊN ĐỂ LUỒNG TỰ NHIÊN HƠN */}
           {(postMode === 'GROUP_ONLY' || postMode === 'FANPAGE_AND_GROUP') && (
-            <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-emerald-500/30 shadow-xl backdrop-blur-md">
-              <div className="space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-slate-800">
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 text-sm shadow-sm shrink-0">
-                      <TeamOutlined />
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                        <span className="whitespace-nowrap">Nhóm nhận bài</span>
-                        <span className={`text-xs font-semibold whitespace-nowrap tabular-nums ${activeSelectedGroupIds.length > 0 ? 'text-emerald-300' : 'text-slate-400'}`}>
-                          {activeSelectedGroupIds.length}/{groupAccountsWithId.length}
-                        </span>
-                      </div>
-                    </div>
+            <div className="poster-tcard">
+              <div className="poster-tcard-body">
+                <div className="poster-tcard-head">
+                  <div className="poster-tcard-title">
+                    <span>Nhóm nhận bài</span>
+                    <em className={activeSelectedGroupIds.length > 0 ? 'is-on' : ''}>
+                      {activeSelectedGroupIds.length}/{groupAccountsWithId.length}
+                    </em>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  <div className="poster-tcard-actions">
                     <Button
                       size="small"
-                      icon={<ReloadOutlined className="text-sky-400" />}
+                      type="text"
+                      icon={<ReloadOutlined />}
                       onClick={() => {
                         queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
                         message.success('Đã tải lại danh sách nhóm mới nhất!');
                       }}
-                      className="rounded-xl h-8 w-8 shrink-0"
+                      className="poster-tcard-iconbtn"
                       title="Làm mới danh sách nhóm"
                       aria-label="Làm mới danh sách nhóm"
                     />
                     <Button
                       size="small"
-                      icon={<SafetyCertificateOutlined className="text-emerald-400" />}
+                      icon={<SafetyCertificateOutlined />}
                       onClick={() => setGroupCheckModalVisible(true)}
-                      className="rounded-xl h-8 px-2.5 shrink-0 text-xs font-medium text-emerald-300 border-emerald-500/30 bg-emerald-950/30 hover:bg-emerald-900/40"
+                      className="shrink-0"
                       title="Kiểm tra tư cách thành viên & tự cho nhiều Page vào Group"
                       aria-label="Kiểm tra và tự vào nhóm"
                     >
-                      <span className="hidden sm:inline">Check & Vào nhóm</span>
+                      <span className="hidden sm:inline">Kiểm tra & vào nhóm</span>
                     </Button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 flex-wrap mb-2.5">
-                  <span className="text-[11px] font-medium text-slate-400">Cụm nhóm:</span>
+                <div className="poster-clusters">
+                  <span className="poster-quickpick-label">Cụm nhóm</span>
                   {groupClusters.map((preset) => {
                     const isPresetActive =
                       activeSelectedGroupIds.length === preset.groupIds.length &&
@@ -565,11 +529,7 @@ export default function ComposeTargetSection({
                     return (
                       <div
                         key={preset.id}
-                        className={`inline-flex items-center rounded-lg text-xs font-semibold border transition-all ${
-                          isPresetActive
-                            ? 'bg-amber-500/25 text-amber-200 border-amber-400/60 ring-1 ring-amber-400/30 font-bold shadow-xs'
-                            : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
-                        }`}
+                        className={`poster-cluster${isPresetActive ? ' is-active' : ''}`}
                       >
                         <button
                           type="button"
@@ -579,10 +539,10 @@ export default function ComposeTargetSection({
                             setGroupStaggerInterval(preset.staggerMinutes);
                             message.success(`Đã chọn ${preset.name} (${preset.staggerMinutes}p/bài)!`);
                           }}
-                          className="px-2.5 py-1 cursor-pointer bg-transparent border-0 text-inherit font-inherit"
+                          className="poster-cluster-main"
                           title={`${preset.groupIds.length} nhóm — giãn cách ${preset.staggerMinutes} phút/bài`}
                         >
-                          {preset.name} ({preset.staggerMinutes}p)
+                          {preset.name.replace(/^[\p{Extended_Pictographic}️\s]+/u, '')} <em>{preset.staggerMinutes}p</em>
                         </button>
                         <Popconfirm
                           title={`Xóa cụm "${preset.name}"?`}
@@ -595,7 +555,7 @@ export default function ComposeTargetSection({
                           <button
                             type="button"
                             onClick={(e) => e.stopPropagation()}
-                            className="pr-2 pl-0.5 py-1 text-slate-400 hover:text-rose-400 cursor-pointer bg-transparent border-0"
+                            className="poster-cluster-x"
                             title="Xóa cụm nhóm"
                             aria-label={`Xóa cụm ${preset.name}`}
                           >
@@ -616,7 +576,7 @@ export default function ComposeTargetSection({
                       setClusterStaggerInput(groupStaggerInterval || 20);
                       setClusterModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-dashed border-emerald-500/40 cursor-pointer transition-colors"
+                    className="poster-quickpick-btn is-add"
                     title="Lưu danh sách nhóm đang chọn cùng giãn cách mặc định thành nút chọn nhanh"
                   >
                     <PlusOutlined className="text-[10px]" />
@@ -654,60 +614,29 @@ export default function ComposeTargetSection({
 
               {/* Đăng ẩn danh (chỉ với GROUP_ONLY) */}
               {postMode === 'GROUP_ONLY' && (
-                <div className="mt-4 pt-2">
-                  <div className={`p-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${isAnonymous
-                      ? 'bg-amber-950/25 border-amber-500/40 shadow-sm'
-                      : 'bg-slate-950/40 border-slate-800 hover:border-slate-700'
-                    }`}>
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-sm shrink-0 border transition-colors ${isAnonymous
-                          ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
-                          : 'bg-slate-800/80 border-slate-700/60 text-slate-400'
-                        }`}>
-                        <EyeInvisibleOutlined />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-bold flex items-center gap-2 flex-wrap">
-                          <span className={isAnonymous ? 'text-amber-200' : 'text-slate-100'}>
-                            Đăng ẩn danh vào Group
-                          </span>
-                          {isAnonymous ? (
-                            <Tag color="warning" className="!rounded-full !text-xs font-bold !m-0 !px-2 border-0 bg-amber-500/20 text-amber-300">
-                              Ẩn danh tính {selectedTargetAccount?.pageName ? selectedTargetAccount.pageName.replace(/^👤\s*Nick Cá Nhân\s*\((.*)\)$/, '$1') : 'Nick cá nhân'}
-                            </Tag>
-                          ) : (
-                            <span className="text-xs text-slate-300 font-normal">
-                              Thành viên ẩn danh
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-slate-300 truncate">
-                          Xuất bản bài dưới tư cách "Thành viên ẩn danh", bảo vệ danh tính tài khoản thật.
-                        </div>
-                      </div>
+                <div className={`poster-anon-row${isAnonymous ? ' is-on' : ''}`}>
+                  <div className="min-w-0">
+                    <div className="poster-anon-title">Đăng ẩn danh vào nhóm</div>
+                    <div className="poster-anon-sub">
+                      {isAnonymous
+                        ? `Đang ẩn tên ${selectedTargetAccount?.pageName ? selectedTargetAccount.pageName.replace(/^👤\s*Nick Cá Nhân\s*\((.*)\)$/, '$1') : 'nick cá nhân'} — bài hiện là "Thành viên ẩn danh"`
+                        : 'Bài hiện là "Thành viên ẩn danh", không lộ tài khoản thật'}
                     </div>
-                    <Switch
-                      checked={isAnonymous}
-                      onChange={(checked) => setIsAnonymous(checked)}
-                      className={isAnonymous ? '!bg-amber-500' : ''}
-                    />
                   </div>
+                  <Switch checked={isAnonymous} onChange={(checked) => setIsAnonymous(checked)} />
                 </div>
               )}
             </div>
           )}
 
         {/* KHUNG CHỌN TÀI KHOẢN ĐẠI DIỆN ĐĂNG BÀI */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-sky-500/30 shadow-xl space-y-4 backdrop-blur-md">
+        <div className="poster-tcard poster-tcard-body">
           {/* Header: Tiêu đề & Trạng thái phân bổ đang kích hoạt + Nút reset */}
-            <div className="flex items-start sm:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-800">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 text-sm shadow-sm shrink-0">
-                  <ShareAltOutlined />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                    <span className="whitespace-nowrap">
+            <div className="poster-tcard-head">
+              <div>
+                <div>
+                  <div className="poster-tcard-title">
+                    <span>
                       {postMode === 'FANPAGE_ONLY'
                         ? 'Tài khoản đăng'
                         : postMode === 'FANPAGE_AND_GROUP'
@@ -715,9 +644,9 @@ export default function ComposeTargetSection({
                         : 'Tài khoản đăng'}
                     </span>
                     {activeSelectedFanpageIds.length > 0 && (
-                      <span className="text-xs font-semibold text-sky-300 whitespace-nowrap">
+                      <em className="is-on">
                         {isTwoViaActive ? '2 Via' : activeSelectedFanpageIds.length}
-                      </span>
+                      </em>
                     )}
                   </div>
                 </div>
@@ -726,20 +655,12 @@ export default function ComposeTargetSection({
             </div>
 
           {postMode === 'GROUP_ONLY' && (
-            <div className="text-xs text-slate-400 flex items-center gap-2 select-none">
-              <BulbOutlined className="text-sky-400 shrink-0" />
-              <span>Nhóm không cho Page đăng thì tự chuyển sang nick cá nhân.</span>
-            </div>
+            <div className="poster-tcard-hint">Nhóm không cho Page đăng thì tự chuyển sang nick cá nhân.</div>
           )}
 
           {/* Chọn nhanh: một hàng chip cùng kiểu, chữ ngắn */}
           {(() => {
-            const chip = (on: boolean) =>
-              `h-7 px-3 rounded-lg text-xs font-semibold transition-colors border cursor-pointer whitespace-nowrap ${
-                on
-                  ? 'bg-blue-500/20 text-blue-300 border-blue-500/50'
-                  : 'bg-slate-800/80 text-slate-300 border-slate-700/80 hover:bg-slate-700 hover:text-white'
-              }`;
+            const chip = (on: boolean) => `poster-quickpick-btn${on ? ' is-active' : ''}`;
             const hasCoAdminPages = playwrightAccounts.some((a) => {
               const norm = (a.pageName || a.platformAccountId).trim().toLowerCase();
               return (coAdminViasByPageName.get(norm) || []).length > 1 && a.tokenStatus !== 'EXPIRED';
@@ -764,7 +685,8 @@ export default function ComposeTargetSection({
               message.success('Đã bật chia bài cho các Page có nhiều Via đồng quản trị');
             };
             return (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="poster-quickpick">
+                <span className="poster-quickpick-label">Chọn nhanh</span>
                 <button
                   type="button"
                   onClick={handleResetToSingleTarget}
@@ -834,53 +756,20 @@ export default function ComposeTargetSection({
               rules={[{ required: true, message: 'Vui lòng chọn ít nhất 1 nơi xuất bản' }]}
               className="!mb-0"
             >
-              <Select
-                mode="multiple"
-                size="large"
-                placeholder="Gõ tên Page hoặc Nick cá nhân để tìm kiếm và chọn nhanh..."
-                showSearch
-                allowClear
-                optionFilterProp="filterLabel"
-                filterOption={filterOptionByLabel}
-                tagRender={(tagProps) => {
-                  const { value, closable, onClose } = tagProps;
-                  const acc = accountByTargetValue.get(String(value));
-                  const name = acc ? (acc.pageName || acc.platformAccountId) : String(value);
-                  const isPersonal = acc?.platform === 'FACEBOOK_PROFILE' || acc?.platform === 'FACEBOOK_PERSONAL';
-                  const viaName = acc ? viaNameOf(acc) : '';
-                  const normName = name.trim().toLowerCase();
-                  const coAdmins = coAdminViasByPageName.get(normName) || [];
-                  const isCoAdmin = coAdmins.length > 1;
-
-                  return (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 mr-2 my-1 whitespace-nowrap">
-                      {isPersonal ? <UserOutlined className="text-slate-400 text-xs" /> : <FileTextOutlined className="text-slate-400 text-xs" />}
-                      <span className="font-semibold text-slate-100">{name}</span>
-                      {isCoAdmin && (
-                        <span className="text-xs font-semibold text-purple-300" title="Trang có nhiều Nick Via cùng quản trị">
-                          Co-Admin
-                        </span>
-                      )}
-                      {viaName && <span className="text-xs font-normal text-slate-400" title={`Đăng qua ${viaName}`}>· {viaName}</span>}
-                      {closable && (
-                        <CloseOutlined
-                          onClick={onClose}
-                          className="text-slate-300 hover:text-rose-400 text-xs ml-0.5 cursor-pointer transition-colors"
-                        />
-                      )}
-                    </span>
-                  );
-                }}
-                onChange={(vals) => {
-                  const list = Array.isArray(vals) ? vals : [vals];
+              <AccountPicker
+                pages={playwrightAccounts}
+                personals={personalAccountTargets}
+                accountTargetValue={accountTargetValue}
+                viaNameOf={viaNameOf}
+                coAdminViasByPageName={coAdminViasByPageName}
+                quotaByValue={accountQuotaByValue}
+                onSelectionChange={(list) => {
                   setIsMultiDistributeActive(list.length > 1);
                   setMultiSelectedTargets(list);
                   if (list.length > 1) {
                     setGroupDistributionMode('PAGE_PER_GROUP');
                   }
                 }}
-                className="w-full"
-                options={unifiedAccountOptions}
               />
             </Form.Item>
 
@@ -893,17 +782,13 @@ export default function ComposeTargetSection({
               </div>
             )}
 
-            {selectedViaBreakdown.length > 0 && (
-              <div className={`mt-2.5 px-3 py-2 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                isSingleViaConcentrated
-                  ? 'bg-amber-950/30 border-amber-500/35 text-amber-200'
-                  : 'bg-slate-950/50 border-slate-800 text-slate-300'
-              }`}>
+            {selectedViaBreakdown.length > 0 && isSingleViaConcentrated && (
+              <div className={`poster-via-line${isSingleViaConcentrated ? ' is-warn' : ''}`}>
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-slate-400">Phân bổ Via:</span>
+                  <span className="poster-via-label">Phân bổ Via</span>
                   {selectedViaBreakdown.map((item, idx) => (
                     <span key={item.viaName} className="font-semibold">
-                      {idx > 0 && <span className="text-slate-600 mr-1.5">•</span>}
+                      {idx > 0 && <span className="poster-via-sep">·</span>}
                       {item.viaName} ({item.count})
                     </span>
                   ))}
@@ -912,7 +797,7 @@ export default function ComposeTargetSection({
                   <button
                     type="button"
                     onClick={handleBalancePagesAcrossVias}
-                    className="text-amber-300 hover:text-amber-200 hover:underline font-semibold cursor-pointer shrink-0"
+                    className="poster-via-link"
                   >
                     Chia đều sang {validPersonalVias.length} Via →
                   </button>
@@ -922,23 +807,22 @@ export default function ComposeTargetSection({
 
             {/* Báo hiệu và nút hỗ trợ thông minh khi chọn Page đồng quản trị (Co-admin) */}
             {selectedCoAdminPageNames.length > 0 && !isAllCoAdminsSelected && (
-              <div className="mt-2 flex items-center gap-2 text-xs text-slate-300">
+              <div className="poster-via-line">
                 <span>
-                  <b>{selectedCoAdminPageNames.join(', ')}</b> có 2 Via quản lý.
+                  <b>{selectedCoAdminPageNames.join(', ')}</b> có 2 Via quản lý
                 </span>
-                <button type="button" onClick={handleAutoSelectBothViasForSelectedPages} className="text-sky-300 hover:underline cursor-pointer font-semibold">
+                <button type="button" onClick={handleAutoSelectBothViasForSelectedPages} className="poster-via-link">
                   Chạy song song
                 </button>
               </div>
             )}
 
             {selectedCoAdminPageNames.length > 0 && isAllCoAdminsSelected && (
-              <div className="mt-2 flex items-center gap-2 text-xs text-emerald-300">
-                <CheckCircleOutlined />
+              <div className="poster-via-line is-ok">
                 <span>
-                  Song song 2 Via cho <b>{selectedCoAdminPageNames.join(', ')}</b>
+                  Đang chạy song song 2 Via cho <b>{selectedCoAdminPageNames.join(', ')}</b>
                 </span>
-                <button type="button" onClick={handleResetToSingleTarget} className="text-slate-400 hover:text-white hover:underline cursor-pointer">
+                <button type="button" onClick={handleResetToSingleTarget} className="poster-via-link is-quiet">
                   Tắt
                 </button>
               </div>
@@ -946,36 +830,42 @@ export default function ComposeTargetSection({
           </div>
         </div>
 
-          {/* Tự động hiện cấu hình phân phối đa kênh khi FANPAGE_ONLY và chọn nhiều tài khoản */}
-          {postMode === 'FANPAGE_ONLY' && activeSelectedFanpageIds.length > 1 && (
-            <div className="p-4 bg-slate-950/70 rounded-xl border border-indigo-900/60 space-y-3">
-              <div className="flex items-center justify-between text-xs sm:text-sm font-bold text-indigo-300">
-                <span className="flex items-center gap-2">
-                  <ThunderboltFilled className="text-amber-400" /> Cài đặt phân phối bài cho {activeSelectedFanpageIds.length} tài khoản:
-                </span>
-                <Tag color="cyan" className="!rounded-full font-bold text-xs !m-0">TỰ ĐỘNG CHIA BÀI</Tag>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-300 block mb-1.5">
-                    Thuật toán phân chia nội dung:
-                  </label>
-                  <Select
-                    size="middle"
-                    value={distributionStrategy}
-                    onChange={(val) => setDistributionStrategy(val)}
-                    className="w-full"
-                    options={[
-                      { value: 'ROUND_ROBIN', label: 'Xoay vòng đều (Bài 1 → Kênh A, Bài 2 → Kênh B...)' },
-                      { value: 'DAILY_QUOTA', label: 'Cân bằng theo chỉ tiêu ngày (Ưu tiên kênh thiếu bài)' },
-                    ]}
-                  />
+          {/* FANPAGE_ONLY + nhiều page: chia link cho các page hay mỗi page đăng hết */}
+          {postMode === 'FANPAGE_ONLY' && activeSelectedFanpageIds.length > 1 && (() => {
+            const pageN = activeSelectedFanpageIds.length;
+            const linkN = validLinkCount || 0;
+            const perPage = linkN > 0 ? (linkN / pageN) : 0;
+            const perPageText = perPage === 0 ? '' : Number.isInteger(perPage) ? `${perPage}` : `${Math.floor(perPage)}–${Math.ceil(perPage)}`;
+            return (
+              <div className="poster-split">
+                <div className="poster-split-head">
+                  <span>Chia link cho {pageN} page</span>
+                  {linkN > 0 && (
+                    <span className={`poster-split-total${distributionStrategy === 'ALL_PAGES' ? ' is-warn' : ''}`}>
+                      {linkN} link → {distributionStrategy === 'ALL_PAGES' ? linkN * pageN : linkN} lượt đăng
+                    </span>
+                  )}
                 </div>
-
+                <Segmented
+                  block
+                  value={distributionStrategy === 'STAGGERED' ? 'ROUND_ROBIN' : distributionStrategy}
+                  onChange={(v) => setDistributionStrategy(v as typeof distributionStrategy)}
+                  options={[
+                    { value: 'ROUND_ROBIN', label: 'Chia đều' },
+                    { value: 'DAILY_QUOTA', label: 'Ưu tiên page thiếu bài' },
+                    { value: 'ALL_PAGES', label: 'Mỗi page đăng hết' },
+                  ]}
+                />
+                <div className="poster-split-hint">
+                  {distributionStrategy === 'ALL_PAGES'
+                    ? `Mỗi page đăng đủ ${linkN || 'tất cả'} link${linkN ? ` (${linkN} × ${pageN} = ${linkN * pageN} bài)` : ''}. Các page cùng Via sẽ đăng lần lượt, giãn cách theo lịch.`
+                    : distributionStrategy === 'DAILY_QUOTA'
+                      ? 'Link dồn cho page còn thiếu chỉ tiêu hôm nay trước, mỗi link chỉ đăng 1 page.'
+                      : `Mỗi link đăng 1 page, xoay vòng${perPageText ? `: mỗi page khoảng ${perPageText} link` : ''}.`}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Chế độ phân bổ Nhóm & Page linh hoạt khi chọn N Nhóm và N Page */}

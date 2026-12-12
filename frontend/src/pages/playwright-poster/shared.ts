@@ -1,4 +1,5 @@
-import type { GroupStatItem, SocialAccount } from './types';
+import dayjs from 'dayjs';
+import type { GroupStatItem, PostQueue, SocialAccount } from './types';
 
 export const stripVietnameseAccents = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -348,3 +349,38 @@ export const interleaveAccountsAcrossVias = (
   return picked;
 };
 
+
+// ===== Hàng đợi dạng dòng thời gian =====
+/** Mốc giờ hiển thị cho 1 bài: chờ → giờ hẹn, đã đăng → giờ đăng, đang/lỗi → lần cập nhật cuối. */
+export const queueDisplayTime = (record: PostQueue): string | undefined => {
+  if (record.status === 'PENDING') return record.scheduledAt || record.createdAt;
+  if (record.status === 'PUBLISHED') return record.publishedAt || record.updatedAt || record.scheduledAt;
+  return record.updatedAt || record.scheduledAt || record.createdAt;
+};
+
+export const QUEUE_STATUS_LABEL: Record<string, string> = {
+  PROCESSING: 'Đang đăng',
+  PENDING: 'Chờ đăng',
+  FAILED: 'Lỗi đăng',
+  CANCELLED: 'Đã hủy',
+  NEEDS_REVIEW: 'Cần xác minh',
+  PUBLISHED: 'Đã đăng',
+};
+
+const VI_WEEKDAY = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+/** "Hôm nay" / "Ngày mai" / "Hôm qua" / "Thứ 5, 10/12" */
+export const queueDayLabel = (value?: string): string => {
+  if (!value) return 'Không rõ ngày';
+  const d = dayjs(value);
+  const today = dayjs();
+  if (d.isSame(today, 'day')) return 'Hôm nay';
+  if (d.isSame(today.add(1, 'day'), 'day')) return 'Ngày mai';
+  if (d.isSame(today.subtract(1, 'day'), 'day')) return 'Hôm qua';
+  return `${VI_WEEKDAY[d.day()]}, ${d.format(d.isSame(today, 'year') ? 'DD/MM' : 'DD/MM/YYYY')}`;
+};
+
+/** Khóa nhóm "trạng thái|ngày" — danh sách đã sắp theo trạng thái rồi thời gian nên nhóm liền mạch. */
+export const queueGroupKey = (record: PostQueue): string => {
+  const t = queueDisplayTime(record);
+  return `${record.status}|${t ? dayjs(t).format('YYYY-MM-DD') : '-'}`;
+};

@@ -1,27 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import {
-  Modal,
-  Button,
-  Input,
-  Select,
-  Tag,
-  Alert,
-  message,
-  Flex,
-  Tooltip,
-  Collapse,
-  Badge,
-  Space,
-} from 'antd';
-import {
-  KeyOutlined,
-  CopyOutlined,
-  CheckCircleOutlined,
-  WarningOutlined,
-  ThunderboltOutlined,
-  SafetyCertificateOutlined,
-  ClearOutlined,
-} from '@ant-design/icons';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Modal, Button, Input, Select, message, Collapse } from 'antd';
+import { CopyOutlined, ClearOutlined, LoadingOutlined, LoginOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../config/axios';
 import AppTabs from '../common/AppTabs';
@@ -33,7 +12,6 @@ import {
   countCookies,
 } from '@/utils/cookieHelper';
 
-const { Option } = Select;
 const { TextArea } = Input;
 
 export interface QuickCookieAccount {
@@ -59,6 +37,31 @@ export function extractCookieFields(rawStr: string, defaultCUser: string = '') {
   return parseAllFacebookCookies(rawStr, defaultCUser);
 }
 
+const isProfileAccount = (a: QuickCookieAccount) =>
+  a.platform === 'FACEBOOK_PROFILE' || a.accountType === 'PERSONAL_PROFILE_COOKIE';
+
+/** c_user (UID nick Via) mà kết nối này đang dùng để đăng. */
+const cUserOf = (a: QuickCookieAccount, all: QuickCookieAccount[]): string => {
+  if (isProfileAccount(a) && /^\d+$/.test(a.platformAccountId || '')) return a.platformAccountId;
+  const via = a.postingIdentityAccountId ? all.find((x) => x.id === a.postingIdentityAccountId) : undefined;
+  const viaCUser = via?.accessToken?.match(/c_user=([^;]+)/)?.[1]?.trim();
+  if (viaCUser) return viaCUser;
+  const own = a.accessToken?.match(/c_user=([^;]+)/)?.[1]?.trim() || '';
+  return own && own !== a.platformAccountId ? own : '';
+};
+
+/** 1 nick Via = 1 cookie; mọi Page/Nhóm đăng bằng nick đó dùng chung cookie này. */
+interface ViaEntry {
+  key: string;
+  cUser: string;
+  name: string;
+  /** Kết nối đại diện để lưu (ưu tiên kết nối nick cá nhân); backend tự áp cho mọi kết nối cùng c_user. */
+  representativeId: number;
+  memberIds: number[];
+  pageCount: number;
+  expired: boolean;
+}
+
 export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
   open,
   onClose,
@@ -68,7 +71,7 @@ export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const [selectedAccountId, setSelectedAccountId] = useState<number | undefined>(targetAccountId);
-  const [inputMode, setInputMode] = useState<'COLUMNS' | 'RAW'>('COLUMNS');
+  const [inputMode, setInputMode] = useState<'COLUMNS' | 'RAW'>('RAW');
   const [rawCookieInput, setRawCookieInput] = useState<string>('');
   const [cookies, setCookies] = useState<FacebookCookies>({ ...INITIAL_FACEBOOK_COOKIES, extraPairs: {} });
 
@@ -85,33 +88,44 @@ export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
     [allAccounts]
   );
 
-  const expiredAccounts = useMemo(
-    () => cookieAccounts.filter((a) => a.tokenStatus === 'EXPIRED'),
-    [cookieAccounts]
-  );
+  // Gom các kết nối theo nick Via (c_user)
+  const viaEntries = useMemo<ViaEntry[]>(() => {
+    const map = new Map<string, QuickCookieAccount[]>();
+    cookieAccounts.forEach((a) => {
+      const key = cUserOf(a, allAccounts) || `id:${a.id}`;
+      map.set(key, [...(map.get(key) || []), a]);
+    });
+    const entries = Array.from(map.entries()).map(([key, members]) => {
+      const profile = members.find(isProfileAccount);
+      const cUser = key.startsWith('id:') ? '' : key;
+      const viaAcc = profile || allAccounts.find((x) => isProfileAccount(x) && x.platformAccountId === cUser);
+      const name = (viaAcc?.pageName || '').replace(/^👤\s*Nick Cá Nhân\s*\((.*)\)$/, '$1')
+        || (members.length === 1 ? members[0].pageName || members[0].platformAccountId : `Nick ${cUser}`);
+      return {
+        key,
+        cUser,
+        name,
+        representativeId: (profile || members[0]).id,
+        memberIds: members.map((m) => m.id),
+        pageCount: members.filter((m) => !isProfileAccount(m)).length,
+        expired: members.some((m) => m.tokenStatus === 'EXPIRED'),
+      };
+    });
+    return entries.sort((a, b) => Number(b.expired) - Number(a.expired) || b.pageCount - a.pageCount || a.name.localeCompare(b.name, 'vi'));
+  }, [cookieAccounts, allAccounts]);
 
+  const expiredVias = useMemo(() => viaEntries.filter((v) => v.expired), [viaEntries]);
+  const currentVia = useMemo(
+    () => viaEntries.find((v) => v.memberIds.includes(selectedAccountId as number)),
+    [viaEntries, selectedAccountId]
+  );
   const currentAccount = useMemo(
     () => cookieAccounts.find((a) => a.id === selectedAccountId),
     [cookieAccounts, selectedAccountId]
   );
+  const existingCUser = currentVia?.cUser || '';
 
-  const existingCUser = useMemo(() => {
-    if (!currentAccount) return '';
-    const isProfile = currentAccount.platform === 'FACEBOOK_PROFILE' || currentAccount.accountType === 'PERSONAL_PROFILE_COOKIE';
-    if (isProfile && currentAccount.platformAccountId && /^\d+$/.test(currentAccount.platformAccountId)) {
-      return currentAccount.platformAccountId;
-    }
-    const identityVia = currentAccount.postingIdentityAccountId
-      ? allAccounts.find((a) => a.id === currentAccount.postingIdentityAccountId)
-      : undefined;
-    const viaCUser = identityVia?.accessToken?.match(/c_user=([^;]+)/)?.[1]?.trim();
-    if (viaCUser) return viaCUser;
-    const match = currentAccount.accessToken?.match(/c_user=([^;]+)/);
-    const ownCUser = match ? match[1].trim() : '';
-    return ownCUser && ownCUser !== currentAccount.platformAccountId ? ownCUser : '';
-  }, [currentAccount, allAccounts]);
-
-  // Load existing cookies of account if available (tự động xóa trống khi cookie hết hạn để người dùng dán ngay)
+  // Nạp cookie hiện có; Via hết hạn thì để trống cho người dùng dán ngay
   useEffect(() => {
     if (!open) return;
     if (!currentAccount) {
@@ -119,9 +133,7 @@ export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
       setRawCookieInput('');
       return;
     }
-
-    if (currentAccount.tokenStatus === 'EXPIRED') {
-      // Khi cookie đã hết hạn: xóa sạch input và chuyển sang tab Dán chuỗi để người dùng không cần xóa thủ công
+    if (currentVia?.expired) {
       setCookies({ ...INITIAL_FACEBOOK_COOKIES, extraPairs: {} });
       setRawCookieInput('');
       setInputMode('RAW');
@@ -133,567 +145,341 @@ export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
       setCookies({ ...INITIAL_FACEBOOK_COOKIES, extraPairs: {} });
       setRawCookieInput('');
     }
-  }, [open, currentAccount?.id, currentAccount?.tokenStatus]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, currentAccount?.id, currentVia?.expired]);
 
-  // Khởi tạo account khi mở modal
+  // Mở modal: mở từ 1 Page thì chọn Via của Page đó; không thì chọn Via hết hạn đầu tiên
   useEffect(() => {
-    if (open) {
-      if (targetAccountId) {
-        setSelectedAccountId(targetAccountId);
-      } else if (expiredAccounts.length > 0) {
-        setSelectedAccountId(expiredAccounts[0].id);
-        setInputMode('RAW');
-      } else if (cookieAccounts.length > 0) {
-        setSelectedAccountId(cookieAccounts[0].id);
-      }
-    }
-  }, [open, targetAccountId, expiredAccounts.length, cookieAccounts.length]);
+    if (!open || viaEntries.length === 0) return;
+    const fromTarget = targetAccountId ? viaEntries.find((v) => v.memberIds.includes(targetAccountId)) : undefined;
+    const pick = fromTarget || expiredVias[0] || viaEntries[0];
+    setSelectedAccountId(pick.representativeId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, targetAccountId, viaEntries.length]);
 
   const updateCookieField = (field: keyof FacebookCookies, val: string) => {
-    setCookies((prev) => {
-      const next = { ...prev, [field]: val.trim() };
-      return next;
-    });
+    setCookies((prev) => ({ ...prev, [field]: val.trim() }));
   };
 
-  // Tính toán chuỗi đầy đủ và tính hợp lệ theo thời gian thực
+  // Tính chuỗi đầy đủ và tính hợp lệ theo thời gian thực
   const parsedData = useMemo(() => {
     if (inputMode === 'RAW') {
       if (!rawCookieInput.trim()) {
-        return {
-          cookies: { ...INITIAL_FACEBOOK_COOKIES, extraPairs: {} },
-          isValid: false,
-          fullCookie: '',
-          count: 0,
-          hasSecuritySuite: false,
-        };
+        return { cookies: { ...INITIAL_FACEBOOK_COOKIES, extraPairs: {} }, isValid: false, fullCookie: '', count: 0, hasSecuritySuite: false };
       }
       return parseAllFacebookCookies(rawCookieInput, existingCUser);
-    } else {
-      const full = buildCookieString(cookies);
-      const isValid = Boolean(cookies.cUser && cookies.xs);
-      const count = countCookies(cookies);
-      const hasSecuritySuite = Boolean(cookies.cUser && cookies.xs && (cookies.datr || cookies.sb));
-      return {
-        cookies,
-        isValid,
-        fullCookie: full,
-        count,
-        hasSecuritySuite,
-      };
     }
+    return {
+      cookies,
+      isValid: Boolean(cookies.cUser && cookies.xs),
+      fullCookie: buildCookieString(cookies),
+      count: countCookies(cookies),
+      hasSecuritySuite: Boolean(cookies.cUser && cookies.xs && (cookies.datr || cookies.sb)),
+    };
   }, [inputMode, rawCookieInput, cookies, existingCUser]);
 
   const targetCUser = parsedData.cookies.cUser || existingCUser;
-  const linkedAccounts = useMemo(() => {
-    if (!targetCUser) return [];
-    return allAccounts.filter((a) => {
-      const aCUser = parseAllFacebookCookies(a.accessToken || '').cookies.cUser || (a.platformAccountId?.match(/^\d+$/) ? a.platformAccountId : '');
-      return aCUser === targetCUser;
-    });
-  }, [allAccounts, targetCUser]);
+  const cUserMismatch = Boolean(existingCUser && parsedData.cookies.cUser && parsedData.cookies.cUser !== existingCUser);
+  const linkedCount = useMemo(() => {
+    if (!targetCUser) return currentVia?.memberIds.length || 1;
+    return allAccounts.filter((a) => (cUserOf(a, allAccounts) || parseAllFacebookCookies(a.accessToken || '').cookies.cUser) === targetCUser).length || 1;
+  }, [allAccounts, targetCUser, currentVia]);
+  const linkedGroupCount = useMemo(() => {
+    if (!currentVia?.cUser) return 0;
+    return allAccounts.filter((a) => a.platform === 'FACEBOOK_GROUP'
+      && (cUserOf(a, allAccounts) || parseAllFacebookCookies(a.accessToken || '').cookies.cUser) === currentVia.cUser).length;
+  }, [allAccounts, currentVia]);
 
-  // Mutation cập nhật cookie
   const updateMutation = useMutation({
     mutationFn: async ({ id, accessToken }: { id: number; accessToken: string }) => {
       const res = await api.put(`/connections/${id}`, { accessToken, tokenStatus: 'OK' });
       return res.data;
     },
-    onSuccess: (data, vars) => {
-      const count = linkedAccounts.length > 0 ? linkedAccounts.length : 1;
-      message.success(`Đã cập nhật Cookie thành công cho toàn bộ ${count} Fanpage/Nhóm thuộc Nick Via (${targetCUser || vars.id})! 🎉`);
-      queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
-      queryClient.invalidateQueries({ queryKey: ['connections'] });
-      queryClient.invalidateQueries({ queryKey: ['postQueue'] });
-      queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
-      queryClient.invalidateQueries({ queryKey: ['managedFacebookPages'] });
-      queryClient.invalidateQueries({ queryKey: ['facebookPageAccess'] });
+    onSuccess: () => {
+      message.success(`Đã cập nhật cookie Via ${currentVia?.name || targetCUser} cho ${linkedCount} Page/Nhóm`);
+      ['socialAccounts', 'connections', 'postQueue', 'postQueuePlaywright', 'managedFacebookPages', 'facebookPageAccess']
+        .forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
       onSuccess?.();
       onClose();
     },
     onError: (err: any) => {
-      message.error(err.response?.data?.message || 'Có lỗi xảy ra khi cập nhật Cookie!');
+      message.error(err.response?.data?.message || 'Có lỗi xảy ra khi cập nhật cookie');
     },
   });
 
-  const handlePasteClipboardToColumns = async () => {
+  // Đăng nhập lại nick trong cửa sổ Chrome do worker mở — không cần F12 lấy cookie
+  const [relogin, setRelogin] = useState<{ id?: string; status: string; message?: string } | null>(null);
+  const reloginPollRef = useRef<number | null>(null);
+  const stopRelogin = () => {
+    if (reloginPollRef.current) window.clearInterval(reloginPollRef.current);
+    reloginPollRef.current = null;
+  };
+  useEffect(() => () => stopRelogin(), []);
+  useEffect(() => {
+    if (open) return;
+    stopRelogin();
+    setRelogin((cur) => {
+      if (cur?.id && cur.status === 'WAITING') api.post(`/connections/fb-login/${cur.id}/cancel`).catch(() => {});
+      return null;
+    });
+  }, [open]);
+
+  const startRelogin = async () => {
+    if (!selectedAccountId) return;
+    stopRelogin();
+    setRelogin({ status: 'STARTING', message: 'Đang mở cửa sổ Chrome…' });
+    try {
+      const res = await api.post('/connections/fb-login/start', { accountId: selectedAccountId });
+      const id = res.data?.sessionId as string;
+      setRelogin({ id, status: 'WAITING', message: 'Đang mở cửa sổ Chrome…' });
+      reloginPollRef.current = window.setInterval(async () => {
+        try {
+          const st = (await api.get(`/connections/fb-login/${id}`)).data;
+          setRelogin({ id, status: st.status, message: st.message });
+          if (st.status === 'WAITING') return;
+          stopRelogin();
+          if (st.status === 'SUCCESS') {
+            message.success(`Đã lấy cookie mới cho Via ${currentVia?.name || ''}, áp cho ${st.updatedCount || 0} kết nối.`);
+            ['socialAccounts', 'connections', 'postQueue', 'postQueuePlaywright', 'managedFacebookPages', 'facebookPageAccess']
+              .forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+            onSuccess?.();
+            onClose();
+          }
+        } catch { /* thử lại lượt sau */ }
+      }, 2000);
+    } catch (err: any) {
+      setRelogin({ status: 'FAILED', message: err?.response?.data?.message || 'Không mở được cửa sổ đăng nhập' });
+    }
+  };
+  const cancelRelogin = () => {
+    stopRelogin();
+    if (relogin?.id) api.post(`/connections/fb-login/${relogin.id}/cancel`).catch(() => {});
+    setRelogin(null);
+  };
+  const reloginBusy = relogin?.status === 'STARTING' || relogin?.status === 'WAITING';
+
+  const handlePasteClipboard = async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (!text) {
-        message.warning('Clipboard rỗng!');
+        message.warning('Clipboard đang trống');
         return;
       }
       const parsed = parseAllFacebookCookies(text, existingCUser);
       setCookies(parsed.cookies);
       setRawCookieInput(text);
-      if (parsed.isValid) {
-        message.success(`Đã tự động phân tách và điền vào các cột: ${parsed.count} cookie (c_user: ${parsed.cookies.cUser})!`);
-      } else {
-        message.info(`Đã điền ${parsed.count} trường từ Clipboard. Vui lòng kiểm tra lại.`);
-      }
+      if (!parsed.isValid) message.info(`Đã dán ${parsed.count} cookie, nhưng còn thiếu c_user hoặc xs`);
     } catch {
-      message.error('Không thể đọc Clipboard! Vui lòng dán thủ công Ctrl+V.');
+      message.error('Không đọc được clipboard, hãy bấm vào ô và nhấn Ctrl+V');
     }
   };
 
   const handleClearAll = () => {
     setCookies({ ...INITIAL_FACEBOOK_COOKIES, extraPairs: {} });
     setRawCookieInput('');
-    message.info('Đã làm trống toàn bộ các cột cookie');
   };
 
   const handleSave = () => {
     if (!selectedAccountId) {
-      message.error('Vui lòng chọn tài khoản cần cập nhật!');
+      message.error('Hãy chọn Via cần cập nhật');
       return;
     }
     if (!parsedData.isValid) {
-      message.error('Bắt buộc phải có ít nhất c_user (UID) và xs (Mã phiên)!');
+      message.error('Cần có ít nhất c_user và xs');
       return;
     }
-
-    const finalCookie = parsedData.fullCookie;
-    updateMutation.mutate({
-      id: selectedAccountId,
-      accessToken: finalCookie,
-    });
+    updateMutation.mutate({ id: selectedAccountId, accessToken: parsedData.fullCookie });
   };
+
+  const field = (key: keyof FacebookCookies, label: string, secret = false, hint?: string) => {
+    const Comp = secret ? Input.Password : Input;
+    return (
+      <label className="qcm2-field" title={hint}>
+        <span>{label}</span>
+        <Comp value={cookies[key] as string} onChange={(e) => updateCookieField(key, e.target.value)} className="font-mono" size="small" />
+      </label>
+    );
+  };
+
+  const c = parsedData.cookies;
+  const checks: { label: string; ok: boolean }[] = [
+    { label: 'xs', ok: !!c.xs },
+    { label: 'datr', ok: !!c.datr },
+    { label: 'sb', ok: !!c.sb },
+    { label: 'fr', ok: !!c.fr },
+    { label: 'wd', ok: !!c.wd },
+  ];
+  const statusText = parsedData.count === 0
+    ? { cls: '', text: 'Chưa có cookie' }
+    : !parsedData.isValid
+      ? { cls: 'is-error', text: 'Thiếu c_user hoặc xs' }
+      : parsedData.hasSecuritySuite
+        ? { cls: 'is-ok', text: 'Đủ chống checkpoint' }
+        : { cls: 'is-warn', text: 'Nên có thêm datr, sb' };
 
   return (
     <Modal
       open={open}
       onCancel={onClose}
       footer={null}
-      width={740}
+      width={560}
       centered
-      className="quick-cookie-modal qcm-modal"
+      className="quick-cookie-modal qcm2"
       destroyOnHidden
       title={
-        <div className="qcm-title-row">
-          <Flex align="center" gap={10}>
-            <div className="qcm-title-icon">
-              <KeyOutlined className="qcm-ic-base" />
-            </div>
-            <div>
-              <div className="qcm-title-text">Cập nhật Cookie</div>
-            </div>
-          </Flex>
-          {expiredAccounts.length > 0 && (
-            <Tag color="error" className="qcm-count-tag">
-              {expiredAccounts.length} Cookie hết hạn
-            </Tag>
-          )}
+        <div className="qcm2-title">
+          <div>Cập nhật cookie Via</div>
+          {expiredVias.length > 0 && <span className="qcm2-title-sub">{expiredVias.length} Via đang hết hạn</span>}
         </div>
       }
     >
-      <div className="qcm-body">
-        {/* Chọn tài khoản */}
+      <div className="qcm2-body">
+        {/* Chọn Via: mỗi nick 1 dòng, kèm số Page dùng chung cookie */}
         <div>
-          <label className="qcm-label">
-            Tài khoản
-          </label>
+          <div className="qcm2-label">Via (nick Facebook)</div>
           <Select
-            value={selectedAccountId}
+            value={currentVia?.representativeId}
             onChange={setSelectedAccountId}
-            size="large"
-            className="qcm-full"
-            placeholder="Chọn tài khoản Facebook"
-          >
-            {cookieAccounts.map((acc) => {
-              const isExpired = acc.tokenStatus === 'EXPIRED';
+            className="qcm2-select"
+            placeholder="Chọn Via"
+            showSearch
+            optionFilterProp="label"
+            options={viaEntries.map((v) => ({
+              value: v.representativeId,
+              label: v.name,
+              entry: v,
+            }))}
+            optionRender={(opt) => {
+              const v = (opt.data as any).entry as ViaEntry;
               return (
-                <Option key={acc.id} value={acc.id}>
-                  <Flex align="center" justify="space-between">
-                    <span className="qcm-option-name">
-                      {acc.pageName || acc.platformAccountId}
-                    </span>
-                    <Space size={4}>
-                      <span className="qcm-option-id">ID: {acc.platformAccountId}</span>
-                      {isExpired ? (
-                        <Tag color="error" className="qcm-option-tag">
-                          HẾT HẠN COOKIE
-                        </Tag>
-                      ) : (
-                        <Tag color="success" className="qcm-option-tag-plain">
-                          OK
-                        </Tag>
-                      )}
-                    </Space>
-                  </Flex>
-                </Option>
+                <div className="qcm2-opt">
+                  <span className="qcm2-opt-name">{v.name}</span>
+                  <span className="qcm2-opt-meta">{v.pageCount > 0 ? `${v.pageCount} page` : 'nick'}</span>
+                  <span className={`qcm2-opt-status${v.expired ? ' is-expired' : ''}`}>{v.expired ? 'Hết hạn' : 'OK'}</span>
+                </div>
               );
-            })}
-          </Select>
+            }}
+            labelRender={() => (currentVia ? (
+              <span className="qcm2-opt">
+                <span className="qcm2-opt-name">{currentVia.name}</span>
+                <span className={`qcm2-opt-status${currentVia.expired ? ' is-expired' : ''}`}>{currentVia.expired ? 'Hết hạn' : 'OK'}</span>
+              </span>
+            ) : null)}
+          />
+          {currentVia && (
+            <div className={`qcm2-note${currentVia.expired ? ' is-error' : ''}`}>
+              {currentVia.expired
+                ? `Cookie hết hạn — ${currentVia.pageCount || 1} page dùng Via này sẽ đăng lỗi cho tới khi cập nhật.`
+                : `Áp cho ${currentVia.pageCount} page${linkedGroupCount ? ` · ${linkedGroupCount} nhóm` : ''}${currentVia.cUser ? ` · UID ${currentVia.cUser}` : ''}`}
+            </div>
+          )}
         </div>
 
-        {/* Thông báo trạng thái tài khoản đang chọn */}
-        {currentAccount?.tokenStatus === 'EXPIRED' ? (
-          <Alert
-            type="error"
-            showIcon
-            message={
-              <div className="qcm-text-xs">
-                <span className="qcm-alert-strong">
-                  Cookie của &quot;{currentAccount.pageName || currentAccount.platformAccountId}&quot; đã bị hết hạn!
-                </span>
-                <p className="qcm-alert-desc">
-                  Bài đăng bằng cookie này sẽ lỗi cho tới khi cập nhật.
-                </p>
-              </div>
-            }
-            className="qcm-alert"
-          />
-        ) : null}
-
-        {/* Banner thông báo tự động đồng bộ theo Nick Via */}
-        {targetCUser && linkedAccounts.length > 1 && (
-          <div className="text-xs text-slate-400 flex items-center gap-1.5">
-            <ThunderboltOutlined className="text-amber-400" />
-            <span title={linkedAccounts.map(a => a.pageName || a.platformAccountId).join(', ')}>
-              Áp dụng luôn cho {linkedAccounts.length} Page & Nhóm dùng nick này
-            </span>
+        <div className={`qcm2-relogin${relogin && !reloginBusy ? ' is-warn' : ''}`}>
+          <div className="qcm2-relogin-text">
+            {relogin ? (
+              <>{reloginBusy && <LoadingOutlined />} {relogin.message}</>
+            ) : (
+              <>Không có sẵn cookie? Đăng nhập lại nick này trong Chrome, hệ thống tự lấy cookie.</>
+            )}
           </div>
-        )}
+          {reloginBusy ? (
+            <Button size="small" onClick={cancelRelogin}>Huỷ</Button>
+          ) : (
+            <Button size="small" type={currentVia?.expired ? 'primary' : 'default'} icon={<LoginOutlined />} onClick={startRelogin} disabled={!currentVia}>
+              {relogin ? 'Thử lại' : 'Đăng nhập bằng Chrome'}
+            </Button>
+          )}
+        </div>
 
-        {/* Chế độ nhập */}
-        <Flex align="center" justify="space-between" className="qcm-mode-row">
+        <div className="qcm2-or"><span>hoặc dán cookie</span></div>
+
+        <div className="qcm2-mode-row">
           <AppTabs<'COLUMNS' | 'RAW'>
             size="small"
             ariaLabel="Cách nhập cookie"
             value={inputMode}
             onChange={(newMode) => {
-              if (newMode === 'RAW' && inputMode === 'COLUMNS') {
-                setRawCookieInput(buildCookieString(cookies));
-              } else if (newMode === 'COLUMNS' && inputMode === 'RAW') {
-                const parsed = parseAllFacebookCookies(rawCookieInput, existingCUser);
-                setCookies(parsed.cookies);
-              }
+              if (newMode === 'RAW' && inputMode === 'COLUMNS') setRawCookieInput(buildCookieString(cookies));
+              else if (newMode === 'COLUMNS' && inputMode === 'RAW') setCookies(parseAllFacebookCookies(rawCookieInput, existingCUser).cookies);
               setInputMode(newMode);
             }}
             items={[
-              { value: 'COLUMNS', label: 'Từng cột' },
               { value: 'RAW', label: 'Dán chuỗi' },
+              { value: 'COLUMNS', label: 'Từng cột' },
             ]}
-            className="qcm-mode"
           />
-          {inputMode === 'COLUMNS' && (
-            <Flex gap={8}>
-              <Button
-                type="dashed"
-                size="small"
-                icon={<CopyOutlined />}
-                onClick={handlePasteClipboardToColumns}
-                className="qcm-paste-btn"
-              >
-                Dán tự động
-              </Button>
-              <Button
-                size="small"
-                icon={<ClearOutlined />}
-                onClick={handleClearAll}
-                danger
-              >
-                Làm trống
-              </Button>
-            </Flex>
-          )}
-        </Flex>
+          <div className="qcm2-mode-actions">
+            <Button size="small" type="text" icon={<CopyOutlined />} onClick={handlePasteClipboard}>Dán từ clipboard</Button>
+            {(rawCookieInput || parsedData.count > 0) && (
+              <Button size="small" type="text" icon={<ClearOutlined />} onClick={handleClearAll}>Xóa</Button>
+            )}
+          </div>
+        </div>
 
-        {/* GIAO DIỆN NHẬP TỪNG CỘT */}
-        {inputMode === 'COLUMNS' ? (
-          <div className="space-y-4 max-h-[380px] overflow-y-auto pr-1">
-            {/* TẦNG 1: BẮT BUỘC */}
-            <div className="p-3 rounded-xl border border-blue-500/30 bg-blue-950/20 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-blue-300">Bắt buộc</span>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs text-slate-300 font-semibold mb-1 block">
-                    <code title="UID Facebook">c_user</code>
-                  </label>
-                  <Input
-                    value={cookies.cUser}
-                    onChange={(e) => updateCookieField('cUser', e.target.value)}
-                    placeholder="VD: 100023403136194"
-                    className="font-mono text-xs rounded-lg bg-slate-900/90 border-slate-700"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-300 font-semibold mb-1 block">
-                    <code title="Session Token">xs</code>
-                  </label>
-                  <Input.Password
-                    value={cookies.xs}
-                    onChange={(e) => updateCookieField('xs', e.target.value)}
-                    placeholder="VD: 49%3A8J7wSQZ3Key3BA..."
-                    className="font-mono text-xs rounded-lg bg-slate-900/90 border-slate-700"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* TẦNG 2: KHÁNG CHECKPOINT THIẾT BỊ (CỰC KỲ QUAN TRỌNG) */}
-            <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-950/20 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-emerald-300">Chống checkpoint (nên có)</span>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs text-slate-300 font-semibold mb-1 flex items-center justify-between">
-                    <Tooltip title="Nhận diện thiết bị quen thuộc, giúp không bị văng phiên khi đổi máy">
-                      <code>datr</code>
-                    </Tooltip>
-                  </label>
-                  <Input
-                    value={cookies.datr}
-                    onChange={(e) => updateCookieField('datr', e.target.value)}
-                    placeholder="VD: imv2alUXVRr_X1icflr8cOaL"
-                    className="font-mono text-xs rounded-lg bg-slate-900/90 border-slate-700"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-300 font-semibold mb-1 flex items-center justify-between">
-                    <Tooltip title="Ràng buộc phiên đăng nhập với trình duyệt">
-                      <code>sb</code>
-                    </Tooltip>
-                  </label>
-                  <Input
-                    value={cookies.sb}
-                    onChange={(e) => updateCookieField('sb', e.target.value)}
-                    placeholder="VD: f1kNaidyOexVUhTEy37sYHde"
-                    className="font-mono text-xs rounded-lg bg-slate-900/90 border-slate-700"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-300 font-semibold mb-1 block">
-                    <code title="Mã bảo mật phiên">fr</code>
-                  </label>
-                  <Input.Password
-                    value={cookies.fr}
-                    onChange={(e) => updateCookieField('fr', e.target.value)}
-                    placeholder="VD: 1MB8n8sM0txfPht2c.AWfb..."
-                    className="font-mono text-xs rounded-lg bg-slate-900/90 border-slate-700"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-300 font-semibold mb-1 block">
-                    <code title="Kích thước màn hình">wd</code>
-                  </label>
-                  <Input
-                    value={cookies.wd}
-                    onChange={(e) => updateCookieField('wd', e.target.value)}
-                    placeholder="VD: 440x956 hoặc 1920x1080"
-                    className="font-mono text-xs rounded-lg bg-slate-900/90 border-slate-700"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* TẦNG 3: CÁC THÔNG SỐ BỔ SUNG TRONG DEVTOOLS */}
+        {inputMode === 'RAW' ? (
+          <TextArea
+            rows={4}
+            value={rawCookieInput}
+            onChange={(e) => setRawCookieInput(e.target.value)}
+            placeholder="c_user=…; xs=…; datr=…; sb=… (chuỗi cookie từ extension hoặc tool khác)"
+            className="qcm2-textarea font-mono"
+          />
+        ) : (
+          <div className="qcm2-cols">
+            {field('cUser', 'c_user', false, 'UID Facebook')}
+            {field('xs', 'xs', true, 'Mã phiên đăng nhập')}
+            {field('datr', 'datr', false, 'Nhận diện thiết bị quen, giảm checkpoint')}
+            {field('sb', 'sb', false, 'Ràng buộc phiên với trình duyệt')}
+            {field('fr', 'fr', true)}
+            {field('wd', 'wd', false, 'Kích thước màn hình')}
             <Collapse
               ghost
               size="small"
-              className="border border-slate-800 rounded-xl bg-slate-900/40"
-              items={[
-                {
-                  key: 'extra',
-                  label: (
-                    <span className="text-xs text-slate-300 font-semibold flex items-center gap-2">
-                      <span>Thêm (dpr, locale, vpd…) · không bắt buộc</span>
-                    </span>
-                  ),
-                  children: (
-                    <div className="grid grid-cols-2 gap-3 pt-1">
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">
-                          <code>locale</code> (Ngôn ngữ):
-                        </label>
-                        <Input
-                          value={cookies.locale}
-                          onChange={(e) => updateCookieField('locale', e.target.value)}
-                          placeholder="VD: vi_VN hoặc en_US"
-                          className="font-mono text-xs rounded-lg bg-slate-900 border-slate-700"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">
-                          <code>vpd</code> (Viewport dimension):
-                        </label>
-                        <Input
-                          value={cookies.vpd}
-                          onChange={(e) => updateCookieField('vpd', e.target.value)}
-                          placeholder="VD: v1%3B956x440x3"
-                          className="font-mono text-xs rounded-lg bg-slate-900 border-slate-700"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">
-                          <code>dpr</code> (Device Pixel Ratio):
-                        </label>
-                        <Input
-                          value={cookies.dpr}
-                          onChange={(e) => updateCookieField('dpr', e.target.value)}
-                          placeholder="VD: 2"
-                          className="font-mono text-xs rounded-lg bg-slate-900 border-slate-700"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">
-                          <code>presence</code> (Thời gian online):
-                        </label>
-                        <Input
-                          value={cookies.presence}
-                          onChange={(e) => updateCookieField('presence', e.target.value)}
-                          placeholder="VD: C%7B%22t3%22..."
-                          className="font-mono text-xs rounded-lg bg-slate-900 border-slate-700"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">
-                          <code>pas</code> (Account pass):
-                        </label>
-                        <Input
-                          value={cookies.pas}
-                          onChange={(e) => updateCookieField('pas', e.target.value)}
-                          placeholder="VD: 100023403136194%3AaZlr..."
-                          className="font-mono text-xs rounded-lg bg-slate-900 border-slate-700"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">
-                          <code>wl_cbv</code> (Client version):
-                        </label>
-                        <Input
-                          value={cookies.wl_cbv}
-                          onChange={(e) => updateCookieField('wl_cbv', e.target.value)}
-                          placeholder="VD: v2%3Bclient_version%3A3..."
-                          className="font-mono text-xs rounded-lg bg-slate-900 border-slate-700"
-                        />
-                      </div>
-                    </div>
-                  ),
-                },
-              ]}
+              className="qcm2-more"
+              items={[{
+                key: 'extra',
+                label: 'Thêm locale, vpd, dpr… (không bắt buộc)',
+                children: (
+                  <div className="qcm2-cols">
+                    {field('locale', 'locale')}
+                    {field('vpd', 'vpd')}
+                    {field('dpr', 'dpr')}
+                    {field('presence', 'presence')}
+                    {field('pas', 'pas')}
+                    {field('wl_cbv', 'wl_cbv')}
+                  </div>
+                ),
+              }]}
             />
-          </div>
-        ) : (
-          <div className="qcm-stack-2">
-            <Flex align="center" justify="space-between">
-              <span className="qcm-field-label">Dán toàn bộ chuỗi Cookie Facebook vào đây:</span>
-              <Flex gap={8}>
-                <Button
-                  type="dashed"
-                  size="small"
-                  icon={<CopyOutlined />}
-                  onClick={handlePasteClipboardToColumns}
-                  className="qcm-paste-btn"
-                >
-                  Dán từ Clipboard
-                </Button>
-                {rawCookieInput && (
-                  <Button
-                    size="small"
-                    icon={<ClearOutlined />}
-                    onClick={handleClearAll}
-                    danger
-                  >
-                    Xóa
-                  </Button>
-                )}
-              </Flex>
-            </Flex>
-            <TextArea
-              rows={5}
-              value={rawCookieInput}
-              onChange={(e) => setRawCookieInput(e.target.value)}
-              placeholder="Dán toàn bộ chuỗi cookie từ DevTools hoặc Extension (VD: c_user=1000...; xs=...; datr=...; sb=...; fr=...; wd=...)"
-              className="qcm-textarea font-mono text-xs"
-              autoFocus
-            />
-            <div className="qcm-hint-row">
-              <span>Tự nhận c_user, xs, datr, sb, fr, wd…</span>
-            </div>
           </div>
         )}
 
-        {/* Kết quả nhận diện Cookie thời gian thực */}
-        <div className="qcm-preview p-3 rounded-xl bg-slate-900/80 border border-slate-800">
-          <Flex align="center" justify="space-between" className="qcm-preview-head mb-2">
-            <span className="qcm-preview-title text-xs font-semibold text-slate-300">
-              <Tag color={parsedData.count > 0 ? 'blue' : 'default'}>{parsedData.count} cookie</Tag>
-            </span>
-            {parsedData.count === 0 ? (
-              <Tag color="default" className="qcm-pill-bold">
-                Chờ dán Cookie mới...
-              </Tag>
-            ) : parsedData.hasSecuritySuite ? (
-              <Tag icon={<CheckCircleOutlined />} color="success" className="qcm-pill-bold">
-                Đủ chống checkpoint
-              </Tag>
-            ) : parsedData.isValid ? (
-              <Tag icon={<WarningOutlined />} color="warning" className="qcm-pill-bold">
-                Nên thêm datr, sb
-              </Tag>
-            ) : (
-              <Tag icon={<WarningOutlined />} color="error" className="qcm-pill-bold">
-                Chưa đủ c_user & xs
-              </Tag>
-            )}
-          </Flex>
-
-          {parsedData.count === 0 ? (
-            <div className="text-xs text-slate-400 py-1.5 italic">
-              Ô nhập đang để trống. Bạn chỉ cần dán chuỗi Cookie mới vào (nhấn Ctrl+V hoặc bấm nút &quot;Dán từ Clipboard&quot;).
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              <Tag color={parsedData.cookies.cUser ? 'blue' : 'default'} className="font-mono text-xs">
-                c_user: {parsedData.cookies.cUser ? `${parsedData.cookies.cUser}` : 'Chưa có'}
-              </Tag>
-              <Tag color={parsedData.cookies.xs ? 'blue' : 'default'} className="font-mono text-xs">
-                xs: {parsedData.cookies.xs ? 'OK' : 'Chưa có'}
-              </Tag>
-              <Tag color={parsedData.cookies.datr ? 'green' : 'default'} className="font-mono text-xs">
-                datr: {parsedData.cookies.datr ? 'OK' : 'Chưa có'}
-              </Tag>
-              <Tag color={parsedData.cookies.sb ? 'green' : 'default'} className="font-mono text-xs">
-                sb: {parsedData.cookies.sb ? 'OK' : 'Chưa có'}
-              </Tag>
-              <Tag color={parsedData.cookies.fr ? 'cyan' : 'default'} className="font-mono text-xs">
-                fr: {parsedData.cookies.fr ? 'OK' : 'Chưa có'}
-              </Tag>
-              <Tag color={parsedData.cookies.wd ? 'cyan' : 'default'} className="font-mono text-xs">
-                wd: {parsedData.cookies.wd ? `${parsedData.cookies.wd}` : 'Chưa có'}
-              </Tag>
-              {parsedData.cookies.locale && (
-                <Tag color="purple" className="font-mono text-xs">locale: {parsedData.cookies.locale}</Tag>
-              )}
-              {parsedData.cookies.vpd && (
-                <Tag color="purple" className="font-mono text-xs">vpd: OK</Tag>
-              )}
-              {parsedData.cookies.dpr && (
-                <Tag color="purple" className="font-mono text-xs">dpr: {parsedData.cookies.dpr}</Tag>
-              )}
-            </div>
+        {/* Nhận diện: 1 dòng chữ */}
+        <div className="qcm2-detect">
+          <span className={`qcm2-detect-status ${statusText.cls}`}>{statusText.text}</span>
+          {parsedData.count > 0 && (
+            <>
+              <span className="qcm2-detect-sep">·</span>
+              <span>{parsedData.count} cookie</span>
+              {c.cUser && <><span className="qcm2-detect-sep">·</span><span className="font-mono">c_user {c.cUser}</span></>}
+              <span className="qcm2-detect-sep">·</span>
+              {checks.map((k) => (
+                <span key={k.label} className={`qcm2-chk${k.ok ? ' is-ok' : ''}`}>{k.label}</span>
+              ))}
+            </>
           )}
         </div>
+        {cUserMismatch && (
+          <div className="qcm2-note is-warn">
+            Cookie này là của UID {parsedData.cookies.cUser}, khác Via đang chọn ({existingCUser}). Kiểm tra lại trước khi lưu.
+          </div>
+        )}
 
-        {/* Nút hành động */}
-        <div className="qcm-footer pt-2">
-          <Button onClick={onClose} size="large" className="qcm-cancel-btn">
-            Đóng
-          </Button>
-          <Button
-            type="primary"
-            size="large"
-            icon={<ThunderboltOutlined />}
-            onClick={handleSave}
-            loading={updateMutation.isPending}
-            disabled={!parsedData.isValid}
-            className="qcm-save-btn"
-          >
-            Lưu
+        <div className="qcm2-footer">
+          <Button onClick={onClose}>Đóng</Button>
+          <Button type="primary" onClick={handleSave} loading={updateMutation.isPending} disabled={!parsedData.isValid}>
+            Lưu cookie
           </Button>
         </div>
       </div>

@@ -181,7 +181,311 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     logoOpacity: 1,
     logoFrame: 'none',
   },
+  {
+    id: 'ban_tin_y_te',
+    name: 'Bản Tin Y Tế',
+    tagColor: '#ef4444',
+    url: 'http://localhost:8081/uploads/7884a73b-f800-40ec-b2df-a1f18403c9e9.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 35,
+    textBottom: 12,
+    textLeft: 7.5,
+    textRight: 7.5,
+    textHeight: 27,
+    textAlign: 'center',
+    textColor: '#111111',
+    accent: '#e3151a',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/9d15a018-0b96-4ab1-a5dc-774916873916.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'hong_hot_kinh_te',
+    name: 'Hóng Hot Kinh Tế',
+    tagColor: '#f59e0b',
+    url: 'http://localhost:8081/uploads/01b267f8-3c36-4c02-94d3-8ebff253c879.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 51,
+    textBottom: 3.5,
+    textLeft: 6,
+    textRight: 6,
+    textHeight: 30,
+    textAlign: 'center',
+    textColor: '#ffffff',
+    accent: '#f5c518',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/1f3017f8-239c-4f2a-8cf4-bfed68031968.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'ha_noi_tv',
+    name: 'Hà Nội TV',
+    tagColor: '#dc2626',
+    url: 'http://localhost:8081/uploads/1e25160e-6454-4075-9077-4026a1180bfc.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 64,
+    textBottom: 2.7,
+    textLeft: 5,
+    textRight: 5,
+    textHeight: 29,
+    textAlign: 'center',
+    textColor: '#ffffff',
+    accent: '#ffd400',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/48ea8d01-a96d-45f3-aaef-27fa29a3c535.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'nghien_xe',
+    name: 'Nghiện Xe',
+    tagColor: '#ef4444',
+    url: 'http://localhost:8081/uploads/4d7ecbc4-9446-41b1-9dc5-bc61200e2a3e.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 62,
+    textBottom: 6.5,
+    textLeft: 6,
+    textRight: 6,
+    textHeight: 26,
+    textAlign: 'center',
+    textColor: '#ffffff',
+    accent: '#e3151a',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/70097b86-cfb8-40ef-9cd3-9d29a18bece6.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'radiant_entertainment',
+    name: 'Radiant Entertainment',
+    tagColor: '#a855f7',
+    url: 'http://localhost:8081/uploads/cded0119-fff1-4595-9aad-b1908bfaaf27.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 57,
+    textBottom: 4,
+    textLeft: 6.5,
+    textRight: 6.5,
+    textHeight: 34,
+    textAlign: 'center',
+    textColor: '#ffffff',
+    accent: '#ffb800',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/c8faadb7-edb2-474a-b0e9-04416b23af37.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'radiant_vietnam',
+    name: 'Radiant Vietnam',
+    tagColor: '#b91c1c',
+    url: 'http://localhost:8081/uploads/398eb17f-9e0e-4e41-afaa-49b250558978.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 51,
+    textBottom: 4.5,
+    textLeft: 5.5,
+    textRight: 5.5,
+    textHeight: 40,
+    textAlign: 'center',
+    textColor: '#ffffff',
+    accent: '#ffc94a',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/383a9540-29ae-478f-a8a5-89b985aa2603.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'sai_gon_tv',
+    name: 'Sài Gòn TV',
+    tagColor: '#eab308',
+    url: 'http://localhost:8081/uploads/368f9f27-ae8b-4499-b06b-3a6bda738c0f.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 46,
+    textBottom: 2.7,
+    textLeft: 6,
+    textRight: 6,
+    textHeight: 38,
+    textAlign: 'center',
+    textColor: '#111111',
+    accent: '#c2410c',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/3b03fe08-cb1b-4a60-809e-779b2155fb77.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'thong_tin_y_te',
+    name: 'Thông Tin Y Tế',
+    tagColor: '#0ea5e9',
+    url: 'http://localhost:8081/uploads/eec38122-1376-4337-9fb4-439bd282a621.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 56,
+    textBottom: 3.5,
+    textLeft: 14,
+    textRight: 14,
+    textHeight: 32,
+    textAlign: 'center',
+    textColor: '#111111',
+    accent: '#e3151a',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/19806c93-6815-4257-ba55-37d201e2a3ec.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'vietnam_tech_news',
+    name: 'Vietnam Tech News',
+    tagColor: '#2563eb',
+    url: 'http://localhost:8081/uploads/64ec2bbf-c3ba-49d3-9729-285cc464bda0.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 59,
+    textBottom: 2.7,
+    textLeft: 6,
+    textRight: 6,
+    textHeight: 30,
+    textAlign: 'center',
+    textColor: '#ffffff',
+    accent: '#38bdf8',
+  },
+  {
+    id: 'vietnam_business_news',
+    name: 'Vietnam Business News',
+    tagColor: '#b91c1c',
+    url: 'http://localhost:8081/uploads/cdefaf7e-d543-4e87-8d30-2d5cc4aaf7f0.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 62,
+    textBottom: 3.5,
+    textLeft: 6,
+    textRight: 6,
+    textHeight: 30,
+    textAlign: 'center',
+    textColor: '#111111',
+    accent: '#c8102e',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/d77ecc0d-82e8-4d9a-a0e0-8d548f37f2fe.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'vietnam_economy_news',
+    name: 'Vietnam Economy News',
+    tagColor: '#1d4ed8',
+    url: 'http://localhost:8081/uploads/f2a0eaa6-69c8-4054-a567-11cd7aa1598d.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 56,
+    textBottom: 9.5,
+    textLeft: 5,
+    textRight: 6,
+    textHeight: 30,
+    textAlign: 'center',
+    textColor: '#111111',
+    accent: '#1d4ed8',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/54ebee2a-d8ad-4e54-8524-baad89803880.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'vietnam_health_news_2026',
+    name: 'Vietnam Health News (vuông)',
+    tagColor: '#16a34a',
+    url: 'http://localhost:8081/uploads/087d17f4-a9c4-41c7-bd7f-4e9d6679fe78.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 60,
+    textBottom: 2.7,
+    textLeft: 5,
+    textRight: 3,
+    textHeight: 30,
+    textAlign: 'center',
+    textColor: '#111111',
+    accent: '#16a34a',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/d14b8e05-4bc7-43b8-b733-6d7875d28522.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'vietnam_real_estate',
+    name: 'Vietnam Real Estate',
+    tagColor: '#ca8a04',
+    url: 'http://localhost:8081/uploads/cb82e18f-730d-48e6-9387-1cbbc3eec4f6.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 47,
+    textBottom: 16,
+    textLeft: 15,
+    textRight: 13,
+    textHeight: 33,
+    textAlign: 'center',
+    textColor: '#111111',
+    accent: '#b45309',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/c9a3785b-0686-4f10-b732-de8ed581dee9.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
+  {
+    id: 'woman_vietnam',
+    name: 'Woman Vietnam',
+    tagColor: '#db2777',
+    url: 'http://localhost:8081/uploads/d1dee69c-3f31-44e6-a845-a69bccab48c1.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 62,
+    textBottom: 3.3,
+    textLeft: 5.5,
+    textRight: 4.5,
+    textHeight: 29,
+    textAlign: 'center',
+    textColor: '#111111',
+    accent: '#db2777',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/076d1dab-9fba-4068-9881-4eb4ad39373e.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
 ];
+// Mẫu kênh có sẵn mà người dùng đã xoá khỏi thư viện — không tự thêm lại
+const HIDDEN_BUILTIN_FRAMES_KEY = 'newsCardStudio.hiddenBuiltinFrames.v1';
 
 const SHORTCUTS: Array<[string, string]> = [
   ['Ctrl/Cmd + Z', 'Hoàn tác'],
@@ -1437,16 +1741,15 @@ export default function NewsCardStudio() {
   };
 
   const statusTag = (it: StudioItem) => {
-    if (it.status === 'loading') {
-      return it.id === scrapingId ? <Tag color="processing" className="!m-0">Đang cào…</Tag> : <Tag className="!m-0">Chờ cào</Tag>;
-    }
-    if (it.status === 'error') return <Tag color="error" className="!m-0">Lỗi</Tag>;
-    if (it.headlineLoading) return <Tag color="processing" className="!m-0">AI đang soạn</Tag>;
-    if (it.aiPending) return <Tag className="!m-0">Chờ AI</Tag>;
-    if (it.sentToPoster) return <Tag color="success" className="!m-0">Đã chuyển đi đăng</Tag>;
-    if (it.videoUrl || it.isVideo) return <Tag color="purple" className="!m-0">🎬 Video</Tag>;
-    if (it.cardUrl && it.cardHtml === buildNewsCardHtml(specOf(it))) return <Tag color="success" className="!m-0">Đã xuất ảnh</Tag>;
-    return <Tag color="blue" className="!m-0">Sẵn sàng</Tag>;
+    const st = (tone: string, text: string) => <span className={`nc-status is-${tone}`}>{text}</span>;
+    if (it.status === 'loading') return it.id === scrapingId ? st('busy', 'Đang cào…') : st('idle', 'Chờ cào');
+    if (it.status === 'error') return st('err', 'Lỗi');
+    if (it.headlineLoading) return st('busy', 'AI đang soạn');
+    if (it.aiPending) return st('idle', 'Chờ AI');
+    if (it.sentToPoster) return st('ok', 'Đã chuyển đi đăng');
+    if (it.videoUrl || it.isVideo) return st('info', 'Video');
+    if (it.cardUrl && it.cardHtml === buildNewsCardHtml(specOf(it))) return st('ok', 'Đã xuất ảnh');
+    return st('info', 'Sẵn sàng');
   };
 
   // ── Xem trước (ảnh / bài Facebook) và tab chỉnh sửa ──
@@ -1467,7 +1770,12 @@ export default function NewsCardStudio() {
         s.url.trim().length > 0 &&
         !['radiant_neon_cyber', 'bao_chi_hien_dai', 'tin_nong_red', 'kinh_te_tai_chinh'].includes(s.id)
     );
-    const finalFrames = valid.length > 0 ? valid : DEFAULT_CUSTOM_FRAMES;
+    // Luôn bổ sung mẫu kênh có sẵn còn thiếu (trừ mẫu người dùng đã xoá)
+    const hidden = new Set(loadJson<string[]>(HIDDEN_BUILTIN_FRAMES_KEY, []));
+    const missing = DEFAULT_CUSTOM_FRAMES.filter((d) => !hidden.has(d.id) && !valid.some((v) => v.id === d.id));
+    // Mẫu có sẵn luôn lấy thông số mới nhất (kênh người dùng tự lưu có id frame_… nên không bị đè)
+    const builtinById = new Map(DEFAULT_CUSTOM_FRAMES.map((d) => [d.id, d]));
+    const finalFrames = [...valid.map((v) => builtinById.get(v.id) || v), ...missing];
     localStorage.setItem(CUSTOM_FRAMES_KEY, JSON.stringify(finalFrames));
     return finalFrames;
   });
@@ -1565,6 +1873,11 @@ export default function NewsCardStudio() {
       localStorage.setItem(CUSTOM_FRAMES_KEY, JSON.stringify(next));
       return next;
     });
+    if (DEFAULT_CUSTOM_FRAMES.some((d) => d.id === id)) {
+      const hidden = new Set(loadJson<string[]>(HIDDEN_BUILTIN_FRAMES_KEY, []));
+      hidden.add(id);
+      localStorage.setItem(HIDDEN_BUILTIN_FRAMES_KEY, JSON.stringify([...hidden]));
+    }
     message.info('Đã xóa khung khỏi thư viện');
   };
 
@@ -1910,14 +2223,14 @@ export default function NewsCardStudio() {
               icon={<KeyOutlined />}
               type={parsedKeys.length === 0 ? 'primary' : 'default'}
               danger={parsedKeys.length === 0}
-              className={parsedKeys.length === 0 ? 'animate-pulse font-medium text-xs' : 'text-xs'}
+              className="text-xs"
               onClick={() => { setKeyDraft(geminiKey); setAiModalOpen(true); }}
             >
               {parsedKeys.length > 1
                 ? `AI: ${parsedKeys.length} keys`
                 : parsedKeys.length === 1
                   ? 'AI: 1 key riêng'
-                  : '⚠️ Nhập Key AI (Free)'}
+                  : 'Nhập key AI'}
             </Button>
           </div>
           <TextArea
@@ -1933,9 +2246,9 @@ export default function NewsCardStudio() {
             </Tooltip>
           </div>
 
-          <div className="flex items-center justify-between pt-1 border-t border-slate-800">
-            <span className={`${sectionTitle} pt-2 whitespace-nowrap`}>Danh sách ({displayedItems.length}/{items.length})</span>
-            <div className="flex items-center gap-2 pt-2">
+          <div className="nc-list-head">
+            <span className="nc-list-title">Danh sách <b>{displayedItems.length}/{items.length}</b></span>
+            <div className="nc-list-actions">
               {items.some((i) => i.sentToPoster) && (
                 <Popconfirm
                   title="Xoá tất cả bài đã chuyển đi đăng?"
@@ -1944,9 +2257,7 @@ export default function NewsCardStudio() {
                   okText="Dọn dẹp"
                   cancelText="Hủy"
                 >
-                  <Button size="small" type="text" className="!p-0 !h-auto text-xs text-slate-300 hover:text-amber-400">
-                    Dọn đã đăng
-                  </Button>
+                  <button type="button" className="nc-text-link">Dọn đã đăng</button>
                 </Popconfirm>
               )}
               {items.length > 0 && (
@@ -1958,14 +2269,12 @@ export default function NewsCardStudio() {
                   cancelText="Hủy"
                   okButtonProps={{ danger: true }}
                 >
-                  <Button size="small" type="text" danger className="!p-0 !h-auto text-xs hover:underline">
-                    Xoá hết
-                  </Button>
+                  <button type="button" className="nc-text-link is-danger">Xoá hết</button>
                 </Popconfirm>
               )}
               {displayedItems.length > 0 && (
                 <Checkbox
-                  className="text-[13px] whitespace-nowrap"
+                  className="nc-check-all"
                   title="Chọn tất cả bài trong danh sách"
                   checked={displayedItems.length > 0 && displayedItems.every((i) => i.checked)}
                   indeterminate={displayedItems.some((i) => i.checked) && !displayedItems.every((i) => i.checked)}
@@ -1983,8 +2292,8 @@ export default function NewsCardStudio() {
 
           {/* Lọc theo Kênh */}
           {customFrames.length > 0 && items.length > 0 && (
-            <div className="flex items-center gap-1.5 pt-1">
-              <span className="text-xs text-slate-300 shrink-0">Lọc kênh:</span>
+            <div className="nc-filter-row">
+              <span>Lọc kênh</span>
               <Select
                 size="small"
                 value={channelFilter}
@@ -2004,9 +2313,9 @@ export default function NewsCardStudio() {
 
           {/* Thanh gán Kênh, Mẫu, Logo & Xoá hàng loạt khi tick chọn bài */}
           {checkedItems.length > 0 && (
-            <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/30 space-y-2 mt-1 shadow-sm">
-              <div className="flex items-center justify-between text-xs font-semibold text-blue-300">
-                <span>Áp dụng cho {checkedItems.length} bài đã chọn:</span>
+            <div className="nc-bulk">
+              <div className="nc-bulk-head">
+                <span><b>{checkedItems.length}</b> bài đã chọn</span>
                 <Popconfirm
                   title={`Xoá ${checkedItems.length} bài đã chọn?`}
                   description="Bạn có chắc chắn muốn xoá các bài này khỏi Studio?"
@@ -2015,85 +2324,60 @@ export default function NewsCardStudio() {
                   cancelText="Hủy"
                   okButtonProps={{ danger: true }}
                 >
-                  <Button size="small" type="text" danger icon={<DeleteOutlined />} className="!p-0 !h-auto text-xs font-semibold hover:underline">
-                    Xoá {checkedItems.length} bài
-                  </Button>
+                  <button type="button" className="nc-text-link is-danger">Xoá</button>
                 </Popconfirm>
               </div>
-
-              <Button
-                size="small"
-                type="primary"
-                icon={<RobotOutlined />}
-                loading={batchCaptionLoading}
-                onClick={() => rewriteBatchCaptions(checkedItems)}
-                className="w-full text-xs font-semibold bg-gradient-to-r from-indigo-600 to-blue-600 border-none shadow-sm"
-              >
-                {batchCaptionProgress || `AI viết lại Caption (${checkedItems.length} bài)`}
-              </Button>
-
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="nc-bulk-row">
+                <span className="nc-bulk-label">Kênh</span>
                 <Select
                   size="small"
-                  placeholder="Gán Kênh..."
-                  className="w-full text-xs"
+                  placeholder="Gán kênh"
+                  className="nc-bulk-ctl"
                   value={undefined}
+                  showSearch
+                  optionFilterProp="title"
+                  popupMatchSelectWidth={220}
                   onChange={(channelId) => applyChannelToChecked(channelId)}
                   options={customFrames.map((f) => ({
                     value: f.id,
+                    title: f.name,
                     label: (
                       <span className="flex items-center gap-1.5 truncate">
-                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: f.tagColor || '#3b82f6' }} />
+                        <span className="w-2 h-2 rounded-sm shrink-0" style={{ backgroundColor: f.tagColor || '#3b82f6' }} />
                         <span className="truncate">{f.name}</span>
                       </span>
                     ),
                   }))}
                 />
+              </div>
+              <div className="nc-bulk-row">
+                <span className="nc-bulk-label">Mẫu</span>
                 <Select
                   size="small"
-                  placeholder="Gán Mẫu..."
-                  className="w-full text-xs"
+                  placeholder="Gán mẫu"
+                  className="nc-bulk-ctl"
                   value={undefined}
+                  popupMatchSelectWidth={220}
                   onChange={(tVal) => applyTemplateToChecked(tVal as CardTemplate)}
-                  options={TEMPLATES.map((t) => ({
-                    value: t.value,
-                    label: (
-                      <span className="flex items-center gap-1 truncate">
-                        {t.value === 'gradient' && <span className="text-pink-400">✨</span>}
-                        <span className="truncate">{t.label}</span>
-                      </span>
-                    ),
-                  }))}
+                  options={TEMPLATES.map((t) => ({ value: t.value, label: t.label }))}
                 />
               </div>
-
-              {/* Hàng thao tác Logo hàng loạt */}
-              <div className="pt-2 border-t border-blue-500/20 space-y-1.5">
-                <div className="text-xs text-slate-200 font-medium flex items-center gap-1.5">
-                  <PictureOutlined className="text-sky-400 text-[13px]" />
-                  <span>Logo ({checkedItems.length} bài):</span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <Button
-                    size="small"
-                    icon={<EyeInvisibleOutlined />}
-                    onClick={() => toggleLogoForChecked(false)}
-                    className="w-full !text-xs !h-7 bg-slate-800/90 border-slate-700 text-rose-300 hover:text-rose-200 hover:border-rose-500 rounded-lg flex items-center justify-center gap-1"
-                    title="Ẩn / bỏ logo cho toàn bộ các bài đang chọn"
-                  >
-                    Bỏ logo
-                  </Button>
-                  <Button
-                    size="small"
-                    icon={<PictureOutlined />}
-                    onClick={() => toggleLogoForChecked(true)}
-                    className="w-full !text-xs !h-7 bg-slate-800/90 border-slate-700 text-sky-300 hover:text-sky-200 hover:border-sky-500 rounded-lg flex items-center justify-center gap-1"
-                    title="Bật lại logo cho toàn bộ các bài đang chọn"
-                  >
-                    Bật logo
-                  </Button>
+              <div className="nc-bulk-row">
+                <span className="nc-bulk-label">Logo</span>
+                <div className="nc-bulk-ctl nc-bulk-pair">
+                  <Button size="small" onClick={() => toggleLogoForChecked(false)} title="Ẩn logo cho các bài đang chọn">Tắt</Button>
+                  <Button size="small" onClick={() => toggleLogoForChecked(true)} title="Bật logo cho các bài đang chọn">Bật</Button>
                 </div>
               </div>
+              <Button
+                size="small"
+                block
+                icon={<RobotOutlined />}
+                loading={batchCaptionLoading}
+                onClick={() => rewriteBatchCaptions(checkedItems)}
+              >
+                {batchCaptionProgress || `AI viết lại caption (${checkedItems.length})`}
+              </Button>
             </div>
           )}
 
@@ -2105,17 +2389,14 @@ export default function NewsCardStudio() {
                 <div
                   key={it.id}
                   onClick={() => setActiveId(it.id)}
-                  className={`flex gap-2.5 p-2 rounded-lg border cursor-pointer transition-colors ${it.id === activeId ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 hover:border-slate-600 hover:bg-slate-800/40'}`}
+                  className={`nc-item${it.id === activeId ? ' is-active' : ''}`}
                 >
                   <Checkbox checked={it.checked} onClick={(e) => e.stopPropagation()} onChange={(e) => patchItem(it.id, { checked: e.target.checked })} />
-                  <div className="w-14 h-14 rounded-md bg-slate-900 border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
+                  <div className="nc-item-thumb">
                     {(it.selectedImages[0] || it.images[0] || it.cardUrl) ? (
                       <img src={it.selectedImages[0] || it.images[0] || it.cardUrl} referrerPolicy="no-referrer" alt="" className="w-full h-full object-cover" />
                     ) : (
-                      <div className="flex flex-col items-center justify-center text-center p-1">
-                        <span className="text-base leading-none">💬</span>
-                        <span className="text-[11px] text-cyan-400 font-bold mt-1 tracking-tight">Thẻ chữ</span>
-                      </div>
+                      <span className="nc-item-thumb-text">Thẻ chữ</span>
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -2142,13 +2423,14 @@ export default function NewsCardStudio() {
                         ) : null
                       )}
                     </div>
-                    <div className="mt-1 flex items-center gap-1">
+                    <div className="nc-item-foot">
                       {statusTag(it)}
                       <Button
                         size="small"
                         type="text"
                         icon={<DeleteOutlined />}
-                        className="!ml-auto !text-slate-500"
+                        title="Xoá bài"
+                        className="nc-item-del"
                         onClick={(e) => { e.stopPropagation(); removeItem(it.id); }}
                       />
                     </div>
@@ -2946,9 +3228,69 @@ export default function NewsCardStudio() {
                     ),
                     children: (
                       <div className="nc-tab-body">
+                        {/* Thư viện các kênh: xem trước bằng ảnh của bài đang mở */}
+                        <PanelGroup title={`Thư viện kênh (${customFrames.length})`} hint="Bấm một kênh để áp khung, vị trí chữ và màu của kênh cho bài này.">
+                          <div className="nc-lib">
+                            {customFrames.map((frame) => {
+                              const isCur = s.customFrameUrl === frame.url && s.useCustomFrame;
+                              const photo = active.selectedImages[0] || active.images[0];
+                              return (
+                                <div
+                                  key={frame.id}
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => applyCustomFramePreset(frame)}
+                                  onKeyDown={(e) => { if (e.key === 'Enter') applyCustomFramePreset(frame); }}
+                                  className={`nc-lib-item${isCur ? ' is-active' : ''}`}
+                                  title={frame.name}
+                                >
+                                  <div className="nc-lib-thumb" style={{ aspectRatio: s.ratio === '4:5' ? '4 / 5' : '1 / 1' }}>
+                                    {photo && (
+                                      <img
+                                        src={photo}
+                                        referrerPolicy="no-referrer"
+                                        alt=""
+                                        className="nc-lib-photo"
+                                        style={{ top: `${frame.photoTop ?? 0}%`, height: `${frame.photoHeight ?? 68}%` }}
+                                        loading="lazy"
+                                      />
+                                    )}
+                                    {frame.url && <img src={frame.url} alt={frame.name} className="nc-lib-frame" loading="lazy" />}
+                                  </div>
+                                  <div className="nc-lib-name">
+                                    <span className="nc-lib-dot" style={{ backgroundColor: frame.tagColor || '#3b82f6' }} />
+                                    <span className="truncate">{frame.name}</span>
+                                    <Popconfirm
+                                      title="Xóa kênh này khỏi thư viện?"
+                                      okText="Xóa"
+                                      cancelText="Hủy"
+                                      onConfirm={(e) => deleteCustomFramePreset(frame.id, e as any)}
+                                    >
+                                      <Button
+                                        size="small"
+                                        type="text"
+                                        className="nc-lib-del"
+                                        title="Xóa kênh"
+                                        icon={<DeleteOutlined />}
+                                        onClick={(e) => e?.stopPropagation()}
+                                      />
+                                    </Popconfirm>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                            <Upload accept="image/png,image/webp" showUploadList={false} beforeUpload={uploadCustomFrame} className="nc-lib-upload">
+                              <div className="nc-lib-add">
+                                <PlusOutlined />
+                                <span>Thêm khung PNG</span>
+                              </div>
+                            </Upload>
+                          </div>
+                        </PanelGroup>
+
                         {/* Khung & logo kênh thương hiệu */}
                         <PanelGroup
-                          title="Khung và logo kênh"
+                          title="Khung đang dùng"
                           extra={<Switch size="small" checked={!!s.useCustomFrame} onChange={(on) => setStyle({ useCustomFrame: on })} />}
                         >
                           <div className="nc-field-pair">
@@ -3021,76 +3363,13 @@ export default function NewsCardStudio() {
                           )}
                         </PanelGroup>
 
-                        {/* Thư viện các kênh đã lưu */}
-                        <PanelGroup title={`Thư viện kênh (${customFrames.length})`} hint="Bấm một kênh để dùng khung, logo và màu của kênh đó.">
-                          <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1 nc-frame-grid">
-                            <Upload accept="image/png,image/webp" showUploadList={false} beforeUpload={uploadCustomFrame} className="w-full">
-                              <div className="nc-add-tile">
-                                <PlusOutlined className="text-lg" />
-                                <span>Thêm khung PNG</span>
-                              </div>
-                            </Upload>
-
-                            {customFrames.map((frame) => {
-                              const isCur = s.customFrameUrl === frame.url && s.useCustomFrame;
-                              return (
-                                <div
-                                  key={frame.id}
-                                  onClick={() => applyCustomFramePreset(frame)}
-                                  className={`group relative rounded-lg border p-1.5 cursor-pointer transition-colors flex flex-col justify-between ${
-                                    isCur ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 hover:border-slate-600'
-                                  }`}
-                                >
-                                  <div className="aspect-square w-full rounded bg-black/60 flex items-center justify-center overflow-hidden mb-1 relative">
-                                    {frame.url ? (
-                                      <img src={frame.url} alt={frame.name} className="w-full h-full object-contain" loading="lazy" />
-                                    ) : (
-                                      <div
-                                        className="w-full h-full flex items-center justify-center p-2 text-center"
-                                        style={{ background: frame.template === 'gradient' ? '#2a0b3f' : frame.template === 'breaking' ? '#0b0b0b' : '#1e293b' }}
-                                      >
-                                        <span className="text-[11px] font-bold text-white leading-tight truncate max-w-full px-1">
-                                          {frame.template === 'gradient' ? 'Radiant' : frame.name}
-                                        </span>
-                                      </div>
-                                    )}
-                                    {frame.logoUrl && (
-                                      <img src={frame.logoUrl} alt="Logo" className="absolute top-1 right-1 w-5 h-5 object-contain rounded-full bg-black/40 border border-white/20" />
-                                    )}
-                                  </div>
-                                  <div className="flex items-center justify-between gap-1">
-                                    <span className="text-xs font-medium text-slate-200 truncate" title={frame.name}>
-                                      {frame.name}
-                                    </span>
-                                    <Popconfirm
-                                      title="Xóa mẫu kênh này?"
-                                      okText="Xóa"
-                                      cancelText="Hủy"
-                                      onConfirm={(e) => deleteCustomFramePreset(frame.id, e as any)}
-                                    >
-                                      <Button
-                                        size="small"
-                                        type="text"
-                                        danger
-                                        className="!p-0 !h-4 !w-4 opacity-0 group-hover:opacity-100 transition-opacity"
-                                        icon={<DeleteOutlined className="text-xs" />}
-                                        onClick={(e) => e?.stopPropagation()}
-                                      />
-                                    </Popconfirm>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </PanelGroup>
-
                         {/* Căn vùng ảnh + hộp tiêu đề trong khung PNG */}
                         {s.useCustomFrame && s.customFrameUrl && (
                           <PanelGroup title="Căn vùng trong khung">
                             <div className="nc-subtitle">Vùng ảnh</div>
                             <div className="nc-field-pair">
                               <FieldSlider label="Cách trên" value={s.framePhotoTop ?? 0} unit="%" min={0} max={30} step={1} onChange={(v) => setStyle({ framePhotoTop: v })} />
-                              <FieldSlider label="Chiều cao" value={s.framePhotoHeight ?? 68} unit="%" min={40} max={95} step={1} onChange={(v) => setStyle({ framePhotoHeight: v })} />
+                              <FieldSlider label="Chiều cao" value={s.framePhotoHeight ?? 68} unit="%" min={20} max={95} step={1} onChange={(v) => setStyle({ framePhotoHeight: v })} />
                             </div>
                             <div className="nc-subtitle">Hộp tiêu đề</div>
                             <div className="nc-field-pair">
@@ -3130,10 +3409,10 @@ export default function NewsCardStudio() {
                             onChange={(v) => setStyle({ frameDuration: Number(v) })}
                             options={[
                               { value: 0, label: 'Luôn hiện' },
-                              { value: 3, label: 'Sau 3s' },
-                              { value: 5, label: 'Sau 5s' },
-                              { value: 7, label: 'Sau 7s' },
-                              { value: 10, label: 'Sau 10s' },
+                              { value: 3, label: '3s' },
+                              { value: 5, label: '5s' },
+                              { value: 7, label: '7s' },
+                              { value: 10, label: '10s' },
                             ]}
                           />
                           {checkedItems.length > 1 && (
@@ -3646,7 +3925,7 @@ export default function NewsCardStudio() {
 
       {/* Cài đặt AI */}
       <Modal
-        title="Cài đặt AI (Gemini) — Hỗ trợ nhiều API Keys"
+        title="Cài đặt AI — Hỗ trợ nhiều API Keys"
         open={aiModalOpen}
         onCancel={() => setAiModalOpen(false)}
         onOk={() => {

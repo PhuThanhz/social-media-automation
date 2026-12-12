@@ -12,15 +12,13 @@ import {
   Tooltip,
   DatePicker,
   Segmented,
-  Space,
   Modal,
-  Popconfirm,
   InputNumber,
+  Dropdown,
 } from 'antd';
 import {
   SendOutlined,
   LinkOutlined,
-  ClockCircleOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
   LoadingOutlined,
@@ -30,8 +28,6 @@ import {
   ThunderboltOutlined,
   ScheduleOutlined,
   RocketOutlined,
-  MessageOutlined,
-  WarningOutlined,
   TeamOutlined,
   EyeOutlined,
   FacebookFilled,
@@ -45,6 +41,7 @@ import {
   SafetyCertificateOutlined,
   SyncOutlined,
   PlusCircleOutlined,
+  MoreOutlined,
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -63,7 +60,7 @@ import HistoryPanel from './playwright-poster/HistoryPanel';
 import ComposeAdvancedOptions from './playwright-poster/ComposeAdvancedOptions';
 import ComposeContentSection from './playwright-poster/ComposeContentSection';
 import ComposeTargetSection from './playwright-poster/ComposeTargetSection';
-import { DEFAULT_SAVED_COMMENT, STORAGE_KEY_COMMENT, stripEmojiPrefix, resolveItemGroupTargets, detectPostMedia, type PostMediaType } from './playwright-poster/shared';
+import { DEFAULT_SAVED_COMMENT, STORAGE_KEY_COMMENT, stripEmojiPrefix, resolveItemGroupTargets, detectPostMedia, queueDisplayTime, QUEUE_STATUS_LABEL, type PostMediaType } from './playwright-poster/shared';
 import { useStableActions } from './playwright-poster/useStableActions';
 import type { DiagnosticEvidence, DiagnosticLogPayload, GroupStatItem, ItemPreview, PendingPageBreakdownItem, PostLinkItem, PostMode, PostQueue, SocialAccount } from './playwright-poster/types';
 import { useOpenedOnce } from './playwright-poster/useOpenedOnce';
@@ -149,6 +146,9 @@ interface PostTargetItem {
 
 
 
+// Tiền tố log của các job nền không phải đăng bài (quét viral, buff, audit...) và cụm "lỗi quét"
+const NON_POSTING_LOG_RE = /\[[^\]]*(hunter|scraper|crawler|search|buff|flopcheck|grouphealth|pageaudit|rss|douyin|tiktok|extract|nowatermark|cleanup|viavalidator|joingroup|usertest|medialibrary|comment)[^\]]*\]|lỗi quét/i;
+
 const collectDiagnosticEvidence = (post: PostQueue | null, lines: string[]): DiagnosticEvidence => {
   if (!post || lines.length === 0) return { lines: [], exactMatch: false, matchCount: 0, searchToken: '' };
 
@@ -178,9 +178,11 @@ const collectDiagnosticEvidence = (post: PostQueue | null, lines: string[]): Dia
     };
   }
 
-  const importantLines = lines.filter((line) => /(error|fatal|exception|failed|thất bại|cảnh báo|warn|❌|⚠️)/i.test(line));
+  // Fallback: chỉ giữ lỗi của luồng đăng bài — bỏ log quét/săn bài, buff, kiểm tra nhóm... vốn không liên quan bài này
+  const importantLines = lines.filter((line) =>
+    /(error|fatal|exception|failed|thất bại|cảnh báo|warn|❌|⚠️)/i.test(line) && !NON_POSTING_LOG_RE.test(line));
   return {
-    lines: importantLines.slice(-100),
+    lines: importantLines.slice(-60),
     exactMatch: false,
     matchCount: 0,
     searchToken: urlToken || `#${post.id}`,
@@ -1629,7 +1631,7 @@ const PlaywrightPoster = () => {
   // --- Smart Multi-Channel & Multi-Group Distribution State ---
   const [isMultiDistributeActive, setIsMultiDistributeActive] = useState<boolean>(false);
   const [multiSelectedTargets, setMultiSelectedTargets] = useState<string[]>([]);
-  const [distributionStrategy, setDistributionStrategy] = useState<'ROUND_ROBIN' | 'DAILY_QUOTA' | 'STAGGERED'>('ROUND_ROBIN');
+  const [distributionStrategy, setDistributionStrategy] = useState<'ROUND_ROBIN' | 'DAILY_QUOTA' | 'STAGGERED' | 'ALL_PAGES'>('ROUND_ROBIN');
   const [staggerIntervalMinutes, setStaggerIntervalMinutes] = useState<number>(2);
   const [customItemTargets, setCustomItemTargets] = useState<Record<string, string>>({});
   const [isAnonymous, setIsAnonymous] = useState<boolean>(false);
@@ -1828,24 +1830,18 @@ const PlaywrightPoster = () => {
         value: val,
         filterLabel: `${accountSearchLabel(acc)} ${viaName || ''}`,
         label: (
-          <div className="flex items-center justify-between w-full py-0.5">
-            <span className={isExp ? 'text-red-500 font-bold' : 'text-emerald-300 font-semibold flex items-center gap-1.5'}>
-              <span className="truncate">{acc.pageName || acc.platformAccountId}</span>
-              {isCoAdmin && (
-                <span className="px-1.5 py-0.5 rounded text-xs font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                  ⚡ 2 Via
-                </span>
-              )}
-              {viaName && <span className="text-xs font-normal text-slate-300">· {viaName}</span>}
+          <div className={`acc-opt${isExp ? ' is-expired' : ''}`}>
+            <span className="acc-opt-main">
+              <span className="acc-opt-name">{acc.pageName || acc.platformAccountId}</span>
+              {isCoAdmin && <span className="acc-opt-badge" title="Trang có nhiều Nick Via cùng quản trị">2 Via</span>}
+              {viaName && <span className="acc-opt-via">{viaName}</span>}
             </span>
-            <div className="flex items-center gap-1.5 shrink-0 ml-2">
-              <span className={`text-xs ${needed > 0 ? 'text-amber-300' : 'text-emerald-300'}`} title={needed > 0 ? `Thiếu ${needed} bài hôm nay` : 'Đủ chỉ tiêu hôm nay'}>
+            <span className="acc-opt-side">
+              {isExp && <span className="acc-opt-exp">Hết cookie</span>}
+              <span className={`acc-opt-quota ${needed > 0 ? 'is-need' : 'is-ok'}`} title={needed > 0 ? `Thiếu ${needed} bài hôm nay` : 'Đủ chỉ tiêu hôm nay'}>
                 {currentCount}/{targetCount}
               </span>
-              {isExp && (
-                <Tag color="error" className="!rounded-full !text-xs !mr-0 font-bold">Hết Cookie</Tag>
-              )}
-            </div>
+            </span>
           </div>
         ),
       };
@@ -1865,21 +1861,17 @@ const PlaywrightPoster = () => {
         value: val,
         filterLabel: `${accountSearchLabel(acc)} ${managedPageCount > 0 ? `${managedPageCount} page` : ''}`,
         label: (
-          <div className="flex items-center justify-between w-full py-0.5 gap-2">
-            <span className={`min-w-0 flex items-center gap-1.5 ${isExp ? 'text-red-500 font-bold' : 'text-slate-100 font-semibold'}`}>
-              <span className="truncate">{(acc.pageName || acc.platformAccountId).replace(/^👤\s*Nick Cá Nhân\s*\((.*)\)$/, '$1')}</span>
-              {managedPageCount > 0 && (
-                <span className="text-xs font-normal text-slate-400 whitespace-nowrap">· {managedPageCount} Page</span>
-              )}
+          <div className={`acc-opt${isExp ? ' is-expired' : ''}`}>
+            <span className="acc-opt-main">
+              <span className="acc-opt-name">{(acc.pageName || acc.platformAccountId).replace(/^👤\s*Nick Cá Nhân\s*\((.*)\)$/, '$1')}</span>
+              {managedPageCount > 0 && <span className="acc-opt-via">{managedPageCount} Page</span>}
             </span>
-            <div className="flex items-center gap-1.5 shrink-0 ml-2">
-              <span className={`text-xs ${needed > 0 ? 'text-amber-300' : 'text-emerald-300'}`} title={needed > 0 ? `Thiếu ${needed} bài hôm nay` : 'Đủ chỉ tiêu hôm nay'}>
+            <span className="acc-opt-side">
+              {isExp && <span className="acc-opt-exp">Hết cookie</span>}
+              <span className={`acc-opt-quota ${needed > 0 ? 'is-need' : 'is-ok'}`} title={needed > 0 ? `Thiếu ${needed} bài hôm nay` : 'Đủ chỉ tiêu hôm nay'}>
                 {currentCount}/{targetCount}
               </span>
-              {isExp && (
-                <Tag color="error" className="!rounded-full !text-xs !mr-0 font-bold">Hết Cookie</Tag>
-              )}
-            </div>
+            </span>
           </div>
         ),
       };
@@ -1900,6 +1892,19 @@ const PlaywrightPoster = () => {
     }
     return groups;
   }, [playwrightAccounts, personalAccountTargets, todayTargetByAccountIdMap, accountTargetValue, viaNameOf, accountSearchLabel, pageCountByCUser, coAdminViasByPageName]);
+
+  // Hạn mức hôm nay từng tài khoản (đã đăng + đang chờ / chỉ tiêu) cho bộ chọn Page theo Via
+  const accountQuotaByValue = useMemo(() => {
+    const map = new Map<string, { current: number; target: number }>();
+    [...playwrightAccounts, ...personalAccountTargets].forEach((acc) => {
+      const t = todayTargetByAccountIdMap.get(acc.id);
+      map.set(accountTargetValue(acc), {
+        current: (t?.actualCount || 0) + (t?.pendingCount || 0),
+        target: t?.targetCount || acc.maxPostsPerDay || 5,
+      });
+    });
+    return map;
+  }, [playwrightAccounts, personalAccountTargets, todayTargetByAccountIdMap, accountTargetValue]);
 
   const unifiedGroupOptions = useMemo(() => {
     return groupAccountsWithId.map((group) => {
@@ -1937,6 +1942,7 @@ const PlaywrightPoster = () => {
     if (validItems.length === 0) return 0;
 
     if (postMode === 'FANPAGE_ONLY') {
+      if (distributionStrategy === 'ALL_PAGES') return validItems.length * Math.max(1, activeSelectedFanpageIds.length);
       return isMultiDistributeActive ? validItems.length : validItems.length * Math.max(1, activeSelectedFanpageIds.length);
     }
 
@@ -1950,7 +1956,7 @@ const PlaywrightPoster = () => {
       const itemGroups = resolveItemGroupTargets(activeSelectedGroupIds, item.extraGroupIds, groupDistributionMode, idx);
       return sum + itemGroups.length * fanpageMultiplier;
     }, 0);
-  }, [linkItems, postMode, isMultiDistributeActive, activeSelectedGroupIds, activeSelectedFanpageIds, groupDistributionMode]);
+  }, [linkItems, postMode, isMultiDistributeActive, activeSelectedGroupIds, activeSelectedFanpageIds, groupDistributionMode, distributionStrategy]);
 
 
   useEffect(() => {
@@ -2011,7 +2017,7 @@ const PlaywrightPoster = () => {
   });
 
   // Fetch lịch sử các bài đăng gần đây (active queue + 2 ngày gần nhất)
-  const { data: posts, isLoading } = useQuery({
+  const { data: posts, isLoading, dataUpdatedAt: postsUpdatedAt } = useQuery({
     queryKey: ['postQueuePlaywright'],
     queryFn: async () => {
       // 1 request cho mọi campaign; bỏ bài Story — chỉ hiển thị các bài viết/video thường vào Fanpage và Group
@@ -2129,10 +2135,11 @@ const PlaywrightPoster = () => {
     const validCount = linkItems.filter((i) => i.url.trim().length > 0).length;
     if (validCount === 0) return false;
     if (postMode === 'FANPAGE_ONLY') {
-      return isMultiDistributeActive && multiSelectedTargets.length > 0;
+      // Mỗi page đăng hết link → không cần bảng chia từng bài
+      return distributionStrategy !== 'ALL_PAGES' && isMultiDistributeActive && multiSelectedTargets.length > 0;
     }
     return activeSelectedFanpageIds.length > 1;
-  }, [linkItems, postMode, isMultiDistributeActive, multiSelectedTargets, activeSelectedFanpageIds]);
+  }, [linkItems, postMode, isMultiDistributeActive, multiSelectedTargets, activeSelectedFanpageIds, distributionStrategy]);
 
   // Tính toán đích đăng cho từng bài khi bật chế độ phân phối đa kênh
   const calculatedDistribution = useMemo(() => {
@@ -2653,6 +2660,11 @@ const PlaywrightPoster = () => {
   }, []);
 
   // Số lượng thống kê bài viết theo từng trạng thái (Ưu tiên số đếm chính xác từ DB)
+  // Danh sách bài đổi (đăng lại, xoá, đổi giờ…) thì làm mới luôn bộ đếm, khỏi chờ 30 giây
+  useEffect(() => {
+    if (postsUpdatedAt) queryClient.invalidateQueries({ queryKey: ['queueCountsGlobal'] });
+  }, [postsUpdatedAt, queryClient]);
+
   const postCounts = useMemo(() => {
     if (queueCounts) {
       return {
@@ -3911,26 +3923,34 @@ const PlaywrightPoster = () => {
           ? validItems.map((i, idx) => (i.customTime && i.scheduledAt ? i.scheduledAt : autoTimeOf(atStart, batchInterval, idx)).format('YYYY-MM-DDTHH:mm:ss'))
           : undefined;
 
+        // "Mỗi page đăng hết": nhân mỗi link ra cho từng page (link 1 → page 1..N, link 2 → page 1..N…)
+        const allPagesTargets = postMode === 'FANPAGE_ONLY' && distributionStrategy === 'ALL_PAGES'
+          ? (multiSelectedTargets.length > 0 ? multiSelectedTargets : selectedFanpageIds)
+          : [];
+        const fanOut = allPagesTargets.length > 1;
+        const ex = <T,>(arr: T[] | undefined): T[] | undefined => (fanOut && arr ? arr.flatMap((v) => allPagesTargets.map(() => v)) : arr);
+        if (fanOut) effectiveTargetFanpageIds = validItems.flatMap(() => allPagesTargets);
+
         const payload = {
-          urls,
-          scheduledTimes: effectiveScheduledTimes,
+          urls: ex(urls),
+          scheduledTimes: ex(effectiveScheduledTimes),
           intervalMinutes: batchInterval,
           publishNow: isFirstImmediate,
           ...scheduleBody,
-          ...(perPostScheduledTimes ? { scheduledTimes: perPostScheduledTimes } : {}),
+          ...(perPostScheduledTimes ? { scheduledTimes: ex(perPostScheduledTimes) } : {}),
           targetFanpageId: (effectiveTargetFanpageIds && effectiveTargetFanpageIds.length > 0) ? effectiveTargetFanpageIds[0] : (Array.isArray(values.targetFanpageId) ? values.targetFanpageId[0] : values.targetFanpageId),
           targetFanpageIds: effectiveTargetFanpageIds,
           affiliateLink: effectiveDefaultComment,
-          affiliateLinks,
-          includeCredits,
-          commentDisabled,
-          groupCommentEnabled,
-          colorBackgrounds,
-          colorBackgroundPresets,
-          customCaptions,
-          customMediaUrls,
+          affiliateLinks: ex(affiliateLinks),
+          includeCredits: ex(includeCredits),
+          commentDisabled: ex(commentDisabled),
+          groupCommentEnabled: ex(groupCommentEnabled),
+          colorBackgrounds: ex(colorBackgrounds),
+          colorBackgroundPresets: ex(colorBackgroundPresets),
+          customCaptions: ex(customCaptions),
+          customMediaUrls: ex(customMediaUrls),
           groupNames: effectiveGroupNames,
-          ...(targetGroupNamesList ? { targetGroupNamesList } : {}),
+          ...(targetGroupNamesList ? { targetGroupNamesList: ex(targetGroupNamesList) } : {}),
           isAnonymous,
           forceRefresh,
         };
@@ -4299,7 +4319,78 @@ const PlaywrightPoster = () => {
     }
   };
 
+  // Bảng hàng đợi: chữ phẳng, meta 1 dòng ngăn bằng "·", 1 nút chính + menu "Thêm" thay cho 6 nút icon
+  const qrStripEmoji = (text: string) => text.replace(/^[\p{Extended_Pictographic}️\s]+/u, '').trim();
+  // Rút lỗi gốc ra khỏi vỏ "500 Internal Server Error on POST ...: {"error":"..."}" để dòng tóm tắt có nghĩa
+  const qrErrorSummary = (msg: string) => {
+    const inner = msg.match(/"error"\s*:\s*"([^"]{3,})/)?.[1];
+    return (inner || msg.replace(/^Lỗi Playwright Worker:\s*/i, '')).replace(/\\n[\s\S]*$/, '').slice(0, 200);
+  };
+  const qrRepost = (record: PostQueue) => {
+    // Backend gắn cờ [NO_AUTO_RETRY] khi bài treo PROCESSING quá lâu mà không thấy bằng chứng đã đăng:
+    // có thể Facebook đã đăng thật, bấm Đăng lại có rủi ro trùng 2 lần nên phải xác nhận rõ.
+    if (record.errorMessage?.includes('[NO_AUTO_RETRY]')) {
+      Modal.confirm({
+        title: 'Chưa chắc bài đã thất bại thật',
+        content: 'Bài này bị mất phản hồi từ Worker chứ không có lỗi rõ ràng — có thể Facebook ĐÃ đăng thành công. Hãy kiểm tra lại trên Facebook trước. Nếu vẫn đăng lại mà bài cũ đã lên thật, bạn sẽ bị đăng trùng 2 lần.',
+        okText: 'Tôi đã kiểm tra, vẫn đăng lại',
+        cancelText: 'Để tôi kiểm tra đã',
+        okButtonProps: { danger: true },
+        onOk: () => repostMutation.mutate(record),
+      });
+      return;
+    }
+    repostMutation.mutate(record);
+  };
+  const qrOpenReschedule = (record: PostQueue) => {
+    setReschedulingPost(record);
+    setNewScheduleTime(record.scheduledAt ? dayjs(record.scheduledAt) : dayjs().add(15, 'minute'));
+  };
+  const qrConfirmDelete = (record: PostQueue) => {
+    Modal.confirm({
+      title: `Xóa bài #${record.id}?`,
+      content: 'Bài sẽ bị xóa khỏi lịch sử/hàng đợi.',
+      okText: 'Xóa',
+      cancelText: 'Hủy',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await api.delete(`/queue/${record.id}`);
+          message.success('Đã xóa bài viết');
+          queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
+        } catch (e: any) {
+          message.error('Không thể xóa: ' + (e.message || 'Lỗi hệ thống'));
+        }
+      },
+    });
+  };
+
   const columns = [
+    {
+      title: 'Giờ',
+      key: 'time',
+      width: 92,
+      render: (_: any, record: PostQueue) => {
+        const t = queueDisplayTime(record);
+        const tone = record.status === 'PUBLISHED' ? (record.errorMessage ? 'is-warn' : 'is-ok')
+          : record.status === 'PENDING' ? 'is-pending'
+            : record.status === 'PROCESSING' ? 'is-live'
+              : record.status === 'NEEDS_REVIEW' ? 'is-warn' : 'is-error';
+        const label = QUEUE_STATUS_LABEL[record.status] || record.status;
+        if (record.status === 'PENDING') {
+          return (
+            <button type="button" className={`qt-time qt-time-edit ${tone}`} title={`${label} · bấm để đổi giờ`} onClick={() => qrOpenReschedule(record)}>
+              <i /><b>{t ? dayjs(t).format('HH:mm') : '—'}</b><EditOutlined className="qt-time-edit-icon" />
+            </button>
+          );
+        }
+        return (
+          <div className={`qt-time ${tone}`} title={label}>
+            <i /><b>{t ? dayjs(t).format('HH:mm') : '—'}</b>
+          </div>
+        );
+      }
+    },
     {
       title: 'Bài đăng',
       dataIndex: 'content',
@@ -4312,318 +4403,123 @@ const PlaywrightPoster = () => {
           : '';
         const groupCount = (rawGroupNames || '').split(',').map((value) => value.trim()).filter(Boolean).length;
         const resolvedGroupNames = resolveGroupNames(rawGroupNames);
-        return (
-          <div className="max-w-2xl min-w-[280px]">
-            <Paragraph
-              ellipsis={{ rows: 2 }}
-              className="!mb-1 font-semibold text-slate-800 text-xs cursor-pointer hover:text-blue-600 transition-colors"
-              onClick={() => setDetailPost(record)}
-              title="Nhấn để xem chi tiết bài đăng, video/ảnh và caption đầy đủ"
-            >
-              {content || record.title || 'Bài viết không tiêu đề'}
-            </Paragraph>
-            <Space size={8} wrap>
-              <span className="text-xs font-mono text-slate-300">#{record.id}</span>
-              {(() => {
-                const mediaInfo = detectPostMedia(record);
-                return (
-                  <Tooltip title={`Định dạng: ${mediaInfo.label} (${mediaInfo.badgeText}) · Nhấp để ${historyMediaTypeFilter === mediaInfo.type ? 'bỏ lọc' : 'lọc xem loại này'}`}>
-                    <Tag
-                      className="!m-0 !text-xs font-bold cursor-pointer hover:opacity-85 transition-all shadow-2xs"
-                      color={historyMediaTypeFilter === mediaInfo.type ? "gold" : mediaInfo.tagColor}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setHistoryMediaTypeFilter((prev) => (prev === mediaInfo.type ? 'ALL' : mediaInfo.type));
-                      }}
-                    >
-                      {mediaInfo.badgeText}
-                      {historyMediaTypeFilter === mediaInfo.type && ' ✓'}
-                    </Tag>
-                  </Tooltip>
-                );
-              })()}
-              {resolvePosterIdentityName(record) && (
-                <Tooltip title={`Đăng bài với danh nghĩa: ${resolvePosterIdentityName(record)} · Nhấn để ${historyPageFilter === resolvePosterIdentityName(record) ? 'bỏ lọc' : 'lọc xem chỉ bài của Page này'}`}>
-                  <Tag
-                    className="!m-0 !text-xs font-bold cursor-pointer hover:opacity-85 transition-all"
-                    color={historyPageFilter === resolvePosterIdentityName(record) ? "gold" : (isAnon ? "purple" : "geekblue")}
-                    icon={isAnon ? <UserOutlined /> : <FacebookFilled />}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const posterName = resolvePosterIdentityName(record);
-                      if (posterName) {
-                        setHistoryPageFilter((prev) => (prev === posterName ? 'ALL' : posterName));
-                      }
-                    }}
-                  >
-                    {resolvePosterIdentityName(record)}
-                    {historyPageFilter === resolvePosterIdentityName(record) && ' ✓'}
-                  </Tag>
-                </Tooltip>
-              )}
-              {isGroupOnly ? (
-                <Tooltip title={resolvedGroupNames.length > 1 ? `Đăng vào các Nhóm: ${resolvedGroupNames.join(', ')}` : undefined}>
-                  <Tag className="!m-0 !text-xs" color={isAnon ? "green" : "purple"} icon={<TeamOutlined />}>
-                    {isAnon
-                      ? `Nhóm Ẩn danh (${resolvedGroupNames.length === 1 ? resolvedGroupNames[0] : groupCount})`
-                      : (resolvedGroupNames.length === 1 ? resolvedGroupNames[0] : `Chỉ Nhóm (${groupCount})`)}
-                  </Tag>
-                </Tooltip>
-              ) : (
-                <Tooltip title={groupCount > 0 ? `Đã chia sẻ thêm vào Nhóm: ${resolvedGroupNames.join(', ')}` : undefined}>
-                  <Tag className="!m-0 !text-xs" color={groupCount > 0 ? 'cyan' : 'blue'}>
-                    {groupCount === 0 ? 'Chỉ Fanpage' : groupCount === 1 ? `Page + Nhóm: ${resolvedGroupNames[0]}` : `Page + ${groupCount} nhóm`}
-                  </Tag>
-                </Tooltip>
-              )}
-              {record.originalUrl && (
-                <a
-                  href={record.originalUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs text-blue-400 font-medium hover:underline inline-flex items-center gap-1"
-                >
-                  <LinkOutlined /> Bài gốc
-                </a>
-              )}
-              {record.affiliateLink && (record.targetGroupNames ? !!record.enableGroupComment : true) && (
-                <Tooltip title={`Bình luận tự động: ${record.affiliateLink}`}>
-                  <Tag className="!m-0 !text-xs" color="gold" icon={<MessageOutlined />}>
-                    Kèm cmt
-                  </Tag>
-                </Tooltip>
-              )}
-            </Space>
-          </div>
-        );
-      }
-    },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'status',
-      key: 'status',
-      width: 170,
-      render: (status: string, record: PostQueue) => {
-        if (status === 'PUBLISHED') {
-          const hasError = !!record.errorMessage;
-          const isCommentError = record.errorMessage && record.errorMessage.toLowerCase().includes('bình luận');
-          const isGroupError = record.errorMessage && (record.errorMessage.toLowerCase().includes('group') || record.errorMessage.toLowerCase().includes('nhóm'));
-          // Bình luận trong Group là opt-in (PostQueue.enableGroupComment) — có affiliateLink không
-          // có nghĩa là đã bình luận, phải xem cờ này mới đúng thực tế. Bài chỉ đăng Fanpage (không
-          // có targetGroupNames) thì leg Fanpage vẫn tự bình luận mặc định hễ có affiliateLink.
-          const commentActuallyEnabled = record.targetGroupNames ? !!record.enableGroupComment : true;
-          const activeRetryProgress = retryingGroupsId === record.id ? groupRetryProgress : null;
-          const retryPercent = activeRetryProgress && activeRetryProgress.total > 0
-            ? Math.round((activeRetryProgress.completed / activeRetryProgress.total) * 100)
-            : 0;
+        const mediaInfo = detectPostMedia(record);
+        const mediaActive = historyMediaTypeFilter === mediaInfo.type;
+        const posterName = resolvePosterIdentityName(record);
+        const posterActive = !!posterName && historyPageFilter === posterName;
+        // Luôn ghi rõ nơi đăng: page/nick nào, có vào nhóm không
+        const targetText = isGroupOnly
+          ? (isAnon
+            ? `Nhóm ẩn danh${resolvedGroupNames.length === 1 ? `: ${resolvedGroupNames[0]}` : ` (${groupCount})`}`
+            : (resolvedGroupNames.length === 1 ? `Nhóm: ${resolvedGroupNames[0]}` : `Chỉ nhóm (${groupCount})`))
+          : (groupCount === 0 ? 'chỉ đăng page' : groupCount === 1 ? `+ nhóm ${resolvedGroupNames[0]}` : `+ ${groupCount} nhóm`);
+        const commentOn = !!record.affiliateLink && (record.targetGroupNames ? !!record.enableGroupComment : true);
 
-          return (
-            <div className="flex flex-col gap-1 items-start">
-              {hasError ? (
-                <Tooltip title={record.errorMessage}>
-                  <Tag icon={<WarningOutlined />} color="warning">
-                    {isCommentError ? 'Đã đăng · Lỗi cmt' : isGroupError ? 'Page xong · Lỗi nhóm' : 'Đã đăng (cảnh báo)'}
-                  </Tag>
-                </Tooltip>
-              ) : (
-                <Tag icon={<CheckCircleOutlined />} color="success">Đã đăng</Tag>
-              )}
-
-              {record.affiliateLink && commentActuallyEnabled && !isCommentError && (
-                <Tag icon={<CheckCircleOutlined />} color="cyan" className="!text-xs !m-0 font-semibold">
-                  💬 Đã bình luận
-                </Tag>
-              )}
-
-              {activeRetryProgress && activeRetryProgress.status === 'RUNNING' && (
-                <div className="w-full min-w-[145px] rounded-lg border border-blue-500/30 bg-blue-950/40 px-2.5 py-1.5 backdrop-blur-xs">
-                  <div className="mb-1 text-xs font-semibold text-blue-300 truncate">
-                    {activeRetryProgress.currentGroupName
-                      ? `Đang thử: ${activeRetryProgress.currentGroupName}`
-                      : 'Đang chuẩn bị thử lại nhóm lỗi…'}
-                  </div>
-                  <Progress
-                    percent={retryPercent}
-                    size="small"
-                    status="active"
-                    strokeColor={{ '0%': '#38bdf8', '100%': '#6366f1' }}
-                    railColor="rgba(255, 255, 255, 0.08)"
-                    format={() => `${activeRetryProgress.completed}/${activeRetryProgress.total || '?'} nhóm`}
-                  />
-                </div>
-              )}
-            </div>
-          );
-        } else if (status === 'PROCESSING') {
-          return (
-            <div className="flex flex-col gap-1 items-start">
-              <Tag icon={<LoadingOutlined spin />} color="purple" className="!font-mono !font-bold">
-                Đang đăng (<LiveElapsedTimer startTime={record.updatedAt || record.createdAt} />)
-              </Tag>
-              <div className="text-xs text-purple-300 font-mono flex items-center gap-1 animate-pulse">
-                <span className="w-1.5 h-1.5 rounded-full bg-purple-400"></span>
-                <span>Playwright cào & đăng...</span>
-              </div>
-            </div>
-          );
-        } else if (status === 'PENDING') {
-          return (
-            <div className="flex flex-col gap-1 items-start">
-              <Tag icon={<ClockCircleOutlined />} color="processing">Chờ đăng</Tag>
-              {record.affiliateLink && (record.targetGroupNames ? !!record.enableGroupComment : true) && (
-                <Tag color="default" className="!text-xs !m-0 text-slate-300">
-                  + Sẽ cmt tự động
-                </Tag>
-              )}
-            </div>
-          );
-        } else {
-          return (
-            <Tooltip title={record.errorMessage || 'Đăng thất bại'}>
-              <Tag icon={<CloseCircleOutlined />} color="error">Đăng lỗi</Tag>
-            </Tooltip>
-          );
-        }
-      }
-    },
-    {
-      title: 'Link đã đăng',
-      key: 'publishedLinks',
-      width: 155,
-      render: (_: any, record: PostQueue) => {
-        const groupUrls = (record.publishedGroupPostUrls || '').split(',').map((u) => u.trim()).filter(Boolean);
-        const links: { url: string; label: string }[] = [];
-        if (record.publishedPostUrl) links.push({ url: record.publishedPostUrl, label: 'Bài đã đăng' });
-        groupUrls.forEach((url, idx) => links.push({ url, label: groupUrls.length > 1 ? `Nhóm ${idx + 1}` : 'Bài trong Nhóm' }));
-        if (links.length === 0) {
-          return <span className="text-xs text-slate-300">—</span>;
-        }
-        return (
-          <div className="flex flex-col gap-0.5">
-            {links.map((l, idx) => (
-              <a
-                key={idx}
-                href={l.url}
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-blue-400 font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <LinkOutlined /> {l.label}
-              </a>
-            ))}
-          </div>
-        );
-      }
-    },
-    {
-      title: 'Thời gian',
-      dataIndex: 'publishedAt',
-      key: 'publishedAt',
-      width: 185,
-      render: (date: string, record: PostQueue) => {
+        // Dòng trạng thái: chỉ hiện khi có thông tin thật (link đã đăng, lỗi, tiến độ)
+        let statusLine: React.ReactNode = null;
         if (record.status === 'PROCESSING') {
           const startedAt = record.updatedAt || record.createdAt;
           const hasVideo = !record.mediaUrls || record.mediaUrls.toLowerCase().includes('.mp4') || record.mediaUrls.toLowerCase().includes('video') || !record.mediaUrls.includes('.jpg');
-          return (
-            <div className="space-y-1">
-              <div className="font-bold text-purple-300 text-xs flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />
-                <span>Đang xử lý:</span>
-                <span className="text-white font-mono font-extrabold">{startedAt ? dayjs(startedAt).format('HH:mm') : dayjs().format('HH:mm')}</span>
-              </div>
-              <EstimatedPostProgress
-                startTime={startedAt}
-                hasVideo={hasVideo}
-                hasAffiliate={!!record.affiliateLink}
-              />
-              {record.scheduledAt && (
-                <div className="text-xs text-slate-300 font-mono flex items-center gap-1 mt-1">
-                  <span>📅 Hẹn:</span>
-                  <span className="text-slate-200">{dayjs(record.scheduledAt).format('HH:mm · DD/MM')}</span>
-                </div>
+          statusLine = (
+            <div className="qt-line is-live">
+              <span>Đang đăng · <LiveElapsedTimer startTime={startedAt} /></span>
+              <EstimatedPostProgress startTime={startedAt} hasVideo={hasVideo} hasAffiliate={!!record.affiliateLink} />
+            </div>
+          );
+        } else if (record.status === 'PUBLISHED') {
+          const groupUrls = (record.publishedGroupPostUrls || '').split(',').map((u) => u.trim()).filter(Boolean);
+          const links: { url: string; label: string }[] = [];
+          if (record.publishedPostUrl) links.push({ url: record.publishedPostUrl, label: 'Xem bài' });
+          groupUrls.forEach((url, idx) => links.push({ url, label: groupUrls.length > 1 ? `Nhóm ${idx + 1}` : 'Bài trong nhóm' }));
+          const execSec = record.executionDurationSeconds;
+          const durationStr = execSec && execSec > 0 ? (execSec < 60 ? `${execSec}s` : `${Math.floor(execSec / 60)}m ${execSec % 60}s`) : '';
+          const errLower = (record.errorMessage || '').toLowerCase();
+          const isCommentError = errLower.includes('bình luận');
+          const isGroupError = errLower.includes('group') || errLower.includes('nhóm');
+          const activeRetryProgress = retryingGroupsId === record.id ? groupRetryProgress : null;
+          const retryPercent = activeRetryProgress && activeRetryProgress.total > 0
+            ? Math.round((activeRetryProgress.completed / activeRetryProgress.total) * 100) : 0;
+          statusLine = (
+            <div className="qt-line qt-dots">
+              {links.map((l, idx) => (
+                <a key={idx} href={l.url} target="_blank" rel="noreferrer" className="qr-meta-link">{l.label} <LinkOutlined /></a>
+              ))}
+              {durationStr && <span>chạy {durationStr}</span>}
+              {commentOn && !isCommentError && <span>đã bình luận</span>}
+              {record.errorMessage && (
+                <Tooltip title={record.errorMessage}>
+                  <span className="is-warn">{isCommentError ? 'lỗi bình luận' : isGroupError ? 'lỗi ở nhóm' : 'có cảnh báo'}</span>
+                </Tooltip>
+              )}
+              {activeRetryProgress && activeRetryProgress.status === 'RUNNING' && (
+                <span className="qt-retry">
+                  {activeRetryProgress.currentGroupName ? `Đang thử: ${activeRetryProgress.currentGroupName}` : 'Đang thử lại nhóm lỗi'} · {retryPercent}%
+                </span>
               )}
             </div>
           );
-        }
-
-        if (record.status === 'PUBLISHED') {
-          const pubTime = record.publishedAt || record.updatedAt || record.scheduledAt;
-          let durationBadge = null;
-          const execSec = record.executionDurationSeconds;
-          if (execSec && execSec > 0) {
-            const durationStr = execSec < 60 ? `${execSec}s` : `${Math.floor(execSec / 60)}m ${execSec % 60}s`;
-            durationBadge = (
-              <div
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 text-xs font-mono font-bold mt-1 shadow-2xs"
-                title={`Thời gian Playwright chạy thực tế: ${durationStr}`}
-              >
-                <span>⏱</span>
-                <span>{durationStr}</span>
-              </div>
-            );
-          }
-
-          return (
-            <div className="flex flex-col gap-0.5">
-              <div className="font-bold text-emerald-300 font-mono text-sm leading-tight">
-                {pubTime ? dayjs(pubTime).format('HH:mm') : '-'}
-              </div>
-              <div className="text-xs text-slate-300 font-mono">
-                {pubTime ? dayjs(pubTime).format('DD/MM/YYYY') : ''}
-              </div>
-              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-xs font-medium">
-                  <CheckCircleOutlined className="text-xs" /> Đã đăng
-                </span>
-                {durationBadge}
-              </div>
-            </div>
+        } else if (record.status !== 'PENDING' && record.errorMessage) {
+          statusLine = (
+            <Tooltip title={record.errorMessage} placement="topLeft">
+              <div className={`qt-line ${record.status === 'NEEDS_REVIEW' ? 'is-warn' : 'is-error'}`}>{qrErrorSummary(record.errorMessage)}</div>
+            </Tooltip>
           );
         }
 
-        if (record.status === 'PENDING') {
-          const schedTime = record.scheduledAt || record.createdAt;
-          return (
-            <button
-              type="button"
-              className="queue-time-edit flex flex-col gap-0.5 text-left"
-              title="Bấm để đổi giờ đăng"
-              onClick={() => {
-                setReschedulingPost(record);
-                setNewScheduleTime(record.scheduledAt ? dayjs(record.scheduledAt) : dayjs().add(15, 'minute'));
-              }}
-            >
-              <div className="font-bold text-amber-300 font-mono text-sm leading-tight flex items-center gap-1.5">
-                {schedTime ? dayjs(schedTime).format('HH:mm') : '-'}
-                <EditOutlined className="queue-time-edit-icon text-xs" />
-              </div>
-              <div className="text-xs text-slate-300 font-mono">
-                {schedTime ? dayjs(schedTime).format('DD/MM/YYYY') : ''}
-              </div>
-              <div className="mt-0.5">
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/25 text-xs font-medium shadow-2xs">
-                  <ClockCircleOutlined className="text-xs" /> Hẹn đăng
-                </span>
-              </div>
-            </button>
-          );
-        }
-
-        // FAILED or CANCELLED
-        const failTime = record.updatedAt || record.scheduledAt || record.createdAt;
         return (
-          <div className="flex flex-col gap-0.5">
-            <div className="font-bold text-rose-300 font-mono text-sm leading-tight">
-              {failTime ? dayjs(failTime).format('HH:mm') : '-'}
+          <div className="qr-post">
+            <Paragraph
+              ellipsis={{ rows: 1, tooltip: { title: content || record.title, placement: 'topLeft', mouseEnterDelay: 0.6 } }}
+              className="qr-title"
+              onClick={() => setDetailPost(record)}
+            >
+              {content || record.title || 'Bài viết không tiêu đề'}
+            </Paragraph>
+            <div className="qr-meta">
+              <span className="qr-id">#{record.id}</span>
+              <Tooltip title={`${mediaInfo.label} · Bấm để ${mediaActive ? 'bỏ lọc' : 'chỉ xem loại này'}`}>
+                <button
+                  type="button"
+                  className={`qr-meta-link${mediaActive ? ' is-active' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHistoryMediaTypeFilter((prev) => (prev === mediaInfo.type ? 'ALL' : mediaInfo.type));
+                  }}
+                >
+                  {qrStripEmoji(mediaInfo.badgeText)}
+                </button>
+              </Tooltip>
+              {posterName && (
+                <Tooltip title={`Đăng với danh nghĩa ${posterName} · Bấm để ${posterActive ? 'bỏ lọc' : 'chỉ xem bài của page này'}`}>
+                  <button
+                    type="button"
+                    className={`qr-meta-link${posterActive ? ' is-active' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHistoryPageFilter((prev) => (prev === posterName ? 'ALL' : posterName));
+                    }}
+                  >
+                    {isAnon ? 'Nick' : 'Page'} {posterName}
+                  </button>
+                </Tooltip>
+              )}
+              {targetText && (
+                <Tooltip title={groupCount > 1 ? resolvedGroupNames.join(', ') : undefined}>
+                  <span className="qr-meta-text">{targetText}</span>
+                </Tooltip>
+              )}
+              {commentOn && record.status === 'PENDING' && (
+                <Tooltip title={`Bình luận tự động: ${record.affiliateLink}`}>
+                  <span className="qr-meta-text">kèm bình luận</span>
+                </Tooltip>
+              )}
+              {record.originalUrl && (
+                <a href={record.originalUrl} target="_blank" rel="noreferrer" className="qr-meta-link is-quiet" onClick={(e) => e.stopPropagation()}>
+                  Bài gốc <LinkOutlined />
+                </a>
+              )}
             </div>
-            <div className="text-xs text-slate-300 font-mono">
-              {failTime ? dayjs(failTime).format('DD/MM/YYYY') : ''}
-            </div>
-            <div className="mt-0.5">
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-300 border border-rose-500/25 text-xs font-medium shadow-2xs">
-                <CloseCircleOutlined className="text-xs" /> Lỗi đăng
-              </span>
-            </div>
+            {statusLine}
           </div>
         );
       }
@@ -4631,132 +4527,70 @@ const PlaywrightPoster = () => {
     {
       title: '',
       key: 'actions',
-      width: 300,
+      width: 170,
+      align: 'right' as const,
       render: (_: any, record: PostQueue) => {
         const isPublishedGroupError = record.status === 'PUBLISHED'
           && !!record.errorMessage
           && (record.errorMessage.toLowerCase().includes('group') || record.errorMessage.toLowerCase().includes('nhóm'));
+        const isFailed = record.status === 'FAILED' || record.status === 'CANCELLED';
+        const repostDisabled = record.status === 'PROCESSING' || repostingId !== null || retryingGroupsId !== null;
+
+        let primary: React.ReactNode = null;
+        if (record.status === 'PENDING') {
+          primary = (
+            <Tooltip title="Đăng ngay, không chờ tới giờ hẹn">
+              <Button size="small" className="qr-act-main" icon={<ThunderboltOutlined />} loading={publishingId === record.id} disabled={publishingId !== null} onClick={() => publishNowMutation.mutate(record.id)}>
+                Đăng ngay
+              </Button>
+            </Tooltip>
+          );
+        } else if (isPublishedGroupError) {
+          primary = (
+            <Tooltip title="Chỉ thử lại các nhóm còn lỗi; không đăng lại page hoặc nhóm đã thành công">
+              <Button size="small" className="qr-act-main" icon={<ReloadOutlined />} loading={retryingGroupsId === record.id} disabled={retryingGroupsId !== null || repostingId !== null} onClick={() => retryFailedGroupsMutation.mutate(record)}>
+                Thử lại nhóm
+              </Button>
+            </Tooltip>
+          );
+        } else if (isFailed) {
+          primary = (
+            <Button size="small" className="qr-act-main" icon={<RedoOutlined />} loading={repostingId === record.id} disabled={repostDisabled} onClick={() => qrRepost(record)}>
+              Đăng lại
+            </Button>
+          );
+        }
+
+        const menuItems = [
+          { key: 'detail', icon: <EyeOutlined />, label: 'Xem chi tiết' },
+          { key: 'log', icon: <BugOutlined />, label: 'Kiểm tra log' },
+          ...(record.status === 'PENDING' ? [{ key: 'reschedule', icon: <ScheduleOutlined />, label: 'Đổi giờ đăng' }] : []),
+          ...(!isFailed ? [{ key: 'repost', icon: <RedoOutlined />, label: 'Đăng lại', disabled: repostDisabled }] : []),
+          { type: 'divider' as const },
+          { key: 'delete', icon: <DeleteOutlined />, label: 'Xóa bài', danger: true },
+        ];
 
         return (
-          <Space size={4} wrap>
-            <Tooltip title="Xem chi tiết nội dung, video/ảnh và liên kết đã đăng">
-              <Button
-                size="small"
-                icon={<EyeOutlined />}
-                onClick={() => setDetailPost(record)}
-                className="text-blue-400 border-blue-500/40 hover:text-blue-300 hover:border-blue-300 bg-blue-500/10 font-semibold"
-              >
-                Chi tiết
-              </Button>
-            </Tooltip>
-            <Tooltip title="Tìm log Worker liên quan và sao chép thông tin để chẩn đoán">
-              <Button
-                size="small"
-                icon={<BugOutlined />}
-                onClick={() => setDiagnosingPost(record)}
-                className="post-log-button"
-              >
-                Kiểm tra log
-              </Button>
-            </Tooltip>
-            {record.status === 'PENDING' && (
-              <Tooltip title="Đăng ngay lập tức, không cần chờ tới giờ đã hẹn">
-                <Button
-                  size="small"
-                  type="primary"
-                  icon={<ThunderboltOutlined />}
-                  loading={publishingId === record.id}
-                  disabled={publishingId !== null}
-                  onClick={() => publishNowMutation.mutate(record.id)}
-                  className="bg-purple-600 hover:bg-purple-700 border-none"
-                >
-                  Đăng ngay
-                </Button>
-              </Tooltip>
-            )}
-            {record.status === 'PENDING' && (
-              <Tooltip title="Đổi ngày giờ đăng khác cho bài này">
-                <Button
-                  size="small"
-                  icon={<ScheduleOutlined />}
-                  onClick={() => {
-                    setReschedulingPost(record);
-                    setNewScheduleTime(record.scheduledAt ? dayjs(record.scheduledAt) : dayjs().add(15, 'minute'));
-                  }}
-                >
-                  Đổi giờ
-                </Button>
-              </Tooltip>
-            )}
-            {isPublishedGroupError ? (
-              <Tooltip title="Chỉ thử lại các Group còn lỗi; không đăng lại Page hoặc Group đã thành công">
-                <Button
-                  size="small"
-                  type="primary"
-                  icon={<ReloadOutlined />}
-                  loading={retryingGroupsId === record.id}
-                  disabled={retryingGroupsId !== null || repostingId !== null}
-                  onClick={() => retryFailedGroupsMutation.mutate(record)}
-                  className="bg-amber-500 hover:!bg-amber-600 border-none"
-                >
-                  Thử lại nhóm lỗi
-                </Button>
-              </Tooltip>
-            ) : (
-              <Button
-                size="small"
-                icon={<RedoOutlined />}
-                title="Kích hoạt đăng lại bài này"
-                loading={repostingId === record.id}
-                disabled={record.status === 'PROCESSING' || repostingId !== null || retryingGroupsId !== null}
-                onClick={() => {
-                  // Backend gắn cờ này khi bài bị treo PROCESSING quá lâu mà KHÔNG tìm thấy bằng chứng
-                  // đã đăng (ID/link bài) — nghĩa là rất có thể Worker vẫn đang đăng dở lúc mất phản hồi,
-                  // bấm Đăng lại ngay có rủi ro thật đăng trùng 2 lần lên Facebook. Chặn lại bằng 1 bước
-                  // xác nhận rõ ràng thay vì cho bấm thẳng như lỗi thông thường.
-                  if (record.errorMessage?.includes('[NO_AUTO_RETRY]')) {
-                    Modal.confirm({
-                      title: '⚠️ Chưa chắc bài đã thất bại thật',
-                      content: 'Bài này bị mất phản hồi từ Worker chứ không có lỗi rõ ràng — có thể Facebook ĐÃ đăng thành công. Hãy kiểm tra lại trên Facebook trước. Nếu vẫn đăng lại mà bài cũ đã lên thật, bạn sẽ bị đăng trùng 2 lần.',
-                      okText: 'Tôi đã kiểm tra, vẫn đăng lại',
-                      cancelText: 'Để tôi kiểm tra đã',
-                      okButtonProps: { danger: true },
-                      onOk: () => repostMutation.mutate(record),
-                    });
-                    return;
-                  }
-                  repostMutation.mutate(record);
-                }}
-              >
-                Đăng lại
-              </Button>
-            )}
-            <Popconfirm
-              title="Xác nhận xóa bài viết"
-              description="Bạn có chắc muốn xóa bài này khỏi lịch sử/hàng đợi?"
-              onConfirm={async () => {
-                try {
-                  await api.delete(`/queue/${record.id}`);
-                  message.success('🗑️ Đã xóa bài viết!');
-                  queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
-                } catch (e: any) {
-                  message.error('Không thể xóa: ' + (e.message || 'Lỗi hệ thống'));
-                }
+          <div className="qr-actions">
+            {primary}
+            <Dropdown
+              trigger={['click']}
+              placement="bottomRight"
+              menu={{
+                items: menuItems,
+                onClick: ({ key, domEvent }) => {
+                  domEvent.stopPropagation();
+                  if (key === 'detail') setDetailPost(record);
+                  else if (key === 'log') setDiagnosingPost(record);
+                  else if (key === 'reschedule') qrOpenReschedule(record);
+                  else if (key === 'repost') qrRepost(record);
+                  else if (key === 'delete') qrConfirmDelete(record);
+                },
               }}
-              okText="Xóa luôn"
-              cancelText="Hủy"
-              okButtonProps={{ danger: true }}
             >
-              <Button
-                size="small"
-                danger
-                type="text"
-                icon={<DeleteOutlined />}
-                title="Xóa bài viết"
-                className="text-rose-500 hover:text-rose-700 hover:bg-rose-50"
-              />
-            </Popconfirm>
-          </Space>
+              <Button size="small" type="text" className="qr-act-more" icon={<MoreOutlined />} aria-label="Thao tác khác" />
+            </Dropdown>
+          </div>
         );
       }
     }
@@ -4881,6 +4715,8 @@ const PlaywrightPoster = () => {
           ]}
         />
 
+        {/* Tab Hàng đợi đã có hàng tab trạng thái riêng (vừa đếm vừa lọc) nên chỉ hiện dải này ở tab Soạn bài */}
+        {workspaceTab !== 'history' && (
         <div className="poster-status-chips" aria-label="Trạng thái hàng đợi">
           {[
             { key: 'PROCESSING', label: 'Đang đăng', value: postCounts.processing, tone: 'live' },
@@ -4897,10 +4733,11 @@ const PlaywrightPoster = () => {
             >
               <i />
               <span>{chip.label}</span>
-              <b>{chip.value}</b>
+              <b>{chip.value.toLocaleString('vi-VN')}</b>
             </button>
           ))}
         </div>
+        )}
       </section>
 
 
@@ -5019,17 +4856,10 @@ const PlaywrightPoster = () => {
                   }}
                   role="radio"
                   aria-checked={active}
-                  className={`relative flex items-center gap-3 p-3 rounded-2xl text-left transition-all duration-200 cursor-pointer select-none border group ${
-                    active
-                      ? `bg-gradient-to-br ${mode.activeCard} translate-y-[-1px]`
-                      : 'bg-slate-900/60 border-slate-800 hover:border-slate-700 hover:bg-slate-800/80 hover:translate-y-[-1px]'
-                  }`}
+                  className={`poster-mode-card${active ? ' is-active' : ''}`}
+                  title={mode.sub}
                 >
-                  <div
-                    className={`w-9 h-9 rounded-xl shrink-0 flex items-center justify-center transition-all ${
-                      active ? mode.activeIcon : 'bg-slate-800/80 border border-slate-700/60 text-slate-400 group-hover:text-slate-200'
-                    }`}
-                  >
+                  <div className="poster-mode-icon">
                     {mode.icon}
                   </div>
                   <div className="min-w-0 flex-1 pr-6">
@@ -5039,11 +4869,7 @@ const PlaywrightPoster = () => {
                       </span>
                     </div>
                   </div>
-                  {active && (
-                    <div className={`absolute top-1/2 -translate-y-1/2 right-3 w-5 h-5 rounded-full ${mode.badgeBg} text-white flex items-center justify-center text-xs shadow-md shadow-black/40`}>
-                      <CheckCircleOutlined className="text-xs" />
-                    </div>
-                  )}
+                  <span className="poster-mode-radio" aria-hidden="true" />
                 </button>
               );
             })}
@@ -5116,6 +4942,7 @@ const PlaywrightPoster = () => {
               handleDeletePreset={handleDeletePreset}
               handleAutoSpreadPagesForGroups={handleAutoSpreadPagesForGroups}
               unifiedAccountOptions={unifiedAccountOptions}
+              accountQuotaByValue={accountQuotaByValue}
               unifiedGroupOptions={unifiedGroupOptions}
               calculatedTotalQueueCount={calculatedTotalQueueCount}
               setGroupCheckModalVisible={setGroupCheckModalVisible}
@@ -5403,9 +5230,6 @@ const PlaywrightPoster = () => {
               </div>
             </dl>
             {queueModeControl}
-            {isCurrentTargetExpired && (
-              <div className="poster-summary-warning">Cookie của page/nick đang chọn đã hết hạn — cập nhật trước khi đăng.</div>
-            )}
             <Button
               type="primary"
               size="large"

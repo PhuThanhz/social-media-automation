@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, App, Button, Card, Checkbox, Empty, Input, Modal, Segmented, Spin, Tag, Flex } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Empty, Input, Modal, Spin, Flex } from 'antd';
 import { CheckCircleOutlined, LinkOutlined, LoadingOutlined, LoginOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '../../config/axios';
@@ -61,7 +61,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
   const [search, setSearch] = useState('');
   const [lastScanMode, setLastScanMode] = useState<'fast' | 'deep'>('fast');
   const auditStartedRef = useRef<number | null>(null);
-  const [method, setMethod] = useState<'browser' | 'window'>('browser');
+  const [method, setMethod] = useState<'browser' | 'window'>('window');
   const extPollRef = useRef<number | null>(null);
   const extTokenRef = useRef(0);
   const [extWaiting, setExtWaiting] = useState(false);
@@ -103,7 +103,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
     setSelected([]);
     setSearch('');
     setLastScanMode('fast');
-    setMethod('browser');
+    setMethod('window');
     setScanError(null);
     setScanning(false);
     auditStartedRef.current = null;
@@ -125,7 +125,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
       const list = validPagesForVia(result.pages || [], via);
       setScanResult(result);
       setPages(list);
-      setSelected(list.filter((p) => !connectedPageIds.has(p.pageId)).map((p) => p.pageId));
+      setSelected((cur) => cur.filter((id) => list.some((p) => p.pageId === id) && !connectedPageIds.has(id)));
       queryClient.invalidateQueries({ queryKey: ['managedFacebookPages'] });
     } catch (err) {
       setScanError(errMsg(err, 'Không quét được danh sách Page của nick này.'));
@@ -140,7 +140,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
       const list = validPagesForVia(Array.isArray(data) ? data : [], via);
       if (list.length > 0) {
         setPages(list);
-        setSelected(list.filter((p) => !connectedPageIds.has(p.pageId)).map((p) => p.pageId));
+        setSelected((cur) => cur.filter((id) => list.some((p) => p.pageId === id) && !connectedPageIds.has(id)));
       }
     } catch {
       // Không có cache vẫn tiếp tục quét trực tiếp.
@@ -273,49 +273,35 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
         : 'Thêm nick Facebook';
 
   return (
-    <Modal open={open} onCancel={close} footer={null} width={720} title={title} destroyOnHidden>
+    <Modal open={open} onCancel={close} footer={null} width={via ? 600 : 640} title={title} destroyOnHidden>
       <div className="fbl-body">
         {!via && (
           <>
-            <Segmented
-              block
-              value={method}
-              onChange={(v) => { stopPolling(); setLogin(null); setMethod(v as 'browser' | 'window'); }}
-              options={[
-                { label: 'Lấy từ trình duyệt đang có via', value: 'browser' },
-                { label: 'Mở Chrome mới để đăng nhập', value: 'window' },
-              ]}
-            />
+            <div className="fbl-pick" role="radiogroup" aria-label="Cách thêm nick">
+              {([
+                { key: 'window', title: 'Đăng nhập trong Chrome', desc: 'Mở cửa sổ Facebook, đăng nhập như bình thường. Không cần cài thêm gì.', hint: 'Khuyên dùng' },
+                { key: 'browser', title: 'Dùng Chrome có sẵn via', desc: 'Via đã đăng nhập sẵn ở Chrome khác. Cần extension ToolZutter.', hint: 'Không gõ mật khẩu' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={method === opt.key}
+                  className={`fbl-pick-card${method === opt.key ? ' is-active' : ''}`}
+                  onClick={() => { if (method !== opt.key) { stopPolling(); setLogin(null); setMethod(opt.key); } }}
+                >
+                  <span className="fbl-pick-head">
+                    <span className="fbl-pick-radio" />
+                    <b>{opt.title}</b>
+                  </span>
+                  <span className="fbl-pick-desc">{opt.desc}</span>
+                  <span className="fbl-pick-hint">{opt.hint}</span>
+                </button>
+              ))}
+            </div>
 
-            {method === 'browser' ? (
-              <>
-                <ol className="fbl-steps">
-                  <li>Mở trình duyệt (hoặc profile) <b>đang đăng nhập sẵn via</b> cần thêm. Không cần gõ lại mật khẩu.</li>
-                  <li>
-                    Trình duyệt đó cần cài extension <b>ToolZutter</b>
-                    {onOpenExtensionGuide && (
-                      <> — <Button type="link" size="small" className="fbl-inline-link" onClick={onOpenExtensionGuide}>xem cách cài</Button></>
-                    )}
-                    .
-                  </li>
-                  <li>Vào facebook.com, bấm icon ToolZutter → tab <b>Cookie FB</b> → <b>Đồng bộ nick này sang ToolZutter</b>.</li>
-                  <li>Cửa sổ này tự nhận nick và quét sẵn Fanpage để bạn tick chọn.</li>
-                </ol>
-                <Alert
-                  showIcon
-                  type="info"
-                  icon={extWaiting ? <LoadingOutlined /> : undefined}
-                  message={extWaiting ? 'Đang chờ trình duyệt gửi nick về…' : 'Đã dừng chờ'}
-                  action={!extWaiting ? <Button size="small" onClick={waitForExtension}>Chờ lại</Button> : undefined}
-                />
-              </>
-            ) : (
-              <>
-                <ol className="fbl-steps">
-                  <li>Bấm nút bên dưới — một cửa sổ Chrome sẽ mở ra ngay trên máy tính.</li>
-                  <li>Đăng nhập Facebook bình thường (gõ SĐT/Email, mật khẩu, mã 2FA nếu có). <b>Không cần mở F12 hay tìm c_user / i_user!</b></li>
-                  <li>Đăng nhập xong, hệ thống tự lấy cookie và <b>quét sẵn toàn bộ Fanpage</b> để bạn tick chọn thêm vào luôn.</li>
-                </ol>
+            {method === 'window' ? (
+              <div className="fbl-panel">
                 {login ? (
                   <Alert
                     showIcon
@@ -328,73 +314,80 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
                   />
                 ) : (
                   <Button type="primary" block size="large" icon={<LoginOutlined />} loading={starting} onClick={startLogin}>
-                    Mở cửa sổ đăng nhập Facebook
+                    {reloginAccount ? 'Mở Chrome để đăng nhập lại' : 'Mở Chrome đăng nhập Facebook'}
                   </Button>
                 )}
-              </>
+                <div className="fbl-panel-hint">
+                  Đăng nhập xong (kể cả mã 2FA), cửa sổ tự đóng, nick được thêm vào và danh sách Fanpage được quét sẵn để bạn chọn.
+                </div>
+              </div>
+            ) : (
+              <div className="fbl-panel">
+                <ol className="fbl-steps">
+                  <li>
+                    Cài extension <b>ToolZutter</b> vào Chrome đang đăng nhập via
+                    {onOpenExtensionGuide && (
+                      <> (<Button type="link" size="small" className="fbl-inline-link" onClick={onOpenExtensionGuide}>xem cách cài</Button>)</>
+                    )}
+                    .
+                  </li>
+                  <li>Vào facebook.com, bấm icon ToolZutter → <b>Cookie FB</b> → <b>Đồng bộ nick này sang ToolZutter</b>.</li>
+                  <li>Cửa sổ này tự nhận nick và quét Fanpage.</li>
+                </ol>
+                <Alert
+                  showIcon
+                  type="info"
+                  icon={extWaiting ? <LoadingOutlined /> : undefined}
+                  message={extWaiting ? 'Đang chờ trình duyệt gửi nick về…' : 'Đã dừng chờ'}
+                  action={!extWaiting ? <Button size="small" onClick={waitForExtension}>Chờ lại</Button> : undefined}
+                />
+              </div>
             )}
             <div className="fbl-note">
-              Hệ thống không lưu mật khẩu — chỉ lưu cookie phiên đăng nhập của nick.
+              Không cần mở F12 hay tìm c_user. Hệ thống không lưu mật khẩu, chỉ lưu cookie phiên đăng nhập.
             </div>
           </>
         )}
 
         {via && (
           <>
-            <Alert
-              showIcon
-              type="success"
-              message={login?.message || 'Đang dùng cookie hiện tại để kiểm kê Page'}
-              description={isDirectAudit
-                ? `UID ${via.platformAccountId} · Quét trực tiếp bằng phiên hiện tại, không cần đăng nhập lại.`
-                : login?.created
-                ? `Đã thêm nick ${via.pageName || via.platformAccountId} (UID ${via.platformAccountId}).`
-                : login?.id?.startsWith('ext-')
-                ? `UID ${via.platformAccountId} · Cookie lấy từ trình duyệt qua extension ToolZutter.`
-                : `Đã cập nhật cookie mới cho ${login?.updatedCount || 0} kết nối cùng UID ${via.platformAccountId}.`}
-            />
-
-            {pages && pages.length > 0 && (
-              <>
-                <div className="fbl-audit-summary" aria-label="Tổng quan kết quả kiểm kê Page">
-                  <div><strong>{scanResult?.totalFound ?? pages?.length ?? 0}</strong><span>Page tìm thấy</span></div>
-                  <div>
-                    <strong>{scanResult
-                      ? (lastScanMode === 'deep' ? scanResult.verifiedCount : scanResult.completedSources.length)
-                      : pages.length - newPageIds.length}</strong>
-                    <span>{scanResult
-                      ? (lastScanMode === 'deep' ? 'Đã xác minh' : 'Nguồn đã đọc')
-                      : 'Đã kết nối'}</span>
-                  </div>
-                  <div><strong>{newPageIds.length}</strong><span>Page chưa kết nối</span></div>
+            <div className="fbl-audit-head">
+              <div className="fbl-audit-line">
+                <CheckCircleOutlined />
+                <span>
+                  {isDirectAudit
+                    ? <>Quét bằng phiên hiện tại · UID {via.platformAccountId}</>
+                    : login?.created
+                      ? <>Đã thêm nick <b>{via.pageName || via.platformAccountId}</b> · UID {via.platformAccountId}</>
+                      : <>{login?.message || 'Đã nhận nick'} · UID {via.platformAccountId}</>}
+                </span>
+                {scanResult && (
+                  <span className="fbl-audit-time">
+                    {lastScanMode === 'deep' ? 'Xác minh kỹ' : 'Quét nhanh'} lúc {new Date(scanResult.scannedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                )}
+              </div>
+              {pages && pages.length > 0 && (
+                <div className="fbl-audit-stats">
+                  <span><b>{(scanResult?.totalFound ?? pages.length).toLocaleString('vi-VN')}</b> Page</span>
+                  <span><b>{newPageIds.length.toLocaleString('vi-VN')}</b> chưa kết nối</span>
+                  <span><b>{selected.length}</b> đã chọn</span>
                 </div>
-                {scanResult ? (
-                  <div className="fbl-scan-meta">
-                    <span>
-                      <CheckCircleOutlined /> {lastScanMode === 'deep' ? 'Quét kỹ' : 'Quét nhanh'} · Đã đọc {scanResult.completedSources.length}/{scanResult.attemptedSources.length} nguồn Facebook
-                    </span>
-                    <span>{new Date(scanResult.scannedAt).toLocaleString('vi-VN')}</span>
-                  </div>
-                ) : (
-                  <div className="fbl-scan-meta"><span>Đang hiển thị dữ liệu từ lần kiểm kê gần nhất</span></div>
-                )}
-                {scanResult && !scanResult.scanComplete && (
-                  <Alert
-                    type="warning"
-                    showIcon
-                    message={scanResult.totalFound > pages.length
-                      ? `Meta xác nhận ${scanResult.totalFound} Page; đã tải được chi tiết ${pages.length}/${scanResult.totalFound} Page trong lượt này.`
-                      : 'Facebook chưa tải hết một số nguồn. Kết quả hiện tại vẫn được giữ; nên quét lại để đối chiếu.'}
-                  />
-                )}
-              </>
-            )}
+              )}
+              {scanResult && !scanResult.scanComplete && pages && (
+                <div className="fbl-audit-warn">
+                  {scanResult.totalFound > pages.length
+                    ? `Meta báo ${scanResult.totalFound} Page, lượt này mới tải ${pages.length}. Bấm Quét nhanh lần nữa để lấy thêm.`
+                    : 'Facebook chưa tải hết một số nguồn, nên quét lại để đối chiếu.'}
+                </div>
+              )}
+            </div>
 
             <Card variant="borderless" className="fbl-pages">
               <Flex align="center" justify="space-between" className="fbl-pages-head" gap={8} wrap="wrap">
                 <div>
-                  <div className="fbl-pages-title">Danh sách Page của VIA (tự nhận ID &amp; i_user)</div>
-                  <div className="fbl-pages-subtitle">Chọn các Page cần đưa vào danh sách xuất bản.</div>
+                  <div className="fbl-pages-title">Chọn Page cần thêm</div>
+                  <div className="fbl-pages-subtitle">Page ID và i_user tự nhận, chỉ tick những page bạn cần đăng.</div>
                 </div>
                 <Flex gap={6}>
                   <Button size="small" icon={<ReloadOutlined />} disabled={scanning} onClick={() => scanPages(via, false)}>
@@ -424,13 +417,13 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
                       indeterminate={selected.length > 0 && selected.length < newPageIds.length}
                       onChange={(e) => setSelected(e.target.checked ? newPageIds : [])}
                     >
-                      Chọn toàn bộ Page mới ({newPageIds.length})
+                      Chọn tất cả ({newPageIds.length})
                     </Checkbox>
                     <Input
                       allowClear
                       size="small"
                       prefix={<SearchOutlined />}
-                      placeholder="Tìm tên hoặc Page ID"
+                      placeholder="Tìm tên hoặc Page ID để chọn"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                     />
@@ -447,13 +440,12 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
                             onChange={(e) => setSelected((cur) => e.target.checked ? [...cur, p.pageId] : cur.filter((x) => x !== p.pageId))}
                           />
                           <div className="fbl-page-main">
-                            <div className="fbl-page-name">{p.pageName || p.pageId}</div>
-                            <div className="fbl-page-id">{p.pageId}</div>
+                            <span className="fbl-page-name">{p.pageName || p.pageId}</span>
+                            <span className="fbl-page-id">{p.pageId}</span>
                           </div>
-                          <Tag color={verified ? 'success' : 'processing'} className="fbl-mr0">
-                            {verified ? 'Đã xác minh' : 'Đã phát hiện'}
-                          </Tag>
-                          {connected && <Tag className="fbl-mr0">Đã kết nối</Tag>}
+                          <span className={`fbl-page-state${connected ? ' is-on' : verified ? ' is-ok' : ''}`}>
+                            {connected ? 'Đã kết nối' : verified ? 'Đã xác minh' : 'Đã phát hiện'}
+                          </span>
                           {p.pageUrl && (
                             <Button type="link" size="small" href={p.pageUrl} target="_blank" rel="noreferrer" icon={<LinkOutlined />} />
                           )}

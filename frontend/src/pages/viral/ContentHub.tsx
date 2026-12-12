@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Checkbox, Dropdown, Empty, Input, Modal, Popconfirm, Select, Spin, Switch, Tooltip, message } from 'antd';
+import { Button, Checkbox, Dropdown, Empty, Input, Modal, Popconfirm, Popover, Select, Spin, Switch, Tooltip, message } from 'antd';
 import {
   ArrowRightOutlined,
+  FilterOutlined,
   CloseOutlined,
   CommentOutlined,
   CopyOutlined,
@@ -46,6 +47,8 @@ interface InboxPost {
   caption?: string;
   /** Bài báo đã cào sẵn toàn văn lúc quét (máy chủ) */
   content?: string;
+  /** Bản lite không kèm toàn văn — chỉ có độ dài; mở bài mới tải (/inbox/{id}/content) */
+  contentLen?: number;
   sapo?: string;
   fullText?: boolean;
   wordCount?: number;
@@ -241,6 +244,13 @@ const ADD_KINDS: { value: AddKind; label: string; placeholder?: string; hint?: s
 
 const coverOf = (p: InboxPost) => p.previewCover || p.images?.[0] || '';
 const viralOf = (p: InboxPost) => (p.reactions || 0) + (p.comments || 0) * 2 + (p.shares || 0) * 3;
+/** Mốc thời gian dùng để xếp "Mới nhất": giờ bài đăng (nếu hợp lệ), không thì lúc tìm thấy. */
+const timeOf = (p: InboxPost) => {
+  const found = p.foundAt ? dayjs(p.foundAt).valueOf() : 0;
+  const posted = p.postedAt && dayjs(p.postedAt).year() >= 2000 ? dayjs(p.postedAt).valueOf() : 0;
+  // Giờ đăng không thể sau lúc tìm thấy (báo ghi sai múi giờ) → lấy mốc nhỏ hơn
+  return posted && found ? Math.min(posted, found) : posted || found;
+};
 const whenOf = (p: InboxPost) => {
   // Bỏ ngày đăng sai (VD năm 0026 do báo ghi năm 2 chữ số) → dùng lúc tìm thấy
   const posted = p.postedAt && dayjs(p.postedAt).year() >= 2000 ? p.postedAt : null;
@@ -778,11 +788,35 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     [posts, laneFilter, sourceFilter, laneOfPost],
   );
 
+  /**
+   * Giá trị tính sẵn cho từng bài (nước ngoài, rác, mốc giờ, điểm viral, chữ để tìm).
+   * Trước đây sort gọi regex + dayjs trong hàm so sánh (~280K lần với 19K bài) → khựng ~700ms mỗi lần đổi lọc.
+   * WeakMap theo object bài: bài không đổi thì không tính lại; đổi danh sách nguồn thì làm mới cache.
+   */
+  const derivedOf = useMemo(() => {
+    const cache = new WeakMap<InboxPost, { foreign: boolean; junk: boolean; found: number; time: number; score: number; hay: string }>();
+    return (p: InboxPost) => {
+      let d = cache.get(p);
+      if (!d) {
+        d = {
+          foreign: isForeign(p),
+          junk: isJunkPost(p),
+          found: p.foundAt ? Date.parse(p.foundAt) || 0 : 0,
+          time: timeOf(p),
+          score: (viralOf(p) + 1) * TRUST_WEIGHT[trustOfPost(p)],
+          hay: `${p.titleVi || ''} ${p.caption || ''} ${p.sourceGroup || ''} ${p.author || ''}`.toLowerCase(),
+        };
+        cache.set(p, d);
+      }
+      return d;
+    };
+  }, [isForeign, trustOfPost]);
+
   const originCounts = useMemo(() => {
     let foreign = 0;
-    scoped.forEach((p) => { if (isForeign(p)) foreign += 1; });
+    scoped.forEach((p) => { if (derivedOf(p).foreign) foreign += 1; });
     return { ALL: scoped.length, VN: scoped.length - foreign, FOREIGN: foreign };
-  }, [scoped, isForeign]);
+  }, [scoped, derivedOf]);
 
   const mediaCounts = useMemo(() => {
     const c = { ALL: scoped.length, ARTICLE: 0, IMAGE: 0, VIDEO: 0, TEXT: 0 };
@@ -795,31 +829,29 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const since = timeFilter === 'ALL' ? null : dayjs().subtract(Number(timeFilter), 'day');
+    const since = timeFilter === 'ALL' ? 0 : dayjs().subtract(Number(timeFilter), 'day').valueOf();
     const list = scoped.filter((p) => {
-      if (isJunkPost(p)) return false;
+      const d = derivedOf(p);
+      if (d.junk) return false;
       if (mediaFilter !== 'ALL' && (p.mediaType || 'TEXT') !== mediaFilter) return false;
-      if (originFilter !== 'ALL' && isForeign(p) !== (originFilter === 'FOREIGN')) return false;
+      if (originFilter !== 'ALL' && d.foreign !== (originFilter === 'FOREIGN')) return false;
       if ((p.reactions || 0) < minReactions) return false;
-      if (since && (!p.foundAt || dayjs(p.foundAt).isBefore(since))) return false;
-      if (q && !`${p.titleVi || ''} ${p.caption || ''} ${p.sourceGroup || ''} ${p.author || ''}`.toLowerCase().includes(q)) return false;
+      if (since && (!d.found || d.found < since)) return false;
+      if (q && !d.hay.includes(q)) return false;
       return true;
     });
     // Tab "Tất cả": bài tiếng Việt lên trước, bài nước ngoài xếp sau
-    const foreign = originFilter === 'ALL' ? new Map(list.map((p) => [p.inboxId, isForeign(p) ? 1 : 0])) : null;
+    const groupForeign = originFilter === 'ALL';
+    const key = sortBy === 'VIRAL' ? 'score' : 'time';
     list.sort((a, b) => {
-      if (foreign) {
-        const d = (foreign.get(a.inboxId) || 0) - (foreign.get(b.inboxId) || 0);
-        if (d !== 0) return d;
-      }
-      if (sortBy === 'VIRAL') {
-        // Điểm = tương tác × hệ số tin cậy của nguồn (bài báo chưa có tương tác → nguồn tin cậy hơn lên trên)
-        return (viralOf(b) + 1) * TRUST_WEIGHT[trustOfPost(b)] - (viralOf(a) + 1) * TRUST_WEIGHT[trustOfPost(a)];
-      }
-      return dayjs(b.foundAt || 0).valueOf() - dayjs(a.foundAt || 0).valueOf();
+      const da = derivedOf(a);
+      const db = derivedOf(b);
+      if (groupForeign && da.foreign !== db.foreign) return da.foreign ? 1 : -1;
+      // Viral: điểm = tương tác × hệ số tin cậy nguồn; Mới nhất: giờ bài đăng
+      return db[key] - da[key];
     });
     return list;
-  }, [scoped, query, mediaFilter, originFilter, isForeign, trustOfPost, minReactions, timeFilter, sortBy]);
+  }, [scoped, query, mediaFilter, originFilter, derivedOf, minReactions, timeFilter, sortBy]);
 
   useEffect(() => setLimit(PAGE_SIZE), [laneFilter, sourceFilter, query, mediaFilter, originFilter, minReactions, timeFilter, sortBy]);
 
@@ -858,6 +890,29 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     return () => window.clearTimeout(timer);
   }, [shown, isForeign, translating, originFilter]);
   const active = visible.find((p) => p.inboxId === activeId) || null;
+
+  /** Tải toàn văn cho các bài còn thiếu (hộp tải bản lite), gộp vào danh sách; trả về bản đã đủ nội dung. */
+  const ensureContent = useCallback(async (list: InboxPost[]): Promise<InboxPost[]> => {
+    const missing = list.filter((p) => p.contentLen && p.content == null);
+    if (missing.length === 0) return list;
+    const got = new Map<number, string>();
+    for (let i = 0; i < missing.length; i += 6) {
+      const res = await Promise.all(
+        missing.slice(i, i + 6).map((p) =>
+          api.get(`/viral-sources/inbox/${p.inboxId}/content`).then((r) => [p.inboxId, r.data?.content || ''] as const).catch(() => null)
+        )
+      );
+      res.forEach((x) => { if (x) got.set(x[0], x[1]); });
+    }
+    if (got.size === 0) return list;
+    setPosts((prev) => prev.map((p) => (got.has(p.inboxId) ? { ...p, content: got.get(p.inboxId) } : p)));
+    return list.map((p) => (got.has(p.inboxId) ? { ...p, content: got.get(p.inboxId) } : p));
+  }, []);
+
+  // Mở bài nào thì tải toàn văn bài đó (để xem trước / tóm tắt)
+  useEffect(() => {
+    if (active?.contentLen && active.content == null) void ensureContent([active]);
+  }, [active, ensureContent]);
 
   /* ── Tin hot: lọc theo tuyến / nguồn / chữ đang chọn ── */
   const hotShown = useMemo(() => {
@@ -943,8 +998,9 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     return k === NO_LANE ? null : laneById.get(Number(k)) || null;
   };
 
-  const toStudio = (list: InboxPost[]) => {
-    if (list.length === 0) return;
+  const toStudio = async (input: InboxPost[]) => {
+    if (input.length === 0) return;
+    const list = await ensureContent(input);
     const articles = list.map((p) => {
       // Video YouTube: làm ảnh tin từ ảnh bìa (không tải video về)
       const isVideo = p.mediaType === 'VIDEO' && p.kind !== 'YOUTUBE';
@@ -1425,72 +1481,112 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
             </div>
           )}
 
-          <div className="ch-filters">
-            <AppTabs<'POSTS' | 'HOT'>
-              size="small"
-              value={view}
-              onChange={setView}
-              items={[
-                { value: 'POSTS', label: 'Từng bài' },
-                { value: 'HOT', label: 'Tin hot' },
-              ]}
-            />
-            <Input allowClear size="small" className="ch-search" prefix={<SearchOutlined />} placeholder="Lọc theo chữ" value={query} onChange={(e) => setQuery(e.target.value)} />
-            {view === 'POSTS' && (<>
-            <AppTabs<OriginFilter>
-              size="small"
-              value={originFilter}
-              onChange={setOriginFilter}
-              items={[
-                { value: 'ALL', label: `Tất cả · ${fmt(originCounts.ALL)}` },
-                { value: 'VN', label: `Trong nước · ${fmt(originCounts.VN)}` },
-                { value: 'FOREIGN', label: `Nước ngoài · ${fmt(originCounts.FOREIGN)}` },
-              ]}
-            />
-            <Select<MediaFilter>
-              size="small"
-              value={mediaFilter}
-              onChange={setMediaFilter}
-              popupMatchSelectWidth={false}
-              options={[
-                { value: 'ALL', label: `Mọi loại · ${fmt(mediaCounts.ALL)}` },
-                { value: 'ARTICLE', label: `Báo · ${fmt(mediaCounts.ARTICLE)}` },
-                { value: 'IMAGE', label: `Ảnh · ${fmt(mediaCounts.IMAGE)}` },
-                { value: 'VIDEO', label: `Video · ${fmt(mediaCounts.VIDEO)}` },
-                { value: 'TEXT', label: `Chữ · ${fmt(mediaCounts.TEXT)}` },
-              ]}
-            />
-            <Select<SortBy> size="small" value={sortBy} onChange={setSortBy} options={[{ value: 'VIRAL', label: 'Viral nhất' }, { value: 'NEW', label: 'Mới nhất' }]} />
-            <Select<number>
-              size="small"
-              value={minReactions}
-              onChange={setMinReactions}
-              options={[
-                { value: 0, label: 'Mọi lượt thích' },
-                { value: 100, label: '≥ 100 thích' },
-                { value: 1000, label: '≥ 1K thích' },
-                { value: 5000, label: '≥ 5K thích' },
-                { value: 10000, label: '≥ 10K thích' },
-              ]}
-            />
-            <Select<TimeFilter>
-              size="small"
-              value={timeFilter}
-              onChange={setTimeFilter}
-              options={[
-                { value: '1', label: '24 giờ qua' },
-                { value: '3', label: '3 ngày qua' },
-                { value: '7', label: '7 ngày qua' },
-                { value: 'ALL', label: 'Cả bài cũ (14 ngày)' },
-              ]}
-            />
-            </>)}
-            {view === 'HOT' && <span className="hot-hint">{hotShown.length} sự kiện · gộp bài cùng sự việc, xếp theo số nguồn đưa tin trong {hotWindow} giờ</span>}
-            {view === 'POSTS' && <span className="hot-hint">{fmt(visible.length)} bài</span>}
-            <Tooltip title={view === 'HOT' ? 'Tính lại tin hot' : 'Tải lại hộp bài'}>
-              <Button size="small" icon={<ReloadOutlined />} onClick={view === 'HOT' ? loadHot : loadAll} loading={view === 'HOT' ? hotLoading : loading} />
-            </Tooltip>
-          </div>
+          {(() => {
+            const activeFilters =
+              (originFilter !== 'ALL' ? 1 : 0) + (mediaFilter !== 'ALL' ? 1 : 0) + (minReactions !== 0 ? 1 : 0) + (timeFilter !== '7' ? 1 : 0);
+            const resetFilters = () => { setOriginFilter('ALL'); setMediaFilter('ALL'); setMinReactions(0); setTimeFilter('7'); };
+            const filterPanel = (
+              <div className="ch-filter-panel">
+                <div className="ch-filter-row">
+                  <span>Nguồn</span>
+                  <AppTabs<OriginFilter>
+                    size="small"
+                    value={originFilter}
+                    onChange={setOriginFilter}
+                    items={[
+                      { value: 'ALL', label: `Tất cả · ${fmt(originCounts.ALL)}` },
+                      { value: 'VN', label: `Trong nước · ${fmt(originCounts.VN)}` },
+                      { value: 'FOREIGN', label: `Nước ngoài · ${fmt(originCounts.FOREIGN)}` },
+                    ]}
+                  />
+                </div>
+                <div className="ch-filter-row">
+                  <span>Loại bài</span>
+                  <Select<MediaFilter>
+                    size="small"
+                    value={mediaFilter}
+                    onChange={setMediaFilter}
+                    popupMatchSelectWidth={false}
+                    getPopupContainer={(n) => n.parentElement || document.body}
+                    options={[
+                      { value: 'ALL', label: `Mọi loại · ${fmt(mediaCounts.ALL)}` },
+                      { value: 'ARTICLE', label: `Báo · ${fmt(mediaCounts.ARTICLE)}` },
+                      { value: 'IMAGE', label: `Ảnh · ${fmt(mediaCounts.IMAGE)}` },
+                      { value: 'VIDEO', label: `Video · ${fmt(mediaCounts.VIDEO)}` },
+                      { value: 'TEXT', label: `Chữ · ${fmt(mediaCounts.TEXT)}` },
+                    ]}
+                  />
+                </div>
+                <div className="ch-filter-row">
+                  <span>Lượt thích</span>
+                  <Select<number>
+                    size="small"
+                    value={minReactions}
+                    onChange={setMinReactions}
+                    getPopupContainer={(n) => n.parentElement || document.body}
+                    options={[
+                      { value: 0, label: 'Không giới hạn' },
+                      { value: 100, label: '≥ 100 thích' },
+                      { value: 1000, label: '≥ 1K thích' },
+                      { value: 5000, label: '≥ 5K thích' },
+                      { value: 10000, label: '≥ 10K thích' },
+                    ]}
+                  />
+                </div>
+                <div className="ch-filter-row">
+                  <span>Thời gian</span>
+                  <Select<TimeFilter>
+                    size="small"
+                    value={timeFilter}
+                    onChange={setTimeFilter}
+                    getPopupContainer={(n) => n.parentElement || document.body}
+                    options={[
+                      { value: '1', label: '24 giờ qua' },
+                      { value: '3', label: '3 ngày qua' },
+                      { value: '7', label: '7 ngày qua' },
+                      { value: 'ALL', label: 'Cả bài cũ (14 ngày)' },
+                    ]}
+                  />
+                </div>
+                {activeFilters > 0 && (
+                  <div className="ch-filter-foot">
+                    <Button size="small" type="link" onClick={resetFilters}>Xóa lọc</Button>
+                  </div>
+                )}
+              </div>
+            );
+            return (
+              <div className="ch-filters">
+                <AppTabs<SortBy | 'HOT'>
+                  size="small"
+                  value={view === 'HOT' ? 'HOT' : sortBy}
+                  onChange={(v) => {
+                    if (v === 'HOT') { setView('HOT'); return; }
+                    setView('POSTS');
+                    setSortBy(v);
+                  }}
+                  items={[
+                    { value: 'NEW', label: 'Mới nhất' },
+                    { value: 'VIRAL', label: 'Viral nhất' },
+                    { value: 'HOT', label: 'Tin hot' },
+                  ]}
+                />
+                <Input allowClear size="small" className="ch-search" prefix={<SearchOutlined />} placeholder="Lọc theo chữ" value={query} onChange={(e) => setQuery(e.target.value)} />
+                {view === 'POSTS' && (
+                  <Popover trigger="click" placement="bottomLeft" content={filterPanel} arrow={false}>
+                    <Button size="small" icon={<FilterOutlined />} className={activeFilters > 0 ? 'ch-filter-btn is-on' : 'ch-filter-btn'}>
+                      Bộ lọc{activeFilters > 0 ? ` · ${activeFilters}` : ''}
+                    </Button>
+                  </Popover>
+                )}
+                {view === 'HOT' && <span className="hot-hint">{hotShown.length} sự kiện · gộp bài cùng sự việc trong {hotWindow} giờ</span>}
+                {view === 'POSTS' && <span className="hot-hint">{fmt(visible.length)} bài</span>}
+                <Tooltip title={view === 'HOT' ? 'Tính lại tin hot' : 'Tải bài mới về'}>
+                  <Button size="small" icon={<ReloadOutlined />} onClick={view === 'HOT' ? loadHot : loadAll} loading={view === 'HOT' ? hotLoading : loading} />
+                </Tooltip>
+              </div>
+            );
+          })()}
 
           {view === 'POSTS' && checked.size > 0 && (
             <div className="ch-bulk">

@@ -807,7 +807,7 @@ const Connections = () => {
                   menu={{
                     items: [
                       { key: 'ext', icon: <ThunderboltOutlined />, label: 'Đồng bộ 1-Chạm (Extension)', onClick: () => setExtensionModalOpen(true) },
-                      { key: 'via', icon: <UserOutlined />, label: 'Thêm Via bằng Cookie / F12', onClick: () => setPersonalViaModalOpen(true) },
+                      { key: 'via', icon: <UserOutlined />, label: 'Thêm Via cá nhân (dán cookie)', onClick: () => setPersonalViaModalOpen(true) },
                       { key: 'graph', icon: <ApiOutlined />, label: 'Kết nối hàng loạt Fanpage (Graph API)', onClick: () => setGraphImportOpen(true) },
                       { key: 'page', icon: <PlusOutlined />, label: 'Thêm Fanpage thủ công (Page ID / Link)', onClick: () => setIsModalVisible(true) },
                     ],

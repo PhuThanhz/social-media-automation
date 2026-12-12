@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import 'dayjs/locale/vi';
-import { Button, Flex, Segmented, Select, Tooltip, App } from 'antd';
+import { Button, Flex, Segmented, Select, Tooltip } from 'antd';
 import {
   AimOutlined,
   CheckCircleOutlined,
@@ -75,15 +75,12 @@ const getPostDate = (post: PostQueue) => post.publishedAt || post.scheduledAt ||
 
 const Dashboard = () => {
   const navigate = useNavigate();
-  const { message } = App.useApp();
-  const queryClient = useQueryClient();
 
   const [period, setPeriod] = useState<Period>('DAY');
   const [selectedChannelId, setSelectedChannelId] = useState<string>('ALL');
   const [quickCookieModalOpen, setQuickCookieModalOpen] = useState(false);
   const [quickCookieTargetId, setQuickCookieTargetId] = useState<number | undefined>(undefined);
   const [viewingPost, setViewingPost] = useState<PostQueueItem | null>(null);
-  const [publishingId, setPublishingId] = useState<number | null>(null);
   const [trackTab, setTrackTab] = useState<TrackTab | null>(null);
 
   // 1. Fetch danh sách tài khoản kết nối
@@ -112,24 +109,6 @@ const Dashboard = () => {
   const { data: todayTargets = [], isLoading: loadingTargets } = useQuery({
     queryKey: ['postTargets', 'today', today],
     queryFn: async () => (await api.get('/post-targets', { params: { from: today, to: today } })).data?.items as PostTargetItem[] || [],
-  });
-
-  // 4. Mutation Đăng ngay / Thử lại bài viết
-  const publishNowMutation = useMutation({
-    mutationFn: async (id: number) => {
-      setPublishingId(id);
-      const res = await api.post(`/queue/${id}/publish`);
-      return res.data;
-    },
-    onSuccess: () => {
-      setPublishingId(null);
-      message.success('Đã gửi lệnh xử lý bài viết ngay lập tức!');
-      queryClient.invalidateQueries({ queryKey: ['postQueue'] });
-    },
-    onError: (err: any) => {
-      setPublishingId(null);
-      message.error(err?.response?.data?.message || 'Lỗi khi gửi lệnh đăng bài!');
-    },
   });
 
   // Phát hiện tài khoản hết hạn Cookie (chỉ tính Fanpage và Via cá nhân, Group không có cookie)
@@ -254,6 +233,31 @@ const Dashboard = () => {
     return c?.pageName || c?.platformAccountId || pageId;
   };
 
+  // Cơ cấu trạng thái (donut)
+  const donutSlices = [
+    { key: 'ok', label: 'Đã đăng', value: counts.published, color: '#30d158' },
+    { key: 'wait', label: 'Chờ đăng', value: counts.pending, color: '#ff9f0a' },
+    { key: 'fail', label: 'Lỗi', value: counts.failed, color: '#ff453a' },
+  ];
+  const donutTotal = donutSlices.reduce((sum, d) => sum + d.value, 0);
+  const DONUT_R = 54;
+  const DONUT_C = 2 * Math.PI * DONUT_R;
+
+  // Top kênh theo số bài trong kỳ
+  const topChannels = useMemo(() => {
+    const map = new Map<string, { name: string; total: number; published: number }>();
+    periodPosts.forEach((p) => {
+      const name = channelName(p.targetFanpageId) || p.socialAccount?.pageName || 'Khác';
+      const cur = map.get(name) || { name, total: 0, published: 0 };
+      cur.total += 1;
+      if (p.status === 'PUBLISHED') cur.published += 1;
+      map.set(name, cur);
+    });
+    return [...map.values()].sort((a, b) => b.total - a.total).slice(0, 6);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodPosts, connections]);
+  const topMax = Math.max(1, ...topChannels.map((c) => c.total));
+
   const statCards = [
     {
       key: 'ok',
@@ -347,6 +351,168 @@ const Dashboard = () => {
         ))}
       </div>
 
+      <div className="ov-grid">
+        <div className="ov-card ov-panel">
+          <div className="ov-panel-head">
+            <div>
+              <div className="ov-eyebrow">Hoạt động · {range.label}</div>
+              <div className="ov-card-title">Bài xuất bản theo thời gian</div>
+            </div>
+            <div className="ov-legend">
+              <span><i className="ov-legend-dot is-done" />Đã đăng <b>{counts.published}</b></span>
+              <span><i className="ov-legend-dot is-rest" />Chưa đăng <b>{counts.total - counts.published}</b></span>
+            </div>
+          </div>
+          {periodPosts.length === 0 ? (
+            <div className="ov-chart-empty">Chưa có dữ liệu bài đăng trong khoảng thời gian này</div>
+          ) : (
+            <div className="ov-chart">
+              {chartData.map((item, index) => (
+                <div className="ov-chart-col" key={`${item.label}-${index}`}>
+                  <Tooltip title={`${item.label}: ${item.published}/${item.total} bài đã đăng`}>
+                    <div className="ov-chart-bar">
+                      <div className="ov-chart-rest" style={{ height: `${((item.total - item.published) / chartMax) * 100}%` }} />
+                      <div className="ov-chart-done" style={{ height: `${(item.published / chartMax) * 100}%` }} />
+                    </div>
+                  </Tooltip>
+                  <span className="ov-chart-label">{item.label}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="ov-card ov-panel">
+          <div className="ov-panel-head">
+            <div>
+              <div className="ov-eyebrow">Cơ cấu · {range.label}</div>
+              <div className="ov-card-title">Trạng thái bài đăng</div>
+            </div>
+          </div>
+          {donutTotal === 0 ? (
+            <div className="ov-chart-empty">Chưa có dữ liệu bài đăng</div>
+          ) : (
+            <div className="ov-donut">
+              <div className="ov-donut-ring">
+                <svg viewBox="0 0 140 140" role="img" aria-label="Cơ cấu trạng thái bài đăng">
+                  <circle cx="70" cy="70" r={DONUT_R} className="ov-donut-track" />
+                  {(() => {
+                    let offset = 0;
+                    return donutSlices.filter((d) => d.value > 0).map((d) => {
+                      const len = (d.value / donutTotal) * DONUT_C;
+                      const el = (
+                        <circle
+                          key={d.key}
+                          cx="70"
+                          cy="70"
+                          r={DONUT_R}
+                          fill="none"
+                          stroke={d.color}
+                          strokeWidth="14"
+                          strokeLinecap="butt"
+                          strokeDasharray={`${Math.max(0, len - 2)} ${DONUT_C - Math.max(0, len - 2)}`}
+                          strokeDashoffset={-offset}
+                          transform="rotate(-90 70 70)"
+                        />
+                      );
+                      offset += len;
+                      return el;
+                    });
+                  })()}
+                </svg>
+                <div className="ov-donut-center">
+                  <b>{donutTotal}</b>
+                  <span>bài</span>
+                </div>
+              </div>
+              <ul className="ov-donut-legend">
+                {donutSlices.map((d) => (
+                  <li key={d.key}>
+                    <i style={{ background: d.color }} />
+                    <span>{d.label}</span>
+                    <b>{d.value}</b>
+                    <em>{donutTotal ? Math.round((d.value / donutTotal) * 100) : 0}%</em>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="ov-grid ov-grid-even">
+        <div className="ov-card ov-panel">
+          <div className="ov-panel-head">
+            <div>
+              <div className="ov-eyebrow">Mục tiêu · {dayjs().format('DD/MM')}</div>
+              <div className="ov-card-title">Tiến độ KPI theo kênh</div>
+            </div>
+            <Button type="link" onClick={() => navigate('/dashboard/calendar')}>
+              Tùy chỉnh <RightOutlined />
+            </Button>
+          </div>
+          {loadingTargets ? (
+            <div className="ov-chart-empty">Đang tải…</div>
+          ) : kpiSummary.activeTargets.length === 0 ? (
+            <div className="ov-chart-empty">
+              Chưa thiết lập KPI cho hôm nay.
+              <Button type="link" onClick={() => navigate('/dashboard/calendar')}>
+                Đặt KPI cho từng kênh <RightOutlined />
+              </Button>
+            </div>
+          ) : (
+            <div className="ov-kpi-list">
+              {kpiSummary.activeTargets.map((t) => {
+                const percent = Math.min(100, Math.round((t.actualCount / t.targetCount) * 100));
+                return (
+                  <div className="ov-kpi" key={t.socialAccountId}>
+                    <div className="ov-kpi-row">
+                      <span className="ov-kpi-name" title={t.accountName}>
+                        {t.platform === 'FACEBOOK_GROUP' ? <TeamOutlined /> : <FacebookFilled />}
+                        {t.accountName}
+                      </span>
+                      <span className={`ov-kpi-count ${t.achieved ? 'is-done' : ''}`}>
+                        {t.actualCount}/{t.targetCount}
+                      </span>
+                    </div>
+                    <div className={`ov-bar ${t.achieved ? 'ov-tone-green' : 'ov-tone-amber'}`}>
+                      <span style={{ width: `${Math.max(percent ? 3 : 0, percent)}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <div className="ov-card ov-panel">
+          <div className="ov-panel-head">
+            <div>
+              <div className="ov-eyebrow">Kênh · {range.label}</div>
+              <div className="ov-card-title">Kênh đăng nhiều nhất</div>
+            </div>
+          </div>
+          {topChannels.length === 0 ? (
+            <div className="ov-chart-empty">Chưa có bài đăng trong kỳ này</div>
+          ) : (
+            <div className="ov-hbars">
+              {topChannels.map((c) => (
+                <div className="ov-hbar" key={c.name}>
+                  <div className="ov-hbar-row">
+                    <span className="ov-hbar-name" title={c.name}>{c.name}</span>
+                    <span className="ov-hbar-num">{c.published}<small>/{c.total}</small></span>
+                  </div>
+                  <div className="ov-hbar-track">
+                    <span className="ov-hbar-rest" style={{ width: `${(c.total / topMax) * 100}%` }}>
+                      <span className="ov-hbar-done" style={{ width: `${c.total ? (c.published / c.total) * 100 : 0}%` }} />
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
       <div className="ov-card ov-track">
         <div className="ov-track-head">
           <div>
@@ -431,16 +597,6 @@ const Dashboard = () => {
                           <Tooltip title="Xem chi tiết">
                             <Button icon={<EyeOutlined />} onClick={() => setViewingPost(record as PostQueueItem)} />
                           </Tooltip>
-                          {(record.status === 'FAILED' || record.status === 'PENDING') && (
-                            <Button
-                              type="primary"
-                              danger={record.status === 'FAILED'}
-                              loading={publishNowMutation.isPending && publishingId === record.id}
-                              onClick={() => publishNowMutation.mutate(record.id)}
-                            >
-                              {record.status === 'FAILED' ? 'Thử lại' : 'Đăng ngay'}
-                            </Button>
-                          )}
                         </Flex>
                       </td>
                     </tr>
@@ -449,82 +605,6 @@ const Dashboard = () => {
               )}
             </tbody>
           </table>
-        </div>
-      </div>
-
-      <div className="ov-grid">
-        <div className="ov-card ov-panel">
-          <div className="ov-panel-head">
-            <div>
-              <div className="ov-eyebrow">Hoạt động · {range.label}</div>
-              <div className="ov-card-title">Bài xuất bản theo thời gian</div>
-            </div>
-            <div className="ov-legend">
-              <span><i className="ov-legend-dot is-done" />Đã đăng <b>{counts.published}</b></span>
-              <span><i className="ov-legend-dot is-rest" />Chưa đăng <b>{counts.total - counts.published}</b></span>
-            </div>
-          </div>
-          {periodPosts.length === 0 ? (
-            <div className="ov-chart-empty">Chưa có dữ liệu bài đăng trong khoảng thời gian này</div>
-          ) : (
-            <div className="ov-chart">
-              {chartData.map((item, index) => (
-                <div className="ov-chart-col" key={`${item.label}-${index}`}>
-                  <Tooltip title={`${item.label}: ${item.published}/${item.total} bài đã đăng`}>
-                    <div className="ov-chart-bar">
-                      <div className="ov-chart-rest" style={{ height: `${((item.total - item.published) / chartMax) * 100}%` }} />
-                      <div className="ov-chart-done" style={{ height: `${(item.published / chartMax) * 100}%` }} />
-                    </div>
-                  </Tooltip>
-                  <span className="ov-chart-label">{item.label}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="ov-card ov-panel">
-          <div className="ov-panel-head">
-            <div>
-              <div className="ov-eyebrow">Mục tiêu · {dayjs().format('DD/MM')}</div>
-              <div className="ov-card-title">Tiến độ KPI theo kênh</div>
-            </div>
-            <Button type="link" onClick={() => navigate('/dashboard/calendar')}>
-              Tùy chỉnh <RightOutlined />
-            </Button>
-          </div>
-          {loadingTargets ? (
-            <div className="ov-chart-empty">Đang tải…</div>
-          ) : kpiSummary.activeTargets.length === 0 ? (
-            <div className="ov-chart-empty">
-              Chưa thiết lập KPI cho hôm nay.
-              <Button type="link" onClick={() => navigate('/dashboard/calendar')}>
-                Đặt KPI cho từng kênh <RightOutlined />
-              </Button>
-            </div>
-          ) : (
-            <div className="ov-kpi-list">
-              {kpiSummary.activeTargets.map((t) => {
-                const percent = Math.min(100, Math.round((t.actualCount / t.targetCount) * 100));
-                return (
-                  <div className="ov-kpi" key={t.socialAccountId}>
-                    <div className="ov-kpi-row">
-                      <span className="ov-kpi-name" title={t.accountName}>
-                        {t.platform === 'FACEBOOK_GROUP' ? <TeamOutlined /> : <FacebookFilled />}
-                        {t.accountName}
-                      </span>
-                      <span className={`ov-kpi-count ${t.achieved ? 'is-done' : ''}`}>
-                        {t.actualCount}/{t.targetCount}
-                      </span>
-                    </div>
-                    <div className={`ov-bar ${t.achieved ? 'ov-tone-green' : 'ov-tone-amber'}`}>
-                      <span style={{ width: `${Math.max(percent ? 3 : 0, percent)}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </div>
       </div>
 

@@ -901,13 +901,15 @@ function BulkPasteDrawer({
           </button>
         </div>
 
-        {/* THỜI GIAN ĐĂNG GỌN GÀNG CÙNG HÀNG */}
-        <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-900 border border-slate-800 flex-wrap">
-          <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-            <ClockCircleOutlined className="text-blue-400" /> Thời gian:
-          </span>
-          <ScheduleChoice value={scheduleChoice} onChange={setScheduleChoice} size="small" compact />
-        </div>
+        {/* Tab Link đã có khối "Lập lịch đăng" riêng bên dưới → chỉ hiện ở tab tự soạn để khỏi trùng */}
+        {drawerTab !== 'LINKS' && (
+          <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-900 border border-slate-800 flex-wrap">
+            <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+              <ClockCircleOutlined className="text-blue-400" /> Thời gian:
+            </span>
+            <ScheduleChoice value={scheduleChoice} onChange={setScheduleChoice} size="small" compact />
+          </div>
+        )}
       </div>
 
       {drawerTab === 'LINKS' ? (
@@ -932,9 +934,8 @@ function BulkPasteDrawer({
                       }
                     } catch {}
                   }}
-                  className="bg-blue-600 hover:bg-blue-500 border-0 text-white font-bold text-xs rounded-lg px-3"
                 >
-                  Dán link từ Clipboard
+                  Dán từ clipboard
                 </Button>
               </div>
 
@@ -947,23 +948,14 @@ function BulkPasteDrawer({
                 className="font-mono text-xs rounded-xl p-3 bg-slate-950 border-slate-700/80 text-slate-100 placeholder:text-slate-600"
               />
 
-              <div className="grid grid-cols-4 gap-2 text-center text-xs">
-                <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-2">
-                  <b className="text-blue-400 text-base">{bulkPasteSummary.finalUrls.length}</b>
-                  <div className="text-slate-400 text-[11px]">Bài sẽ tạo</div>
-                </div>
-                <div className="bg-slate-800/50 rounded-xl p-2">
-                  <b className="text-slate-200 text-base">{bulkPasteSummary.uniqueUrls.length}</b>
-                  <div className="text-slate-400 text-[11px]">Link unique</div>
-                </div>
-                <div className="bg-slate-800/50 rounded-xl p-2">
-                  <b className="text-slate-200 text-base">{bulkPasteSummary.duplicateInHistoryCount}</b>
-                  <div className="text-slate-400 text-[11px]">Đã có LS</div>
-                </div>
-                <div className="bg-slate-800/50 rounded-xl p-2">
-                  <b className="text-slate-200 text-base">{bulkPasteSummary.invalidLineCount}</b>
-                  <div className="text-slate-400 text-[11px]">Dòng lỗi</div>
-                </div>
+              {/* Thống kê 1 dòng chữ thay 4 ô số to */}
+              <div className="bulk-paste-stats">
+                <span className={bulkPasteSummary.finalUrls.length > 0 ? 'is-main' : ''}><b>{bulkPasteSummary.finalUrls.length}</b> bài sẽ tạo</span>
+                <span><b>{bulkPasteSummary.uniqueUrls.length}</b> link khác nhau</span>
+                <Tooltip title="Link đã từng được đưa vào hàng đợi trước đây">
+                  <span className={bulkPasteSummary.duplicateInHistoryCount > 0 ? 'is-warn' : ''}><b>{bulkPasteSummary.duplicateInHistoryCount}</b> đã có trong lịch sử</span>
+                </Tooltip>
+                <span className={bulkPasteSummary.invalidLineCount > 0 ? 'is-error' : ''}><b>{bulkPasteSummary.invalidLineCount}</b> dòng không phải link</span>
               </div>
 
               {(bulkScrapeStats.total > 0 || bulkFailedLinks.length > 0) && (

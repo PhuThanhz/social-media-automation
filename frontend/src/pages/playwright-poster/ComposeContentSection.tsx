@@ -75,7 +75,7 @@ interface ComposeContentSectionProps {
   defaultCommentPreview: any;
   previewAuthorName: string;
   isMultiDistributeActive: boolean;
-  distributionStrategy: "ROUND_ROBIN" | "DAILY_QUOTA" | "STAGGERED";
+  distributionStrategy: "ROUND_ROBIN" | "DAILY_QUOTA" | "STAGGERED" | "ALL_PAGES";
   staggerIntervalMinutes: number;
   setCustomItemTargets: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   customItemTargets: Record<string, string>;

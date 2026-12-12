@@ -425,8 +425,11 @@ export function buildNewsCardHtml(spec: CardSpec): string {
   // Chia đôi: chữ nằm cột phải, được cao gần hết khung và nhiều dòng hơn
   const split = tpl === 'split';
   const isCustomFrame = !!(s.useCustomFrame && s.customFrameUrl);
+  // Đệm trong hộp chữ của khung PNG để chữ không dính vào viền vẽ sẵn trên khung
+  const FRAME_PAD_Y = 26;
+  const FRAME_PAD_X = 44;
   const fitMaxH = isCustomFrame
-    ? `${H * ((s.frameTextHeight ?? 24) / 100)}`
+    ? `${Math.max(80, H * ((s.frameTextHeight ?? 24) / 100) - 2 * FRAME_PAD_Y)}`
     : split
       ? `${H - 2 * 64 - (showFooter ? FOOTER_H : 0)}`
       : `${H} * ${s.bandMaxRatio} + ${padTop + padBottom - 96}`;
@@ -572,11 +575,11 @@ export function buildNewsCardHtml(spec: CardSpec): string {
     position: absolute !important; z-index: 15 !important;
     left: ${s.frameTextLeft ?? 6}% !important; right: ${s.frameTextRight ?? 6}% !important;
     bottom: ${s.frameTextBottom ?? 4}% !important;
-    max-height: ${s.frameTextHeight ?? 24}% !important;
+    height: ${s.frameTextHeight ?? 24}% !important; overflow: hidden !important;
     display: flex !important; flex-direction: column !important; justify-content: center !important;
     align-items: ${s.frameTextAlign === 'left' ? 'flex-start' : s.frameTextAlign === 'right' ? 'flex-end' : 'center'} !important;
     text-align: ${s.frameTextAlign || 'center'} !important;
-    padding: 0 16px !important; background: transparent !important;
+    padding: ${FRAME_PAD_Y}px ${FRAME_PAD_X}px !important; background: transparent !important;
     border: none !important; box-shadow: none !important; clip-path: none !important;
   }
   #text::before { display: none !important; }

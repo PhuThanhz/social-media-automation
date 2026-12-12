@@ -2574,7 +2574,7 @@ export default function ViralHunter() {
                     onChange={(e) => setAutoGeminiCurate(e.target.checked)}
                     className="text-amber-300 font-medium text-xs flex items-center"
                   >
-                    Chấm điểm AI (Gemini)
+                    Chấm điểm AI
                   </Checkbox>
                 </div>
               </div>

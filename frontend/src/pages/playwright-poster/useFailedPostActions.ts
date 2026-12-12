@@ -19,6 +19,21 @@ export function useFailedPostActions({ setIsBulkProcessing, queryClient, posts }
   const [resetFailedMode, setResetFailedMode] = useState<'STAGGER' | 'TODAY_23H' | 'NOW'>('STAGGER');
   const [resetFailedSpacing, setResetFailedSpacing] = useState<number>(900);
 
+  // Làm mới cả danh sách, bộ đếm (tab trạng thái, badge "N lỗi") và ô Hàng đợi trên thanh trên cùng
+  const refreshQueueViews = () => {
+    ['postQueuePlaywright', 'postQueue', 'queueCountsGlobal', 'postingWindowPlan']
+      .forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+  };
+  // Cập nhật bộ đếm ngay, không chờ server trả về
+  const moveFailedToPendingInCache = (count: number) => {
+    queryClient.setQueryData(['queueCountsGlobal'], (old: any) => old
+      ? { ...old, failed: Math.max(0, (old.failed || 0) - count), pending: (old.pending || 0) + count }
+      : old);
+    queryClient.setQueryData(['postQueuePlaywright'], (old: PostQueue[] | undefined) => old
+      ? old.map((p) => (p.status === 'FAILED' ? { ...p, status: 'PENDING', errorMessage: undefined } as PostQueue : p))
+      : old);
+  };
+
   // Xử lý chuyển toàn bộ bài lỗi về Chờ đăng (Hẹn giờ an toàn)
   const handleResetFailedBatch = async () => {
     setIsBulkProcessing(true);
@@ -35,8 +50,8 @@ export function useFailedPostActions({ setIsBulkProcessing, queryClient, posts }
       const count = res.data?.count || 0;
       message.success(`✅ Đã chuyển thành công ${count} bài lỗi về trạng thái Chờ đăng (PENDING)! Lịch đã được phân bổ an toàn.`);
       setResetFailedModalVisible(false);
-      queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
-      queryClient.invalidateQueries({ queryKey: ['postQueue'] });
+      moveFailedToPendingInCache(count);
+      refreshQueueViews();
     } catch (err: any) {
       message.error(err?.response?.data?.message || 'Lỗi khi chuyển bài lỗi về Chờ đăng!');
     } finally {
@@ -54,9 +69,10 @@ export function useFailedPostActions({ setIsBulkProcessing, queryClient, posts }
     setIsBulkProcessing(true);
     try {
       const res = await api.post('/queue/reset-failed-batch', { spacingSeconds: 45 });
-      message.success(`🚀 Đã chuyển ${res.data?.count || failedPosts.length} bài lỗi sang Chờ đăng! Hệ thống đang tự động xuất bản lần lượt.`);
-      queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
-      queryClient.invalidateQueries({ queryKey: ['postQueue'] });
+      const moved = res.data?.count || failedPosts.length;
+      message.success(`Đã chuyển ${moved} bài lỗi sang Chờ đăng, hệ thống sẽ đăng lần lượt.`);
+      moveFailedToPendingInCache(moved);
+      refreshQueueViews();
     } catch (err: any) {
       message.error(err?.response?.data?.message || 'Lỗi khi đăng lại bài lỗi!');
     } finally {
@@ -82,8 +98,8 @@ export function useFailedPostActions({ setIsBulkProcessing, queryClient, posts }
       }
     }
     setIsBulkProcessing(false);
-    message.success(`🗑️ Đã xóa vĩnh viễn ${count} bài viết bị lỗi khỏi CSDL!`);
-    queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
+    message.success(`Đã xóa ${count} bài lỗi.`);
+    refreshQueueViews();
   };
 
   return {
