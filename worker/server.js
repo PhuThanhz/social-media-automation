@@ -3167,6 +3167,49 @@ app.post('/api/post-facebook', async (req, res) => {
     await page.waitForTimeout(4500);
     await assertFacebookSession(page, socialAccountId);
 
+    // Facebook may show one-time dialogs immediately after a newly refreshed cookie switches to
+    // a Page. These dialogs sit above the real Page composer, so every composer click is otherwise
+    // swallowed even though the cookie and Page identity are both valid. Handle all known blocking
+    // dialogs here and again before every composer attempt because a navigation/reload can show them
+    // a second time.
+    const clearBlockingPageDialogsIfPresent = async () => {
+      for (let pass = 0; pass < 3; pass++) {
+        const dialogs = page.locator('div[role="dialog"]');
+
+        const newPageWelcomeDialog = dialogs.filter({
+          hasText: /Chào mừng bạn đến với Trang mới|Welcome to your new Page/i,
+        }).first();
+        if (await newPageWelcomeDialog.isVisible().catch(() => false)) {
+          console.log('[Playwright] ⚠️ Phát hiện popup chào mừng Trang mới, tự động bấm "Dùng Trang"...');
+          const usePageBtn = newPageWelcomeDialog.locator('div[role="button"], button')
+            .filter({ hasText: /^(Dùng Trang|Use Page)$/i })
+            .first();
+          if (await usePageBtn.isVisible().catch(() => false)) {
+            await usePageBtn.click({ force: true }).catch(() => {});
+            await newPageWelcomeDialog.waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
+            await page.waitForTimeout(2000);
+            continue;
+          }
+        }
+
+        const identityDialog = dialogs.filter({ hasText: /Tiếp tục dưới tên|Continue as/i }).first();
+        if (await identityDialog.isVisible().catch(() => false)) {
+          console.log('[Playwright] ⚠️ Phát hiện popup xác nhận danh tính, đóng popup tại chỗ...');
+          const closeBtn = identityDialog.locator('div[aria-label="Đóng"], div[aria-label="Close"]').first();
+          if (await closeBtn.isVisible().catch(() => false)) {
+            await closeBtn.click({ force: true }).catch(() => {});
+          } else {
+            await page.keyboard.press('Escape').catch(() => {});
+          }
+          await page.waitForTimeout(2000);
+          continue;
+        }
+
+        break;
+      }
+    };
+    await clearBlockingPageDialogsIfPresent();
+
     // Nếu xuất hiện banner "Chuyển ngay" sang danh tính Fanpage thì tự động bấm Chuyển ngay
     const switchBtnBanner = page.locator('div[role="button"]:has-text("Chuyển ngay"), div[role="button"]:has-text("Switch Now")').first();
     if (await switchBtnBanner.isVisible().catch(() => false)) {
@@ -3246,25 +3289,7 @@ app.post('/api/post-facebook', async (req, res) => {
       }
     }
 
-    // Facebook thỉnh thoảng chèn popup xác nhận danh tính ("Tiếp tục dưới tên X / Dùng trang cá
-    // nhân khác") đè lên trang dù i_user cookie đã inject sẵn — popup này chặn mất nút "Tạo bài
-    // viết" phía sau khiến bước dưới đây không bấm được. Popup này gắn liền với MỖI LẦN tải trang
-    // (không phải theo phiên) nên nó có thể tái xuất hiện sau lần reload giữa vòng lặp bên dưới —
-    // vì vậy hàm này được gọi lại ở đầu MỖI lần thử, không chỉ một lần trước vòng lặp.
-    const closeIdentityPopupIfPresent = async () => {
-      const identityDialog = page.locator('div[role="dialog"]').filter({ hasText: 'Tiếp tục dưới tên' });
-      if (await identityDialog.first().isVisible().catch(() => false)) {
-        console.log('[Playwright] ⚠️ Phát hiện popup xác nhận danh tính, đóng popup tại chỗ...');
-        const closeBtn = identityDialog.first().locator('div[aria-label="Đóng"], div[aria-label="Close"]').first();
-        if (await closeBtn.isVisible().catch(() => false)) {
-          await closeBtn.click({ force: true }).catch(() => { });
-        } else {
-          await page.keyboard.press('Escape').catch(() => { });
-        }
-        await page.waitForTimeout(2000);
-      }
-    };
-    await closeIdentityPopupIfPresent();
+    await clearBlockingPageDialogsIfPresent();
 
     // Bấm ô Tạo bài viết ở đầu trang Fanpage chính xác với 4 lượt thử
     const PAGE_COMPOSER_MAX_ATTEMPTS = 4;
@@ -3272,7 +3297,7 @@ app.post('/api/post-facebook', async (req, res) => {
     let pageReloaded = false;
 
     for (let attempt = 1; attempt <= PAGE_COMPOSER_MAX_ATTEMPTS; attempt++) {
-      await closeIdentityPopupIfPresent();
+      await clearBlockingPageDialogsIfPresent();
       // "Bạn đang nghĩ gì?"/"Tạo bài viết" là chữ của chính ô composer — ưu tiên tuyệt đối. "Chia sẻ
       // suy nghĩ..." CŨNG là chữ của 1 bong bóng gợi ý cập nhật ảnh đại diện cạnh avatar (role="button"
       // aria-haspopup="menu", xuất hiện TRƯỚC composer thật trong DOM) — nếu xếp ngang hàng, vòng lặp
