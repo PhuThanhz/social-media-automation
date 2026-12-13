@@ -30,16 +30,186 @@ function detectPageTarget(rawUrl) {
   };
 }
 
-// Bài thuộc chính Fanpage đang quét (bỏ bài của trang khác được chia sẻ lại / gợi ý)
+// Không chọn ngày khi quét Fanpage → chỉ lấy bài trong N ngày gần nhất (không cuộn xuống bài cũ)
+const PAGE_DEFAULT_WINDOW_DAYS = 3;
+
+// Link KHÔNG chứa chủ sở hữu trong URL (reel/watch/video/share) — chỉ tin khi khối bài đã xác minh đúng chủ Page
+function isOwnerlessMediaLink(href) {
+  return /facebook\.com\/(?:reel\/|watch\/?|videos\/|share\/[rvp]\/)/i.test(String(href || ''));
+}
+
+// Bài thuộc chính Fanpage đang quét (bỏ bài của trang khác được chia sẻ lại / gợi ý).
+// 12/2026: link /reel/ và /watch/ KHÔNG còn được coi mặc định là của Page — trước đây Reel đề xuất /
+// Reel của trang khác lọt vào kết quả. Loại link này chỉ được nhận qua xác minh chủ khối bài (classifyOwner).
 function isOwnedByPage(href, target) {
   let u;
   try { u = new URL(href); } catch (_) { return false; }
   const segs = u.pathname.split('/').filter(Boolean);
   const first = (segs[0] || '').toLowerCase();
-  if (first === 'reel' || first === 'watch') return true;
+  if (first === 'reel' || first === 'watch' || first === 'share') return false;
   const ownerId = u.searchParams.get('id');
-  if (ownerId) return !target.pageId || ownerId === target.pageId;
-  return first === target.slug || (target.pageId && first === target.pageId);
+  const ids = new Set([target.pageId, ...((target.numericIds) || [])].filter(Boolean));
+  if (ownerId) return ids.size === 0 ? false : ids.has(ownerId);
+  return Boolean((target.slug && first === target.slug) || ids.has(first));
+}
+
+// Bỏ tham số theo dõi; story.php/permalink.php?story_fbid=X&id=Y → /Y/posts/X
+// (link bài kiểu cũ, KHÔNG phải Story 24h — đổi sang dạng /posts/ để khỏi nhầm là Story)
+function cleanPagePostUrl(href) {
+  try {
+    const u = new URL(href, 'https://www.facebook.com');
+    const p = u.pathname.toLowerCase().replace(/\/+$/, '');
+    const fbid = u.searchParams.get('story_fbid');
+    const id = u.searchParams.get('id');
+    if ((p === '/story.php' || p === '/permalink.php') && fbid && id) {
+      return `https://www.facebook.com/${id}/posts/${fbid}`;
+    }
+    const keep = new URLSearchParams();
+    ['story_fbid', 'id', 'v'].forEach((k) => { if (u.searchParams.get(k)) keep.set(k, u.searchParams.get(k)); });
+    const q = keep.toString();
+    return `https://www.facebook.com${u.pathname}${q ? `?${q}` : ''}`;
+  } catch (_) {
+    return String(href || '').split('?')[0];
+  }
+}
+
+function postKindOf(url) {
+  const s = String(url || '');
+  if (/\/reel\/|\/share\/r\//i.test(s)) return 'REEL';
+  if (/\/videos\/|\/watch\/?|\/share\/v\//i.test(s)) return 'VIDEO';
+  return 'POST';
+}
+
+function normalizeOwnerName(name) {
+  return String(name || '')
+    .normalize('NFC')
+    .replace(/\s*[|·•]\s*Facebook\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function sameOwnerName(a, b) {
+  const x = normalizeOwnerName(a);
+  const y = normalizeOwnerName(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  // Tên kèm huy hiệu ("Tên Page Đã xác minh") → so khớp đầu chuỗi khi đủ dài
+  return Math.min(x.length, y.length) >= 6 && (x.startsWith(y) || y.startsWith(x));
+}
+
+// Rút định danh (slug hoặc ID số) từ link tác giả
+function ownerKeyFromHref(href) {
+  let u;
+  try { u = new URL(href, 'https://www.facebook.com'); } catch (_) { return null; }
+  if (!/facebook\.com$/i.test(u.hostname)) return null;
+  const segs = u.pathname.split('/').filter(Boolean);
+  const first = (segs[0] || '').toLowerCase();
+  if (!first) return null;
+  if (first === 'profile.php') return u.searchParams.get('id') || null;
+  if (first === 'people') return segs[2] || null;
+  if (['groups', 'hashtag', 'stories', 'reel', 'watch', 'share', 'photo', 'photo.php', 'story.php', 'permalink.php', 'events', 'marketplace', 'gaming', 'search'].includes(first)) return null;
+  return first;
+}
+
+// Chủ khối bài so với Page đang quét: OWNED | FOREIGN | UNKNOWN
+// raw: { href, name, actionName, shelf } đọc từ đầu khối bài (extractUnitOwnerRaw)
+// identity: { slug, pageId, numericIds[], name }
+function classifyOwner(raw, identity) {
+  if (!raw || raw.shelf) return 'FOREIGN';
+  const ids = new Set([identity.pageId, ...(identity.numericIds || [])].filter(Boolean));
+  const names = [raw.name, raw.actionName].filter(Boolean);
+  if (raw.href) {
+    const key = ownerKeyFromHref(raw.href);
+    if (key) {
+      if ((identity.slug && key.toLowerCase() === identity.slug) || ids.has(key)) return 'OWNED';
+      // Page mới: link tác giả có thể là profile.php?id=<ID khác slug> → đối chiếu thêm theo tên
+      if (identity.name && names.some((n) => sameOwnerName(n, identity.name))) return 'OWNED';
+      return 'FOREIGN';
+    }
+  }
+  if (identity.name && names.length > 0) {
+    return names.some((n) => sameOwnerName(n, identity.name)) ? 'OWNED' : 'FOREIGN';
+  }
+  return 'UNKNOWN';
+}
+
+// Chạy TRONG trang (truyền vào elementHandle.evaluate): đọc link + tên tác giả ở đầu khối bài,
+// bỏ qua bài lồng (bài được chia sẻ) và bình luận. Đánh dấu khối gợi ý (băng chuyền Reels, Đề xuất…).
+function extractUnitOwnerRaw(el) {
+  const isCommentArticle = (a) => /Bình luận|Comment|Phản hồi|Reply/i.test(a.getAttribute('aria-label') || '');
+  const own = el.matches('[role="article"]') ? el
+    : (Array.from(el.querySelectorAll('[role="article"]')).find((a) => !isCommentArticle(a)) || el);
+  const inNested = (n) => {
+    const a = n.closest('[role="article"]');
+    return Boolean(a && a !== own && own.contains(a));
+  };
+  const head = (el.innerText || '').trim().slice(0, 160);
+  const shelfRe = /^(?:reels|thước phim|đề xuất cho bạn|gợi ý cho bạn|suggested for you|people you may know|trang khác|other pages|những người khác cũng|người khác cũng xem|bạn có thể thích|you might like|related pages)\b/i;
+  const reelLinks = el.querySelectorAll('a[href*="/reel/"]').length;
+  const hasHeading = Boolean(own.querySelector('h2, h3, h4, [data-ad-rendering-role="profile_name"]'));
+  const shelf = shelfRe.test(head) || (reelLinks >= 3 && !hasHeading);
+
+  let href = '';
+  let name = '';
+  const cands = Array.from(own.querySelectorAll('[data-ad-rendering-role="profile_name"] a[href], h2 a[href], h3 a[href], h4 a[href], strong a[href], a[href] strong'));
+  for (const c of cands) {
+    const a = c.tagName === 'A' ? c : c.closest('a[href]');
+    if (!a || inNested(a)) continue;
+    if (a.closest('form, [aria-label*="Bình luận" i], [aria-label*="Comment" i]')) continue;
+    const h = a.href || '';
+    if (!h || h.includes('/hashtag/') || h.includes('/groups/')) continue;
+    const t = (a.innerText || a.getAttribute('aria-label') || '').trim().split('\n')[0];
+    href = h;
+    name = t;
+    break;
+  }
+  let actionName = '';
+  for (const n of Array.from(own.querySelectorAll('[aria-label]'))) {
+    if (inNested(n)) continue;
+    const m = (n.getAttribute('aria-label') || '').match(/^(?:Hành động đối với bài viết này của|Actions for this post by)\s+(.+)$/i);
+    if (m) { actionName = m[1].trim(); break; }
+  }
+  return { href, name, actionName, shelf };
+}
+
+// Định danh Page đọc 1 lần sau khi mở trang: slug/ID từ link + ID số trong meta app-link + tên Page
+async function readPageIdentity(page, pageTarget) {
+  // Đăng nhập bằng cookie: trang không có og:title / meta app-link → chờ h1 tên Page, rồi dùng tiêu đề tab
+  await page.waitForSelector('div[role="main"] h1', { timeout: 3000 }).catch(() => { });
+  const info = await page.evaluate(() => {
+    const metas = ['al:android:url', 'al:ios:url', 'al:iphone:url']
+      .map((p) => document.querySelector(`meta[property="${p}"]`)?.content || '');
+    const titleName = (document.title || '').replace(/^\(\d+\+?\)\s*/, '').replace(/\s*[|·]\s*Facebook\s*$/i, '').trim();
+    const name = document.querySelector('meta[property="og:title"]')?.content
+      || Array.from(document.querySelectorAll('div[role="main"] h1')).map((h) => (h.innerText || '').trim().split('\n')[0]).find((t) => t && !/^(?:thông báo|notifications?)$/i.test(t))
+      || (/^facebook$/i.test(titleName) ? '' : titleName)
+      || '';
+    return {
+      metas,
+      name,
+      debugTitle: document.title || '',
+      debugH1: Array.from(document.querySelectorAll('h1')).map((h) => (h.innerText || '').trim().slice(0, 40)).slice(0, 4),
+      urls: [location.href, document.querySelector('meta[property="og:url"]')?.content || '', document.querySelector('link[rel="canonical"]')?.href || ''],
+    };
+  }).catch(() => ({ metas: [], name: '', urls: [] }));
+  const numericIds = new Set();
+  if (pageTarget.pageId) numericIds.add(pageTarget.pageId);
+  for (const m of info.metas) {
+    const mm = String(m).match(/fb:\/\/(?:page|profile)\/?(?:\?id=|\/)?(\d{5,})/i);
+    if (mm) numericIds.add(mm[1]);
+  }
+  for (const u of info.urls) {
+    const key = ownerKeyFromHref(u);
+    if (key && /^\d{5,}$/.test(key)) numericIds.add(key);
+  }
+  if (!info.name) console.log(`[FB_Hunter] ⚠️ Chưa đọc được tên Page (title="${info.debugTitle}", h1=${JSON.stringify(info.debugH1)}) — sẽ học tên từ bài khớp link`);
+  return {
+    slug: pageTarget.slug || '',
+    pageId: pageTarget.pageId || '',
+    numericIds: Array.from(numericIds),
+    name: String(info.name || '').replace(/\s*\|\s*Facebook\s*$/i, '').trim(),
+  };
 }
 
 // Fanpage giấu link bài trong mốc thời gian (href "#" / "?__cft__"), chỉ hiện link thật khi rê chuột —
@@ -117,6 +287,35 @@ async function revealPagePermalinks(page, target, onUnitDone) {
     if (skip) continue;
     processed++;
 
+    // Fanpage: chỉ xử lý khối bài do CHÍNH Page đăng — khối gợi ý / Reel của trang khác / băng chuyền Reels bị loại
+    if (!isGroup && target.identity) {
+      const raw = await unit.evaluate(extractUnitOwnerRaw).catch(() => null);
+      const verdict = classifyOwner(raw, target.identity);
+      // Học thêm định danh từ bài đã khớp CHẮC CHẮN theo link (slug / ID): tên Page + ID số trong link tác giả.
+      // Khi đăng nhập bằng cookie, trang thường không có og:title → tên Page rỗng; nhờ bước này các bài có link
+      // tác giả dạng profile.php?id=… vẫn đối chiếu được theo tên.
+      if (verdict === 'OWNED' && raw && raw.href) {
+        const key = ownerKeyFromHref(raw.href);
+        const idt = target.identity;
+        const keyMatched = key && ((idt.slug && key.toLowerCase() === idt.slug) || (idt.numericIds || []).includes(key) || key === idt.pageId);
+        if (keyMatched && !idt.name && (raw.name || raw.actionName)) {
+          idt.name = (raw.name || raw.actionName).trim();
+          console.log(`[FB_Hunter] 🪪 Học được tên Page từ bài đã khớp link: "${idt.name}"`);
+        }
+        if (key && /^\d{5,}$/.test(key) && !(idt.numericIds || []).includes(key)) {
+          idt.numericIds = [...(idt.numericIds || []), key];
+          if (target.numericIds !== idt.numericIds) target.numericIds = idt.numericIds;
+        }
+      }
+      if (target.stats) target.stats[verdict] = (target.stats[verdict] || 0) + 1;
+      if (process.env.FEED_HUNTER_DEBUG) console.log('[FB_Group_Hunter][owner]', verdict, raw && (raw.name || raw.actionName), raw && raw.href && raw.href.split('?')[0], raw && raw.shelf ? 'SHELF' : '');
+      await unit.evaluate((el, v) => el.setAttribute(v === 'OWNED' ? 'data-ztr-owned' : 'data-ztr-foreign', v), verdict).catch(() => { });
+      if (verdict !== 'OWNED') {
+        if (onUnitDone) await onUnitDone();
+        continue;
+      }
+    }
+
     // Lọc trước các anchor tiềm năng trong DOM để chỉ rê chuột vào mốc thời gian/link bài thật
     const candIndices = await unit.evaluate((el, postHrefPattern) => {
       const re = new RegExp(postHrefPattern, 'i');
@@ -125,6 +324,9 @@ async function revealPagePermalinks(page, target, onUnitDone) {
 
       const allA = Array.from(el.querySelectorAll('a'));
       const indices = [];
+      const isCmt = (x) => /Bình luận|Comment|Phản hồi|Reply/i.test(x.getAttribute('aria-label') || '');
+      const ownArt = el.matches('[role="article"]') ? el
+        : (Array.from(el.querySelectorAll('[role="article"]')).find((x) => !isCmt(x)) || el);
       for (let i = 0; i < allA.length; i++) {
         const a = allA[i];
         const h = (a.getAttribute('href') || '').trim();
@@ -135,6 +337,9 @@ async function revealPagePermalinks(page, target, onUnitDone) {
         const cmtArt = a.closest('[role="article"]');
         if (cmtArt && cmtArt !== el && /Bình luận|Comment|Phản hồi|Reply/i.test(cmtArt.getAttribute('aria-label') || '')) continue;
         if (a.closest('form, [aria-label*="Viết bình luận" i]')) continue;
+        // Link nằm trong bài được chia sẻ lồng bên trong → là link bài/Reel của trang khác, không phải bài này
+        const nestedArt = a.closest('[role="article"]');
+        if (nestedArt && nestedArt !== ownArt && ownArt.contains(nestedArt)) continue;
 
         if (re.test(h) || h.includes('/posts/') || h.includes('/permalink') || h.includes('/videos/') || h.includes('/reel/') || h.includes('/photo')) {
           indices.push(i);
@@ -152,7 +357,9 @@ async function revealPagePermalinks(page, target, onUnitDone) {
     }, postHref.source).catch(() => []);
 
     const anchors = await unit.$$('a').catch(() => []);
-    const targetAnchors = candIndices.length > 0 ? candIndices.map(i => anchors[i]).filter(Boolean) : anchors.slice(0, 6);
+    const targetAnchors = candIndices.length > 0 ? candIndices.map(i => anchors[i]).filter(Boolean)
+      // Fanpage: không rê bừa 6 link đầu (có thể trúng link Reel của bài chia sẻ lồng bên trong)
+      : (target.identity ? [] : anchors.slice(0, 6));
 
     const readTip = () => page.evaluate(() => {
       const t = Array.from(document.querySelectorAll('[role="tooltip"]')).pop();
@@ -177,7 +384,9 @@ async function revealPagePermalinks(page, target, onUnitDone) {
       await a.hover({ timeout: 500 }).catch(() => { });
       await page.waitForTimeout(100);
       const revealed = await a.evaluate((el) => el.href).catch(() => '');
-      if (!revealed || !postHref.test(revealed) || revealed.includes('comment_id=') || (!isGroup && !isOwnedByPage(revealed, target))) continue;
+      // Khối đã xác minh đúng chủ Page → nhận cả link reel/video (URL không ghi chủ); còn lại phải khớp slug/ID
+      const ownedLink = isGroup || isOwnedByPage(revealed, target) || (target.identity && isOwnerlessMediaLink(revealed));
+      if (!revealed || !postHref.test(revealed) || revealed.includes('comment_id=') || !ownedLink) continue;
       tries++;
       if (!foundHref) foundHref = revealed;
       let tip = '';
@@ -280,7 +489,7 @@ function isPostInExcludeList(url, caption = '', excludeUrls = [], excludeIds = [
  */
 async function huntFacebookFeed(params, deps = {}) {
   const removeFacebookLoginOverlays = deps.removeFacebookLoginOverlays || (async () => { });
-  const { groupUrl, limit = 20, cookieString, dateFrom, dateTo, keyword, sortViral, minReactions = 0, excludeUrls = [], excludeIds = [], excludeSnippets = [] } = params || {};
+  const { groupUrl, limit = 20, cookieString, dateFrom, dateTo, keyword, sortViral, minReactions = 0, excludeUrls = [], excludeIds = [], excludeSnippets = [], maxAgeDays } = params || {};
   const trimmedKeyword = keyword ? String(keyword).trim() : '';
 
   // Chuyển danh sách bài trùng sang Set O(1) để tra cứu siêu tốc, không bị lag event loop khi có hàng nghìn bài cũ
@@ -332,12 +541,21 @@ async function huntFacebookFeed(params, deps = {}) {
   if (fromTs === null && toTs !== null) fromTs = dayBoundary(dateTo, false);
   if (fromTs !== null && toTs === null) toTs = Date.now() + 60 * 60 * 1000;
   if (fromTs !== null && toTs !== null && fromTs > toTs) [fromTs, toTs] = [dayBoundary(dateTo, false), dayBoundary(dateFrom, true)];
+  // Fanpage không chọn ngày (và không tìm theo từ khoá): chỉ lấy bài trong N ngày gần nhất. Trước đây bộ quét
+  // chỉ đếm bài CHƯA ĐĂNG nên khi bài mới đã có trong Lịch thì cuộn sâu tới 70 vòng và lôi cả bài cũ lên.
+  let appliedWindowDays = null;
+  if (isPage && fromTs === null && toTs === null && !trimmedKeyword) {
+    appliedWindowDays = Math.min(Math.max(parseInt(maxAgeDays, 10) || PAGE_DEFAULT_WINDOW_DAYS, 1), 60);
+    fromTs = Date.now() - appliedWindowDays * 24 * 60 * 60 * 1000;
+    toTs = Date.now() + 60 * 60 * 1000;
+  }
   const dateMode = fromTs !== null && toTs !== null;
+  const userDateMode = dateMode && appliedWindowDays === null;
 
   const requestedLimit = parseInt(limit, 10) || 20;
-  const maxItems = Math.min(Math.max(requestedLimit, 1), dateMode ? 200 : 100);
+  const maxItems = Math.min(Math.max(requestedLimit, 1), userDateMode ? 200 : 100);
   // Backend chờ tối đa 180 giây — dừng cuộn trước đó để kịp trả kết quả nhanh chóng
-  const scanDeadline = Date.now() + (dateMode ? 180 : 80) * 1000;
+  const scanDeadline = Date.now() + (userDateMode ? 180 : appliedWindowDays ? 120 : 80) * 1000;
 
   let navUrl = normalizedGroupUrl;
   if (isGlobalSearch) {
@@ -577,6 +795,11 @@ async function huntFacebookFeed(params, deps = {}) {
       return name || 'Facebook Group';
     }).catch(() => 'Facebook Group');
 
+    // Định danh Page (slug, ID số, tên) để xác minh chủ từng khối bài — chỉ nhận bài do chính Page đăng
+    const pageIdentity = isPage ? await readPageIdentity(page, pageTarget) : null;
+    const ownerStats = { OWNED: 0, FOREIGN: 0, UNKNOWN: 0 };
+    if (pageIdentity) console.log(`[FB_Hunter] 🪪 Định danh Page: slug="${pageIdentity.slug}" id=[${pageIdentity.numericIds.join(',')}] tên="${pageIdentity.name}"`);
+
     const collectedItemsMap = new Map();
     const maxScrollRounds = dateMode ? 120 : Math.min(Math.max(maxItems * 3, 25), 70);
     let stagnantCount = 0;
@@ -624,7 +847,9 @@ async function huntFacebookFeed(params, deps = {}) {
 
       // Xóa overlay đăng nhập và mở khóa thanh cuộn body
       await page.keyboard.press('Escape').catch(() => { });
-      await removeFacebookLoginOverlays(page);
+      // removeFacebookLoginOverlays đọc innerText + getComputedStyle của MỌI div → tốn CPU theo độ dài trang.
+      // Chỉ chạy ở vòng đầu, mỗi 3 vòng, hoặc khi đang bị kẹt (có thể overlay chặn cuộn).
+      if (round === 0 || round % 3 === 0 || stagnantCount > 0) await removeFacebookLoginOverlays(page);
       await page.evaluate(() => {
         const closeBtns = document.querySelectorAll('div[aria-label="Đóng" i], div[aria-label="Close" i], div[role="dialog"] [aria-label="Đóng" i], div[role="dialog"] [aria-label="Close" i]');
         closeBtns.forEach(b => { try { b.click(); } catch (e) { } });
@@ -639,7 +864,7 @@ async function huntFacebookFeed(params, deps = {}) {
 
       // Đọc các bài đang hiển thị và gộp vào danh sách (gọi lại sau mỗi bài rê chuột để không sót bài bị ảo hoá)
       const collectNow = async () => {
-        const newItems = await page.evaluate(({ maxCap, gid, pageMode, pageSlug, pageId, pagePostSource, requireScanned, scanKeyword }) => {
+        const newItems = await page.evaluate(({ maxCap, gid, pageMode, pageSlug, pageIds, pagePostSource, requireScanned, scanKeyword }) => {
           const results = [];
           const pagePostRe = new RegExp(pagePostSource, 'i');
           const ownedByPage = (href) => {
@@ -647,10 +872,10 @@ async function huntFacebookFeed(params, deps = {}) {
             try { u = new URL(href); } catch (e) { return false; }
             const segs = u.pathname.split('/').filter(Boolean);
             const first = (segs[0] || '').toLowerCase();
-            if (first === 'reel' || first === 'watch') return true;
+            if (first === 'reel' || first === 'watch' || first === 'share') return false;
             const ownerId = u.searchParams.get('id');
-            if (ownerId) return !pageId || ownerId === pageId;
-            return first === pageSlug || (pageId && first === pageId);
+            if (ownerId) return pageIds.includes(ownerId);
+            return first === pageSlug || pageIds.includes(first);
           };
           // Bỏ tham số theo dõi, giữ tham số định danh bài (story_fbid, id, v)
           const cleanPagePostUrl = (href) => {
@@ -697,6 +922,8 @@ async function huntFacebookFeed(params, deps = {}) {
             };
             // Bài vừa tải thêm trong lúc rê chuột chưa được đọc ngày giờ → để vòng sau
             if (requireScanned && !readTag(art, 'data-ztr-scanned')) continue;
+            // Fanpage: CHỈ nhận khối đã xác minh do chính Page đăng (gắn ở revealPagePermalinks)
+            if (pageMode && (art.getAttribute('data-ztr-foreign') || !readTag(art, 'data-ztr-owned'))) continue;
             if (art.querySelector('div[data-pagelet*="GroupRules"], [aria-label*="Quy tắc nhóm" i]')) continue;
 
             // 1. Tìm Tác giả (Tên thành viên đăng bài)
@@ -783,7 +1010,10 @@ async function huntFacebookFeed(params, deps = {}) {
               if (tagged) {
                 postUrl = cleanPagePostUrl(tagged);
               } else {
-                const direct = links.find((a) => pagePostRe.test(a.href || '') && ownedByPage(a.href) && !(a.href || '').includes('comment_id='));
+                const usable = links.filter((a) => pagePostRe.test(a.href || '') && !(a.href || '').includes('comment_id=') && !inNestedArticle(a));
+                // Ưu tiên link ghi rõ chủ là Page; khối đã xác minh chủ thì nhận cả link reel/video (URL không ghi chủ)
+                const direct = usable.find((a) => ownedByPage(a.href))
+                  || usable.find((a) => /facebook\.com\/(?:reel\/|watch\/?|videos\/|share\/[rvp]\/)/i.test(a.href || ''));
                 if (direct) postUrl = cleanPagePostUrl(direct.href);
               }
               if (!postUrl) continue;
@@ -1202,7 +1432,7 @@ async function huntFacebookFeed(params, deps = {}) {
           gid: groupId,
           pageMode: isPage,
           pageSlug: isPage ? pageTarget.slug : '',
-          pageId: isPage ? pageTarget.pageId : '',
+          pageIds: isPage ? pageIdentity.numericIds : [],
           pagePostSource: PAGE_POST_HREF.source,
           requireScanned: isPage || dateMode,
           scanKeyword: trimmedKeyword,
@@ -1210,6 +1440,7 @@ async function huntFacebookFeed(params, deps = {}) {
 
         const scanNow = Date.now();
         for (const it of newItems) {
+          if (isPage) it.url = cleanPagePostUrl(it.url);
           const existing = collectedItemsMap.get(it.url);
           if (existing) {
             // Cập nhật caption nếu lần cào sau dài hơn / đầy đủ hơn (sau khi DOM mở rộng "Xem thêm")
@@ -1245,14 +1476,14 @@ async function huntFacebookFeed(params, deps = {}) {
           if (postedAt === null && postedTimeLabel) postedAt = parseFbPostedTime(postedTimeLabel, scanNow);
           const publishedAt = it.publishedAt || (postedAt ? new Date(postedAt).toISOString() : undefined);
           const isAlreadyImported = isPostInExcludeList(it.url, it.caption, excludeUrlSet, excludeIdSet, cleanExcludeSnippets);
-          collectedItemsMap.set(it.url, { ...rest, postedAt, publishedAt, isAlreadyImported });
+          collectedItemsMap.set(it.url, { ...rest, postedAt, publishedAt, isAlreadyImported, postKind: postKindOf(it.url) });
           if (process.env.FEED_HUNTER_DEBUG) console.log('[FB_Group_Hunter][debug] +', it.url, isAlreadyImported ? 'ALREADY-POSTED' : 'NEW');
         }
       };
 
       // Mốc thời gian bị Facebook xáo chữ ở cả Fanpage lẫn Group → rê chuột để đọc tooltip ngày giờ.
       // Group chỉ cần khi lọc theo ngày (link bài Group vốn đọc được sẵn).
-      if (isPage) await revealPagePermalinks(page, { type: 'PAGE', ...pageTarget }, collectNow);
+      if (isPage) await revealPagePermalinks(page, { type: 'PAGE', ...pageTarget, numericIds: pageIdentity.numericIds, identity: pageIdentity, stats: ownerStats }, collectNow);
       else if (dateMode) await revealPagePermalinks(page, { type: 'GROUP' }, collectNow);
       if (process.env.FEED_HUNTER_DEBUG) {
         const dbg = await page.evaluate(() => ({
@@ -1288,6 +1519,12 @@ async function huntFacebookFeed(params, deps = {}) {
 
       if (collectedItemsMap.size === prevSize) {
         stagnantCount++;
+        // Không ra bài nào sau 3 vòng (từ khoá không có kết quả / trang trống) → trả về luôn, khỏi cuộn tiếp 7 vòng
+        if (!dateMode && collectedItemsMap.size === 0 && stagnantCount >= 3) {
+          stopReason = 'NO_POSTS';
+          console.log('[FB_Group_Hunter] ℹ️ 3 vòng không thấy bài nào — dừng sớm.');
+          break;
+        }
         const maxStagnant = isPage ? 6 : 7;
         if (stagnantCount >= maxStagnant) {
           stopReason = 'NO_MORE_POSTS';
@@ -1339,7 +1576,7 @@ async function huntFacebookFeed(params, deps = {}) {
         if (it.author && it.author !== 'Thành viên nhóm') authorCount.set(it.author, (authorCount.get(it.author) || 0) + 1);
       }
       const topAuthor = Array.from(authorCount.entries()).sort((a, b) => b[1] - a[1])[0];
-      groupTitle = pageName || (topAuthor ? topAuthor[0] : '') || 'Fanpage Facebook';
+      groupTitle = pageName || (pageIdentity && pageIdentity.name) || (topAuthor ? topAuthor[0] : '') || 'Fanpage Facebook';
     }
     if (isPage) {
       for (const it of collectedItemsMap.values()) {
@@ -1352,7 +1589,8 @@ async function huntFacebookFeed(params, deps = {}) {
 
     let items;
     let unknownDateCount = 0;
-    if (dateMode) {
+    const inWindow = (it) => it.postedAt !== null && it.postedAt >= fromTs && it.postedAt <= toTs;
+    if (userDateMode) {
       // Bài trong khoảng ngày (mới nhất trước), sau đó là bài không đọc được ngày để người dùng tự xem
       const inRange = Array.from(collectedItemsMap.values())
         .filter((it) => it.postedAt !== null && it.postedAt >= fromTs && it.postedAt <= toTs)
@@ -1365,13 +1603,15 @@ async function huntFacebookFeed(params, deps = {}) {
       ordered.forEach((it, idx) => {
         if (it.postedAt !== null && it.postedAt >= fromTs && it.postedAt <= toTs) lastInRangeIdx = idx;
       });
-      const unknown = ordered
+      // Fanpage: bài không đọc được ngày bị BỎ (không chắc là bài mới) — Group giữ lại cho người dùng tự xem
+      const unknown = isPage ? [] : ordered
         .filter((it, idx) => it.postedAt === null && (stopReason !== 'REACHED_START_DATE' || idx < lastInRangeIdx))
         .map((it) => ({ ...it, dateUnknown: true }));
       unknownDateCount = unknown.length;
       items = [...inRange, ...unknown];
     } else {
-      const allList = Array.from(collectedItemsMap.values());
+      // Khung N ngày mặc định của Fanpage: chỉ giữ bài đọc được ngày và nằm trong khung (kể cả bài đã đăng)
+      const allList = Array.from(collectedItemsMap.values()).filter((it) => appliedWindowDays === null || inWindow(it));
       let newUnposted = allList.filter((it) => !it.isAlreadyImported);
       let alreadyPosted = allList.filter((it) => it.isAlreadyImported);
 
@@ -1406,7 +1646,7 @@ async function huntFacebookFeed(params, deps = {}) {
       // kèm theo các bài đã đăng ở sau để giao diện hiển thị badge "Đã có trong Lịch"
       items = [...newUnposted.slice(0, maxItems), ...alreadyPosted];
     }
-    console.log(`[FB_Group_Hunter] ✅ Quét hoàn tất! Thu được ${items.length} bài viết từ "${groupTitle}" (Keyword: "${trimmedKeyword || 'N/A'}")${dateMode ? ` (${items.length - unknownDateCount} bài trong khoảng ngày, ${unknownDateCount} bài không rõ ngày)` : ''}`);
+    console.log(`[FB_Group_Hunter] ✅ Quét hoàn tất! Thu được ${items.length} bài viết từ "${groupTitle}" (Keyword: "${trimmedKeyword || 'N/A'}")${userDateMode ? ` (${items.length - unknownDateCount} bài trong khoảng ngày, ${unknownDateCount} bài không rõ ngày)` : ''}${appliedWindowDays ? ` (khung ${appliedWindowDays} ngày gần nhất)` : ''}${isPage ? ` | Khối bài: ${ownerStats.OWNED} đúng chủ Page, ${ownerStats.FOREIGN} của trang khác/gợi ý, ${ownerStats.UNKNOWN} không rõ chủ (đã loại)` : ''}`);
 
     return { status: 200, body: {
       success: true,
@@ -1415,7 +1655,9 @@ async function huntFacebookFeed(params, deps = {}) {
       keyword: trimmedKeyword || undefined,
       sourceType: isPage ? 'PAGE' : 'GROUP',
       total: items.length,
-      dateFiltered: dateMode,
+      dateFiltered: userDateMode,
+      appliedWindowDays: appliedWindowDays || undefined,
+      ownerStats: isPage ? ownerStats : undefined,
       scannedCount: collectedItemsMap.size,
       unknownDateCount,
       stopReason,
@@ -1431,4 +1673,15 @@ async function huntFacebookFeed(params, deps = {}) {
   }
 }
 
-module.exports = { huntFacebookFeed };
+module.exports = {
+  huntFacebookFeed,
+  // Hàm thuần — dùng cho test
+  detectPageTarget,
+  isOwnedByPage,
+  isOwnerlessMediaLink,
+  cleanPagePostUrl,
+  postKindOf,
+  classifyOwner,
+  ownerKeyFromHref,
+  sameOwnerName,
+};

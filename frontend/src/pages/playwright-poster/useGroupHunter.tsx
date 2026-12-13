@@ -53,6 +53,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
     images: string[];
     mediaType: 'IMAGE' | 'VIDEO' | 'TEXT';
     mediaCount: number;
+    postKind?: 'POST' | 'REEL' | 'VIDEO';
     isAlreadyImported?: boolean;
     postedTime?: string;
     postedAt?: number | null;
@@ -267,6 +268,15 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
             + `Chọn sẵn ${autoSelectedItems.length} bài mới chưa có trong Lịch đăng`
             + (unknown > 0 ? `, ${unknown} bài không đọc được ngày (chưa chọn).` : '.')
             + (res.data.stopReason === 'TIMEOUT' ? ' Đã dừng do quét quá lâu, có thể còn bài cũ hơn chưa lấy.' : ''),
+            6,
+          );
+        } else if (res.data.appliedWindowDays) {
+          // Fanpage không chọn ngày → worker chỉ lấy bài trong N ngày gần nhất, bài trang khác / gợi ý đã bị loại
+          const rejected = Number(res.data.ownerStats?.FOREIGN || 0) + Number(res.data.ownerStats?.UNKNOWN || 0);
+          message.success(
+            `Lấy ${items.length} bài của chính Page trong ${res.data.appliedWindowDays} ngày gần nhất, chọn sẵn ${autoSelectedItems.length} bài mới chưa có trong Lịch.`
+            + (rejected > 0 ? ` Đã loại ${rejected} bài của trang khác / gợi ý.` : '')
+            + ' Muốn lấy bài cũ hơn thì chọn khoảng ngày.',
             6,
           );
         } else if (importedCount > 0) {

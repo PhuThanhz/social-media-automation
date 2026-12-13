@@ -82,8 +82,8 @@ interface GroupHunterDrawerProps {
   groupHunterInterval: number;
   setGroupHunterInterval: React.Dispatch<React.SetStateAction<number>>;
   groupHunterLoading: boolean;
-  groupHunterResults: { id: string; url: string; author: string; caption: string; previewCover: string; images: string[]; mediaType: "IMAGE" | "VIDEO" | "TEXT"; mediaCount: number; isAlreadyImported?: boolean; postedTime?: string; postedAt?: number; dateUnknown?: boolean; aiCurated?: boolean; aiScore?: number; qualityVerdict?: string; viralAngle?: string; suggestedHook?: string; isSpam?: boolean; originalCaption?: string; aiRewritten?: boolean; }[];
-  setGroupHunterResults: React.Dispatch<React.SetStateAction<{ id: string; url: string; author: string; caption: string; previewCover: string; images: string[]; mediaType: "IMAGE" | "VIDEO" | "TEXT"; mediaCount: number; isAlreadyImported?: boolean; postedTime?: string; postedAt?: number; dateUnknown?: boolean; aiCurated?: boolean; aiScore?: number; qualityVerdict?: string; viralAngle?: string; suggestedHook?: string; isSpam?: boolean; originalCaption?: string; aiRewritten?: boolean; }[]>>;
+  groupHunterResults: { id: string; url: string; author: string; caption: string; previewCover: string; images: string[]; mediaType: "IMAGE" | "VIDEO" | "TEXT"; mediaCount: number; postKind?: "POST" | "REEL" | "VIDEO"; isAlreadyImported?: boolean; postedTime?: string; postedAt?: number; dateUnknown?: boolean; aiCurated?: boolean; aiScore?: number; qualityVerdict?: string; viralAngle?: string; suggestedHook?: string; isSpam?: boolean; originalCaption?: string; aiRewritten?: boolean; }[];
+  setGroupHunterResults: React.Dispatch<React.SetStateAction<{ id: string; url: string; author: string; caption: string; previewCover: string; images: string[]; mediaType: "IMAGE" | "VIDEO" | "TEXT"; mediaCount: number; postKind?: "POST" | "REEL" | "VIDEO"; isAlreadyImported?: boolean; postedTime?: string; postedAt?: number; dateUnknown?: boolean; aiCurated?: boolean; aiScore?: number; qualityVerdict?: string; viralAngle?: string; suggestedHook?: string; isSpam?: boolean; originalCaption?: string; aiRewritten?: boolean; }[]>>;
   groupHunterAiCurating: boolean;
   setGroupHunterAiOnlyQuality: React.Dispatch<React.SetStateAction<boolean>>;
   groupHunterAiOnlyQuality: boolean;
@@ -118,7 +118,7 @@ interface GroupHunterDrawerProps {
   handleApplyGroupHunterHook: (item: any) => void;
   handleCleanSpamFromSelectedPosts: () => void;
   handleExecuteGroupHunterBatchAi: () => Promise<void>;
-  filteredGroupHunterPosts: { id: string; url: string; author: string; caption: string; previewCover: string; images: string[]; mediaType: "IMAGE" | "VIDEO" | "TEXT"; mediaCount: number; isAlreadyImported?: boolean; postedTime?: string; postedAt?: number; dateUnknown?: boolean; aiCurated?: boolean; aiScore?: number; qualityVerdict?: string; viralAngle?: string; suggestedHook?: string; isSpam?: boolean; originalCaption?: string; aiRewritten?: boolean; }[];
+  filteredGroupHunterPosts: { id: string; url: string; author: string; caption: string; previewCover: string; images: string[]; mediaType: "IMAGE" | "VIDEO" | "TEXT"; mediaCount: number; postKind?: "POST" | "REEL" | "VIDEO"; isAlreadyImported?: boolean; postedTime?: string; postedAt?: number; dateUnknown?: boolean; aiCurated?: boolean; aiScore?: number; qualityVerdict?: string; viralAngle?: string; suggestedHook?: string; isSpam?: boolean; originalCaption?: string; aiRewritten?: boolean; }[];
   handleImportGroupHunterPosts: () => void;
   handleImportAndSwipeGroupHunterPosts: () => void;
   allFavoriteGroups: { name: string; url: string; isConnected?: boolean; category: "PHIM" | "GENERAL"; }[];
@@ -859,7 +859,7 @@ function GroupHunterDrawer({
                           {item.mediaType === 'VIDEO' && (
                             <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 font-semibold border border-rose-500/20 inline-flex items-center gap-1">
                               <PlayCircleOutlined className="text-[11px]" />
-                              <span>Video</span>
+                              <span>{item.postKind === 'REEL' ? 'Reel' : 'Video'}</span>
                             </span>
                           )}
                           {item.mediaType === 'IMAGE' && (
