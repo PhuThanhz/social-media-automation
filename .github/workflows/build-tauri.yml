@@ -57,7 +57,7 @@ jobs:
         working-directory: worker
         run: |
           npm ci --ignore-scripts || npm install --ignore-scripts
-          npm test
+          node --test test/*.test.js
       - name: Frontend type-check
         working-directory: frontend
         run: |
