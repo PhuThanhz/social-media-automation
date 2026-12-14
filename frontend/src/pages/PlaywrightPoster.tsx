@@ -59,6 +59,7 @@ import ScheduleChoice from '../components/common/ScheduleChoice';
 import HistoryPanel from './playwright-poster/HistoryPanel';
 import ComposeAdvancedOptions from './playwright-poster/ComposeAdvancedOptions';
 import ComposeContentSection from './playwright-poster/ComposeContentSection';
+import FacebookScheduleButton from './playwright-poster/FacebookScheduleButton';
 import ComposeTargetSection from './playwright-poster/ComposeTargetSection';
 import { DEFAULT_SAVED_COMMENT, STORAGE_KEY_COMMENT, stripEmojiPrefix, resolveItemGroupTargets, detectPostMedia, queueDisplayTime, QUEUE_STATUS_LABEL, type PostMediaType } from './playwright-poster/shared';
 import { useStableActions } from './playwright-poster/useStableActions';
@@ -4715,6 +4716,7 @@ const PlaywrightPoster = () => {
           ]}
         />
 
+        <FacebookScheduleButton accounts={socialAccounts || []} />
         {/* Tab Hàng đợi đã có hàng tab trạng thái riêng (vừa đếm vừa lọc) nên chỉ hiện dải này ở tab Soạn bài */}
         {workspaceTab !== 'history' && (
         <div className="poster-status-chips" aria-label="Trạng thái hàng đợi">
