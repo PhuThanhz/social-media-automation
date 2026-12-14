@@ -47,6 +47,7 @@ import TelegramBotPanel from '../components/connections/TelegramBotPanel';
 import { useSearchParams } from 'react-router-dom';
 import QuickUpdateCookieModal from '../components/modals/QuickUpdateCookieModal';
 import FacebookBrowserLoginModal from '../components/modals/FacebookBrowserLoginModal';
+import PageAvatarModal from '../components/modals/PageAvatarModal';
 import PagePasteModal from '../components/modals/PagePasteModal';
 import GraphPageImportModal from '../components/modals/GraphPageImportModal';
 import Groups from './Groups';
@@ -192,6 +193,7 @@ const Connections = () => {
   // login = mở Chrome đăng nhập; audit / scanOnlyAccount = dùng cookie hiện tại để kiểm kê Page ngay.
   const [fbLoginModal, setFbLoginModal] = useState<{ account?: SocialAccount; scanOnlyAccount?: SocialAccount; mode?: 'login' | 'audit' } | null>(null);
   const [extensionModalOpen, setExtensionModalOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [graphImportOpen, setGraphImportOpen] = useState(false);
 
@@ -811,6 +813,7 @@ const Connections = () => {
                       { key: 'ext', icon: <ThunderboltOutlined />, label: 'Đồng bộ 1-Chạm (Extension)', onClick: () => setExtensionModalOpen(true) },
                       { key: 'via', icon: <UserOutlined />, label: 'Thêm Via cá nhân (dán cookie)', onClick: () => setPersonalViaModalOpen(true) },
                       { key: 'graph', icon: <ApiOutlined />, label: 'Kết nối hàng loạt Fanpage (Graph API)', onClick: () => setGraphImportOpen(true) },
+                      { key: 'avatar', icon: <ApiOutlined />, label: 'Đổi avatar Fanpage (Graph API)', onClick: () => setAvatarOpen(true) },
                       { key: 'pastePages', icon: <PlusOutlined />, label: 'Dán nhanh Fanpage hàng loạt (Từ Excel)', onClick: () => setPasteOpen(true) },
                       { key: 'page', icon: <PlusOutlined />, label: 'Thêm Fanpage thủ công (Page ID / Link)', onClick: () => setIsModalVisible(true) },
                     ],
@@ -2085,6 +2088,7 @@ const Connections = () => {
         )}
       </Modal>
 
+      {avatarOpen && <PageAvatarModal accounts={accounts || []} close={() => setAvatarOpen(false)} />}
       {pasteOpen && <PagePasteModal vias={personalVias} accounts={accounts || []}
         close={() => setPasteOpen(false)}
         refresh={() => queryClient.invalidateQueries({ queryKey: ['socialAccounts'] })} />}
