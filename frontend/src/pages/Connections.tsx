@@ -47,6 +47,7 @@ import TelegramBotPanel from '../components/connections/TelegramBotPanel';
 import { useSearchParams } from 'react-router-dom';
 import QuickUpdateCookieModal from '../components/modals/QuickUpdateCookieModal';
 import FacebookBrowserLoginModal from '../components/modals/FacebookBrowserLoginModal';
+import PagePasteModal from '../components/modals/PagePasteModal';
 import GraphPageImportModal from '../components/modals/GraphPageImportModal';
 import Groups from './Groups';
 import {
@@ -191,6 +192,7 @@ const Connections = () => {
   // login = mở Chrome đăng nhập; audit / scanOnlyAccount = dùng cookie hiện tại để kiểm kê Page ngay.
   const [fbLoginModal, setFbLoginModal] = useState<{ account?: SocialAccount; scanOnlyAccount?: SocialAccount; mode?: 'login' | 'audit' } | null>(null);
   const [extensionModalOpen, setExtensionModalOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
   const [graphImportOpen, setGraphImportOpen] = useState(false);
 
   const [checkingHealthId, setCheckingHealthId] = useState<number | null>(null);
@@ -809,6 +811,7 @@ const Connections = () => {
                       { key: 'ext', icon: <ThunderboltOutlined />, label: 'Đồng bộ 1-Chạm (Extension)', onClick: () => setExtensionModalOpen(true) },
                       { key: 'via', icon: <UserOutlined />, label: 'Thêm Via cá nhân (dán cookie)', onClick: () => setPersonalViaModalOpen(true) },
                       { key: 'graph', icon: <ApiOutlined />, label: 'Kết nối hàng loạt Fanpage (Graph API)', onClick: () => setGraphImportOpen(true) },
+                      { key: 'pastePages', icon: <PlusOutlined />, label: 'Dán nhanh Fanpage hàng loạt (Từ Excel)', onClick: () => setPasteOpen(true) },
                       { key: 'page', icon: <PlusOutlined />, label: 'Thêm Fanpage thủ công (Page ID / Link)', onClick: () => setIsModalVisible(true) },
                     ],
                   }}
@@ -2082,6 +2085,9 @@ const Connections = () => {
         )}
       </Modal>
 
+      {pasteOpen && <PagePasteModal vias={personalVias} accounts={accounts || []}
+        close={() => setPasteOpen(false)}
+        refresh={() => queryClient.invalidateQueries({ queryKey: ['socialAccounts'] })} />}
       <GraphPageImportModal
         open={graphImportOpen}
         onClose={() => setGraphImportOpen(false)}
