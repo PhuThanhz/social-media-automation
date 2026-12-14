@@ -21,6 +21,7 @@ import BrandLogo from '../BrandLogo';
 import { useAuthStore } from '../../store/authStore';
 import { resolveBackgroundImage, useBackgroundStore } from '../../store/backgroundStore';
 import BackgroundPicker from './BackgroundPicker';
+import SystemCheckModal from './SystemCheckModal';
 import QueueFinishBadge from './QueueFinishBadge';
 import LinkCheckBar from './LinkCheckBar';
 import SystemEngineBadge from './SystemEngineBadge';
@@ -107,6 +108,7 @@ const DashboardLayout = () => {
   const [dismissCookieBanner, setDismissCookieBanner] = useState(() => sessionStorage.getItem('dismiss_cookie_banner') === '1');
   const [kpiPanelOpen, setKpiPanelOpen] = useState(false);
   const [bgPickerOpen, setBgPickerOpen] = useState(false);
+  const [systemCheckOpen, setSystemCheckOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const backgroundId = useBackgroundStore((s) => s.backgroundId);
   const customImage = useBackgroundStore((s) => s.customImage);
@@ -285,6 +287,9 @@ const DashboardLayout = () => {
         </button>
         <button type="button" className="udm-item" onClick={closeMenuThen(() => navigate('/dashboard/logs'))}>
           <CodeOutlined /> Nhật ký hệ thống
+        </button>
+        <button type="button" className="udm-item" onClick={closeMenuThen(() => setSystemCheckOpen(true))}>
+          <SafetyCertificateOutlined /> Kiểm tra hệ thống
         </button>
       </div>
 
@@ -664,6 +669,7 @@ const DashboardLayout = () => {
         />
 
         <BackgroundPicker open={bgPickerOpen} onClose={() => setBgPickerOpen(false)} />
+        <SystemCheckModal open={systemCheckOpen} onClose={() => setSystemCheckOpen(false)} />
       </Layout>
 
       {/* Mobile Bottom Navigation Bar */}

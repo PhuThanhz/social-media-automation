@@ -383,6 +383,7 @@ fn boot(app: &AppHandle, services: &Services) -> Result<(), String> {
             .env("LICENSE_SERVER_URL", crate::license::SERVER_URL)
             .env("PARENT_PID", &parent_pid)
             .env("FFMPEG_PATH", &ffmpeg)
+            .env("APP_VERSION", app.package_info().version.to_string())
             .current_dir(p.data.join("backend"))
             .stdout(out)
             .stderr(err),

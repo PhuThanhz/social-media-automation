@@ -38,6 +38,7 @@ public class DesktopAccountSync {
     private final PasswordEncoder passwordEncoder;
     private final DesktopDefaultGroups defaultGroups;
     private final ObjectMapper objectMapper;
+    private final DesktopHealthReport healthReport;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     private long skipUntil = 0;
@@ -70,6 +71,9 @@ public class DesktopAccountSync {
         body.put("hwid", hwid);
         body.put("users", userRepository.findAll().stream().map(DesktopAccountSync::view).toList());
         body.put("results", results);
+        // Tình trạng máy (10 phút/lần) — server cũ bỏ qua trường lạ, không ảnh hưởng đồng bộ tài khoản
+        Map<String, Object> health = results.isEmpty() ? healthReport.dueReport() : null;
+        if (health != null) body.put("health", health);
         HttpRequest req = HttpRequest.newBuilder(URI.create(server.replaceAll("/+$", "") + "/api/license/accounts"))
                 .timeout(Duration.ofSeconds(20))
                 .header("Content-Type", "application/json")

@@ -114,6 +114,11 @@ async function migrate(db) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       done_at DATETIME
     );
+    CREATE TABLE IF NOT EXISTS app_health (
+      license_id INTEGER PRIMARY KEY,
+      data TEXT NOT NULL,
+      reported_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE IF NOT EXISTS admin_sessions (
       token_hash TEXT PRIMARY KEY,
       admin_id INTEGER NOT NULL,
@@ -379,6 +384,27 @@ module.exports = function mountAdminApi({ app, db, adminSecret, logAudit, genera
       users: users.map((u) => ({ ...u, disabled: !!u.disabled })),
       commands,
     });
+  });
+
+  // ===== Tình trạng máy khách (app gửi kèm /api/license/accounts, 10 phút/lần) =====
+  app.get('/api/admin/health', VIEWER, async (req, res) => {
+    const rows = await db.prepare(`SELECT h.license_id, h.data, h.reported_at, l.license_key, l.client_name,
+        c.name AS customer_name, c.phone AS customer_phone
+      FROM app_health h JOIN licenses l ON l.id = h.license_id LEFT JOIN customers c ON c.id = l.customer_id
+      ORDER BY h.reported_at DESC`).all();
+    const machines = rows.map((r) => {
+      let data = {};
+      try { data = JSON.parse(r.data); } catch { /* bỏ qua */ }
+      return {
+        licenseId: r.license_id,
+        licenseKey: r.license_key,
+        customer: r.customer_name || r.client_name,
+        phone: r.customer_phone,
+        reportedAt: sqliteUtcToIso(r.reported_at),
+        ...data,
+      };
+    });
+    res.json({ success: true, machines });
   });
 
   app.post('/api/admin/licenses/:id/accounts/commands', STAFF, async (req, res) => {

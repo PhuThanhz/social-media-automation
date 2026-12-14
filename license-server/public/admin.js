@@ -151,10 +151,67 @@ async function reloadAll() {
     renderCustomers();
     renderTemplates();
     if (activeTab === 'logs') renderLogs((await api('GET', '/api/admin/logs')).logs);
+    if (activeTab === 'health') {
+      healthMachines = (await api('GET', '/api/admin/health').catch(() => ({ machines: [] }))).machines;
+      renderHealth();
+    }
     if (activeTab === 'admins' && can('OWNER')) renderAdmins((await api('GET', '/api/admin/admins')).admins);
   } catch (err) {
     showToast(err.message);
   }
+}
+
+// ===== Lỗi khách =====
+let healthMachines = [];
+const HEALTH_STALE_MS = 30 * 60 * 1000;
+
+function healthFailed(m) { return Number(m.posts24h?.FAILED || 0); }
+function healthPublished(m) { return Number(m.posts24h?.PUBLISHED || 0); }
+
+function renderHealth() {
+  const tbody = $('health-tbody');
+  if (!tbody) return;
+  if (!healthMachines.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center;padding:24px">Chưa có máy nào gửi tình trạng (cần app bản mới + máy chủ bản quyền bản mới).</td></tr>';
+    return;
+  }
+  const sorted = [...healthMachines].sort((a, b) => healthFailed(b) - healthFailed(a));
+  tbody.innerHTML = sorted.map((m, i) => {
+    const failed = healthFailed(m);
+    const pub = healthPublished(m);
+    const rate = failed + pub ? Math.round((failed * 100) / (failed + pub)) : 0;
+    const stale = Date.now() - new Date(m.reportedAt) > HEALTH_STALE_MS;
+    const warn = [];
+    if (m.workerOk === false) warn.push('<span class="text-danger">worker tắt</span>');
+    if (m.expiredAccounts > 0) warn.push(`<span class="text-warning">${esc(m.expiredAccounts)} kết nối hết hạn</span>`);
+    if (m.pendingDue > 0) warn.push(`<span class="text-warning">${esc(m.pendingDue)} bài trễ &gt;30'</span>`);
+    const top = (m.topErrors || [])[0];
+    return `<tr>
+      <td><div>${esc(m.customer || '')}</div><div class="small muted mono">${esc(m.licenseKey || '')}</div>${warn.length ? `<div class="small">${warn.join(' · ')}</div>` : ''}</td>
+      <td><div class="mono">${esc(m.appVersion || '?')}</div><div class="small muted">${esc(m.os || '')}</div></td>
+      <td>${pub}</td>
+      <td class="${rate >= 30 ? 'text-danger' : rate >= 10 ? 'text-warning' : ''}">${failed}${failed ? ` <span class="small">(${rate}%)</span>` : ''}</td>
+      <td class="small">${top ? `${esc(top.message)} <span class="muted">×${esc(top.count)}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="small ${stale ? 'text-warning' : 'muted'}">${esc(new Date(m.reportedAt).toLocaleString('vi-VN'))}${stale ? '<div>máy đang tắt?</div>' : ''}</td>
+      <td style="text-align:right"><button class="btn btn-sm btn-secondary" data-health="${i}">Xem</button></td>
+    </tr>`;
+  }).join('');
+  tbody.querySelectorAll('[data-health]').forEach((b) => b.addEventListener('click', () => openHealth(sorted[Number(b.dataset.health)])));
+}
+
+function openHealth(m) {
+  const list = (items) => (items && items.length ? `<pre class="logs-container" style="white-space:pre-wrap;max-height:220px;overflow:auto">${esc(items.join('\n'))}</pre>` : '<div class="muted small">Không có</div>');
+  const posts = Object.entries(m.posts24h || {}).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join(' · ') || '—';
+  const errs = (m.topErrors || []).map((e) => `<tr><td class="small">${esc(e.message)}</td><td style="text-align:right">${esc(e.count)}</td></tr>`).join('');
+  const body = `
+    <div class="small muted">${esc(m.licenseKey || '')} · v${esc(m.appVersion || '?')} · ${esc(m.os || '')} · báo lúc ${esc(new Date(m.reportedAt).toLocaleString('vi-VN'))}</div>
+    <p>Bài 24h: ${posts} · Worker: ${m.workerOk === false ? '<span class="text-danger">tắt</span>' : 'chạy'} · Kết nối hết hạn: ${esc(m.expiredAccounts ?? 0)} · Bài trễ: ${esc(m.pendingDue ?? 0)}</p>
+    <h4>Lỗi hay gặp (24h)</h4>
+    ${errs ? `<table class="licenses-table"><tbody>${errs}</tbody></table>` : '<div class="muted small">Không có</div>'}
+    <h4>Log lỗi backend</h4>${list(m.logErrors?.backend)}
+    <h4>Log lỗi worker</h4>${list(m.logErrors?.worker)}
+    ${m.error ? `<p class="text-danger small">App không lập được báo cáo: ${esc(m.error)}</p>` : ''}`;
+  openDialog({ title: `Tình trạng máy · ${m.customer || ''}`, html: body, wide: true });
 }
 
 // ===== Key =====

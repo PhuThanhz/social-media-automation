@@ -464,6 +464,16 @@ app.post('/api/license/accounts', rateLimit(240, 10 * 60 * 1000), async (req, re
     await db.prepare('UPDATE licenses SET accounts_reported_at = CURRENT_TIMESTAMP WHERE id = ?').run(license.id);
   }
 
+  // Tình trạng máy (phiên bản, số bài lỗi 24h, lỗi hay gặp, log lỗi) — app đã che cookie/token trước khi gửi
+  const health = req.body.health;
+  if (health && typeof health === 'object' && !Array.isArray(health)) {
+    const json = JSON.stringify(health);
+    if (json.length <= 64 * 1024) {
+      await db.prepare(`INSERT INTO app_health (license_id, data, reported_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(license_id) DO UPDATE SET data = excluded.data, reported_at = CURRENT_TIMESTAMP`).run(license.id, json);
+    }
+  }
+
   // Lệnh chờ: giao cho app rồi xoá mật khẩu khỏi máy chủ ngay
   const pending = await db.prepare("SELECT id, type, payload FROM app_commands WHERE license_id = ? AND status = 'PENDING' ORDER BY id LIMIT 20").all(license.id);
   const commands = [];

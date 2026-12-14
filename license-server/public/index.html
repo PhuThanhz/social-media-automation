@@ -83,6 +83,7 @@
         <button class="main-tab active" data-tab="licenses">Key bản quyền</button>
         <button class="main-tab" data-tab="customers">Khách hàng</button>
         <button class="main-tab" data-tab="templates">Template nguồn</button>
+        <button class="main-tab" data-tab="health">Lỗi khách</button>
         <button class="main-tab" data-tab="admins" data-min-role="OWNER">Tài khoản admin</button>
         <button class="main-tab" data-tab="logs">Nhật ký</button>
       </nav>
@@ -173,6 +174,29 @@
               </tr>
             </thead>
             <tbody id="templates-tbody"></tbody>
+          </table>
+        </div>
+      </main>
+
+      <!-- Tab: Lỗi khách -->
+      <main id="tab-health" class="main-card glass-card tab-panel hidden">
+        <div class="table-header-bar">
+          <div class="subtitle">App của khách tự gửi tình trạng 10 phút/lần: phiên bản, số bài đăng/lỗi 24 giờ, lỗi hay gặp, log lỗi. Máy lỗi nhiều xếp trên.</div>
+        </div>
+        <div class="table-responsive">
+          <table class="licenses-table">
+            <thead>
+              <tr>
+                <th>Khách</th>
+                <th>Phiên Bản</th>
+                <th>Đăng 24h</th>
+                <th>Lỗi 24h</th>
+                <th>Lỗi Hay Gặp</th>
+                <th>Báo Lúc</th>
+                <th style="text-align: right;">Chi Tiết</th>
+              </tr>
+            </thead>
+            <tbody id="health-tbody"></tbody>
           </table>
         </div>
       </main>
