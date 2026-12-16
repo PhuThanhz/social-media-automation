@@ -103,6 +103,11 @@ const { renderDarkQuoteCard } = require('./quote-card');
 const { generateSeedingComments } = require('./ai-seeding');
 const { huntFacebookFeed } = require('./fb-feed-hunter');
 const { selectFacebookBackground } = require('./fb-background');
+const {
+  isVideoCoverFrameUrl,
+  looksLikeVideoUrl,
+  selectFreshGroupMediaUrls,
+} = require('./facebook-group-media');
 
 const app = express();
 app.use(cors());
@@ -327,22 +332,6 @@ function getMysqlConfig(connectTimeout = 3000) {
   };
 }
 
-// Threads/Instagram gửi poster của video dưới dạng URL .jpg giống hệt một ảnh
-// carousel thật. Metadata `efg` của URL này ghi rõ `video_default_cover_frame`.
-// Lọc thêm ngay tại tầng upload để cả các queue item cũ đã lưu thumbnail
-// trong DB cũng không bị đăng dư ảnh khi người dùng bấm Thử lại.
-function isVideoCoverFrameUrl(rawUrl) {
-  try {
-    const efg = new URL(rawUrl).searchParams.get('efg');
-    if (!efg) return false;
-    const normalized = efg.replace(/-/g, '+').replace(/_/g, '/');
-    const decoded = Buffer.from(normalized, 'base64').toString('utf8');
-    return /video.*cover[_-]?frame|cover[_-]?frame.*video|best_image_urlgen/i.test(decoded);
-  } catch (e) {
-    return false;
-  }
-}
-
 // URL CDN của Meta/Threads thường không có đuôi file (hoặc cùng một đường dẫn có thể trả ảnh/video
 // tùy query). Vì vậy URL chỉ được dùng làm gợi ý; loại media cuối cùng phải dựa vào Content-Type và
 // chữ ký byte của file đã tải. Điều này tránh lưu video thành .jpg rồi Facebook Composer hiểu sai file.
@@ -386,6 +375,37 @@ function mediaFileExtension(mediaKind, contentType, buffer) {
   if (Buffer.isBuffer(buffer) && buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF'
     && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return '.webp';
   return '.jpg';
+}
+
+// Facebook Group Composer có lúc từ chối WebP/AVIF/HEIC dù trình duyệt vẫn xem được. Chuyển các
+// ảnh hợp lệ này sang JPEG trước khi gắn vào input file; nếu chuyển thất bại thì dừng thay vì gửi một
+// file chắc chắn khiến modal bị kẹt.
+async function saveFacebookUploadMedia(mediaBuffer, contentType, mediaKind, filenameStem, logPrefix = '[Playwright]') {
+  const ext = mediaFileExtension(mediaKind, contentType, mediaBuffer);
+  const originalPath = path.join(CLIP_MEO_DIR, `${filenameStem}${ext}`);
+  fs.writeFileSync(originalPath, mediaBuffer);
+
+  if (mediaKind !== 'image' || !['.webp', '.avif', '.heic'].includes(ext)) {
+    return originalPath;
+  }
+
+  const convertedPath = path.join(CLIP_MEO_DIR, `${filenameStem}.jpg`);
+  try {
+    const ffmpegStatic = require('ffmpeg-static');
+    await execFileAsync(ffmpegStatic, [
+      '-loglevel', 'error', '-y', '-i', originalPath,
+      '-frames:v', '1', '-q:v', '2', convertedPath,
+    ], { timeout: 30000 });
+    const convertedStat = fs.statSync(convertedPath);
+    if (convertedStat.size <= 0) throw new Error('file JPEG rỗng');
+    try { fs.unlinkSync(originalPath); } catch (_) { }
+    console.log(`${logPrefix} 🔄 Đã chuyển ${ext.slice(1).toUpperCase()} → JPEG để Facebook chấp nhận: ${path.basename(convertedPath)}`);
+    return convertedPath;
+  } catch (error) {
+    try { fs.unlinkSync(originalPath); } catch (_) { }
+    try { fs.unlinkSync(convertedPath); } catch (_) { }
+    throw new Error(`Không thể chuyển ảnh ${ext} sang JPEG: ${error.message}`);
+  }
 }
 
 // Hai URL CDN khác nhau của Threads/Instagram có thể trả về đúng cùng một file media (khác host,
@@ -3054,11 +3074,12 @@ app.post('/api/post-facebook', async (req, res) => {
         }
       }
 
-      const isVideoUrl = (url) => /\.mp4|\.mov|\.webm|\/video\/|\/v\/t16\/|\/m84\/|\/m86\/|\/o1\/v\//i.test(url);
+      const isVideoUrl = looksLikeVideoUrl;
       // Giữ nguyên TOÀN BỘ media của bài (kể cả video + album ảnh). Chỉ loại byte-range bắt đầu giữa
       // file; URL bytestart=0 do scraper tự dựng từ Content-Range là request bao trọn file và được phép.
       normalizedMediaUrls = [...new Set(normalizedMediaUrls)]
         .filter((url) => !isVideoUrl(url) || !isDefinitelyPartialByteRangeUrl(url));
+      const originalMediaWasVideoOnly = normalizedMediaUrls.length > 0 && normalizedMediaUrls.every(isVideoUrl);
 
       if (isRedPhotoTrick && normalizedMediaUrls.length > 1) {
         console.log(`[Playwright] 🔴 [TRICK 3 CHẤM] Tự động chỉ tải và đính kèm 1 ảnh bìa đầu tiên (bỏ ${normalizedMediaUrls.length - 1} ảnh phụ) để thực hiện mẹo sửa bài nền đỏ.`);
@@ -3071,10 +3092,11 @@ app.post('/api/post-facebook', async (req, res) => {
         urlsToDownload.map(async (mediaUrl, mediaIndex) => {
           try {
             const { buffer: mediaBuffer, contentType, mediaKind } = await downloadMediaWithRetry(page, mediaUrl);
-            const ext = mediaFileExtension(mediaKind, contentType, mediaBuffer);
-            const filename = `clip_meo_${Date.now()}_${mediaIndex}_${Math.random().toString(36).substring(2, 6)}${ext}`;
-            const downloadedFilePath = path.join(CLIP_MEO_DIR, filename);
-            await fs.promises.writeFile(downloadedFilePath, mediaBuffer);
+            if (originalMediaWasVideoOnly && mediaKind !== 'video') {
+              throw new Error(`CDN trả về ${mediaKind || 'media không rõ loại'} thay vì video; sẽ cào lại link gốc`);
+            }
+            const filenameStem = `clip_meo_${Date.now()}_${mediaIndex}_${Math.random().toString(36).substring(2, 6)}`;
+            const downloadedFilePath = await saveFacebookUploadMedia(mediaBuffer, contentType, mediaKind, filenameStem);
             console.log(`[Playwright] ✅ Đã tải file: ${downloadedFilePath} (${(mediaBuffer.length / 1024 / 1024).toFixed(2)} MB)`);
             return {
               filePath: downloadedFilePath,
@@ -3091,8 +3113,55 @@ app.post('/api/post-facebook', async (req, res) => {
       const successfulDownloadCount = downloadedResults.filter(Boolean).length;
       const dedupedDownloads = keepUniqueDownloadedMedia(downloadedResults);
       downloadedFilePaths = dedupedDownloads.uniqueFilePaths;
+      let recoveredCompleteMediaSet = false;
+
+      // Album/video+ảnh dùng URL CDN tạm thời. Chỉ cần một URL hết hạn là lần tải đầu bị thiếu; cào lại
+      // bài gốc để lấy TRỌN BỘ link tươi rồi tải lại cả bộ, thay vì đăng thiếu hoặc chỉ retry khi có 1 file.
+      if (successfulDownloadCount !== urlsToDownload.length && originalUrl) {
+        console.log(`[Playwright] 🔄 Link CDN cũ bị lỗi/hết hạn (${successfulDownloadCount}/${urlsToDownload.length}). Đang cào lại toàn bộ media từ bài gốc: ${originalUrl}...`);
+        try {
+          const freshExtract = await extractVideoDirectly(originalUrl);
+          const freshMediaList = selectFreshGroupMediaUrls(freshExtract, normalizedMediaUrls);
+          if (freshExtract?.success && freshMediaList.length > 0) {
+            console.log(`[Playwright] 🎬 Đã lấy được ${freshMediaList.length} link media tươi mới, đang tải lại toàn bộ...`);
+            const freshResults = await Promise.all(freshMediaList.map(async (freshUrl, freshIndex) => {
+              try {
+                const { buffer: freshBuffer, contentType, mediaKind } = await downloadMediaWithRetry(page, freshUrl);
+                if (originalMediaWasVideoOnly && mediaKind !== 'video') {
+                  console.log(`[Playwright] 🧹 Bỏ media cào lại vì bài gốc chỉ có video nhưng CDN trả về ${mediaKind || 'loại không xác định'}: ${freshUrl}`);
+                  return null;
+                }
+                const filenameStem = `clip_meo_${Date.now()}_fresh_${freshIndex}_${Math.random().toString(36).substring(2, 6)}`;
+                const filePath = await saveFacebookUploadMedia(freshBuffer, contentType, mediaKind, filenameStem);
+                return { filePath, fingerprint: downloadedMediaFingerprint(freshBuffer) };
+              } catch (freshError) {
+                console.error(`[Playwright] ❌ Lỗi tải media tươi (${freshUrl.slice(0, 80)}...):`, freshError.message);
+                return null;
+              }
+            }));
+            const freshSuccessCount = freshResults.filter(Boolean).length;
+            const freshDeduped = keepUniqueDownloadedMedia(freshResults);
+            if (freshSuccessCount === freshMediaList.length && freshDeduped.uniqueFilePaths.length > 0) {
+              for (const oldPath of downloadedFilePaths) {
+                try { fs.unlinkSync(oldPath); } catch (_) { }
+              }
+              downloadedFilePaths = freshDeduped.uniqueFilePaths;
+              recoveredCompleteMediaSet = true;
+              console.log(`[Playwright] ✅ Đã phục hồi đủ ${freshSuccessCount}/${freshMediaList.length} media bằng link tươi.`);
+            } else {
+              for (const freshPath of freshDeduped.uniqueFilePaths) {
+                try { fs.unlinkSync(freshPath); } catch (_) { }
+              }
+              console.error(`[Playwright] ❌ Media tươi vẫn thiếu (${freshSuccessCount}/${freshMediaList.length}); không đăng bài thiếu media.`);
+            }
+          }
+        } catch (reExtractError) {
+          console.error('[Playwright] ❌ Cào lại toàn bộ media thất bại:', reExtractError.message);
+        }
+      }
+
       const canRetrySingleExpiredMedia = urlsToDownload.length === 1 && successfulDownloadCount === 0;
-      if (successfulDownloadCount !== urlsToDownload.length && !canRetrySingleExpiredMedia) {
+      if (successfulDownloadCount !== urlsToDownload.length && !canRetrySingleExpiredMedia && !recoveredCompleteMediaSet) {
         throw new Error(`Chỉ tải được ${successfulDownloadCount}/${urlsToDownload.length} media. Đã dừng đăng để tránh bài bị thiếu ảnh/video.`);
       }
       if (urlsToDownload.length === 1 && downloadedFilePaths.length === 0) {
@@ -5550,8 +5619,10 @@ app.post('/api/post-facebook-group', async (req, res) => {
       } catch (errExt) { }
     }
 
-    // Giữ toàn bộ video và ảnh để Facebook Composer đăng chung trong một bài.
-    const isVideoUrl = (u) => /\.mp4|\.mov|\.webm|\/video\/|\/v\/t16\/|\/m84\/|\/m86\/|\/o1\/v\//i.test(u);
+    // Giữ toàn bộ video và ảnh để Facebook Composer đăng chung trong một bài. Ghi nhớ bài gốc có
+    // phải video-only hay không để khi CDN hết hạn, nhánh cào lại không được trộn ảnh poster vào.
+    const isVideoUrl = looksLikeVideoUrl;
+    const originalMediaWasVideoOnly = mediaUrlList.length > 0 && mediaUrlList.every(isVideoUrl);
     const urlsToDownload = [...new Set(mediaUrlList)]
       .filter((url) => !isVideoUrl(url) || !isDefinitelyPartialByteRangeUrl(url));
 
@@ -5561,10 +5632,11 @@ app.post('/api/post-facebook-group', async (req, res) => {
         if (!mediaUrl || !mediaUrl.startsWith('http')) return;
         try {
           const { buffer: mediaBuffer, contentType, mediaKind } = await downloadMediaWithRetry(page, mediaUrl);
-          const ext = mediaFileExtension(mediaKind, contentType, mediaBuffer);
-          const filename = `clip_meo_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}${ext}`;
-          const filePath = path.join(CLIP_MEO_DIR, filename);
-          fs.writeFileSync(filePath, mediaBuffer);
+          if (originalMediaWasVideoOnly && mediaKind !== 'video') {
+            throw new Error(`CDN trả về ${mediaKind || 'media không rõ loại'} thay vì video; sẽ cào lại link gốc`);
+          }
+          const filenameStem = `clip_meo_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+          const filePath = await saveFacebookUploadMedia(mediaBuffer, contentType, mediaKind, filenameStem, '[Playwright][Group]');
           console.log(`[Playwright][Group] ✅ Đã tải file: ${filePath} (${(mediaBuffer.length / 1024 / 1024).toFixed(2)} MB)`);
           return {
             filePath,
@@ -5585,19 +5657,22 @@ app.post('/api/post-facebook-group', async (req, res) => {
         try {
           const freshExtract = await extractVideoDirectly(originalUrl);
           if (freshExtract && freshExtract.success && (freshExtract.videoUrl || (freshExtract.mediaUrls && freshExtract.mediaUrls.length > 0))) {
-            const freshMediaList = freshExtract.mediaUrls || [freshExtract.videoUrl];
+            const freshMediaList = selectFreshGroupMediaUrls(freshExtract, mediaUrlList);
             console.log(`[Playwright][Group] 🎬 Đã lấy được ${freshMediaList.length} link media tươi mới, đang tải lại...`);
             const retryResults = await Promise.all(
               freshMediaList.map(async (mediaUrl, idx) => {
                 if (!mediaUrl || !mediaUrl.startsWith('http')) return null;
                 try {
                   const { buffer: mediaBuffer, contentType, mediaKind } = await downloadMediaWithRetry(page, mediaUrl);
-                  const ext = mediaFileExtension(mediaKind, contentType, mediaBuffer);
-                  const filename = `clip_meo_${Date.now()}_fresh_${idx}_${Math.random().toString(36).substring(2, 6)}${ext}`;
-                  const filePath = path.join(CLIP_MEO_DIR, filename);
-                  fs.writeFileSync(filePath, mediaBuffer);
+                  if (originalMediaWasVideoOnly && mediaKind !== 'video') {
+                    console.log(`[Playwright][Group] 🧹 Bỏ media cào lại vì bài gốc chỉ có video nhưng CDN trả về ${mediaKind || 'loại không xác định'}: ${mediaUrl}`);
+                    return null;
+                  }
+                  const filenameStem = `clip_meo_${Date.now()}_fresh_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+                  const filePath = await saveFacebookUploadMedia(mediaBuffer, contentType, mediaKind, filenameStem, '[Playwright][Group]');
                   return { filePath, fingerprint: downloadedMediaFingerprint(mediaBuffer) };
                 } catch (e) {
+                  console.error(`[Playwright][Group] ❌ Lỗi tải media tươi (${mediaUrl}):`, e.message);
                   return null;
                 }
               })
