@@ -290,6 +290,9 @@ const EstimatedPostProgress: React.FC<{
 
 // --- TIỆN ÍCH LÀM SẠCH DẤU SAO / HOA THỊ MARKDOWN (**) VÌ FACEBOOK KHÔNG HỖ TRỢ ---
 
+type LinkDupInfo = { summary: string; items: Array<{ status?: string; targetName?: string; targetGroupNames?: string; publishedAt?: string; scheduledAt?: string }> };
+export type LinkDupDetail = { url: string; state: 'PUBLISHED' | 'QUEUED'; where: string; at: string; count: number };
+
 const PlaywrightPoster = () => {
   const { message, modal } = App.useApp();
   const [form] = Form.useForm();
@@ -2132,7 +2135,11 @@ const PlaywrightPoster = () => {
     }
   };
 
-  const [filterHistoryDuplicates, setFilterHistoryDuplicates] = useState(false);
+  // Bật sẵn: link đã đăng / đang chờ đăng (tra toàn bộ lịch sử trên máy chủ) bị bỏ khỏi đợt dán
+  const [filterHistoryDuplicates, setFilterHistoryDuplicates] = useState(true);
+  // Kết quả tra trùng theo link (GET /queue/check-link — chỉ đọc, toàn bộ lịch sử, so FB theo ID bài)
+  const [linkDupInfo, setLinkDupInfo] = useState<Record<string, LinkDupInfo>>({});
+  const linkDupPending = useRef<Set<string>>(new Set());
 
   // Nhóm đang lên bài bù KPI (mở từ Floating KPI Popover) — chỉ để hiện chỉ tiêu, không xếp giờ
   const [smartGroupId, setSmartGroupId] = useState<string>('');
@@ -2283,30 +2290,78 @@ const PlaywrightPoster = () => {
 
 
 
+  const bulkUniqueUrls = useMemo(() => {
+    const detected = (bulkText.match(/https?:\/\/[^\s"'<>]+/gi) || [])
+      .map((url) => cleanSocialUrl(url.replace(/[),.;"'<>]+$/g, '')))
+      .filter(Boolean);
+    return Array.from(new Set(detected));
+  }, [bulkText]);
+
+  // Tra trùng từng link mới dán (chờ 500ms sau khi gõ/dán, tối đa 6 link cùng lúc, 300 link/đợt)
+  useEffect(() => {
+    const todo = bulkUniqueUrls.filter((u) => !linkDupInfo[u] && !linkDupPending.current.has(u)).slice(0, 300);
+    if (!todo.length) return;
+    const timer = window.setTimeout(() => {
+      todo.forEach((u) => linkDupPending.current.add(u));
+      let next = 0;
+      const worker = async () => {
+        while (next < todo.length) {
+          const url = todo[next++];
+          let info: LinkDupInfo = { summary: 'ERROR', items: [] };
+          try {
+            const res = await api.get('/queue/check-link', { params: { url } });
+            info = { summary: String(res.data?.summary || 'NOT_FOUND'), items: Array.isArray(res.data?.items) ? res.data.items : [] };
+          } catch { /* lỗi mạng: coi như chưa biết, không chặn */ }
+          linkDupPending.current.delete(url);
+          setLinkDupInfo((prev) => ({ ...prev, [url]: info }));
+        }
+      };
+      Array.from({ length: Math.min(6, todo.length) }, worker);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [bulkUniqueUrls, linkDupInfo]);
+
   const bulkPasteSummary = useMemo(() => {
     const nonEmptyLines = bulkText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     const detected = (bulkText.match(/https?:\/\/[^\s"'<>]+/gi) || [])
       .map((url) => cleanSocialUrl(url.replace(/[),.;"'<>]+$/g, '')))
       .filter(Boolean);
-    const uniqueUrls = Array.from(new Set(detected));
+    const uniqueUrls = bulkUniqueUrls;
     const existingHistoryUrls = new Set(
       (posts || []).map((post) => post.originalUrl).filter(Boolean).map((url) => cleanSocialUrl(url))
     );
-    const historyMatchedUrls = uniqueUrls.filter((url) => existingHistoryUrls.has(url));
-    const finalUrls = filterHistoryDuplicates
-      ? uniqueUrls.filter((url) => !existingHistoryUrls.has(url))
-      : uniqueUrls;
+    // Trùng = đã đăng hoặc đang chờ đăng (chỉ từng lỗi thì không tính trùng)
+    const isServerDup = (url: string) => ['PUBLISHED', 'QUEUED'].includes(linkDupInfo[url]?.summary || '');
+    const historyMatchedUrls = uniqueUrls.filter((url) => existingHistoryUrls.has(url) || isServerDup(url));
+    const dupSet = new Set(historyMatchedUrls);
+    const finalUrls = filterHistoryDuplicates ? uniqueUrls.filter((url) => !dupSet.has(url)) : uniqueUrls;
+    const duplicateDetails: LinkDupDetail[] = historyMatchedUrls.map((url) => {
+      const info = linkDupInfo[url];
+      const items = info?.items || [];
+      const done = items.find((it) => it.status === 'PUBLISHED');
+      const pick = done || items[0];
+      return {
+        url,
+        state: info?.summary === 'PUBLISHED' || (!info && existingHistoryUrls.has(url)) ? 'PUBLISHED' : 'QUEUED',
+        where: pick ? (pick.targetName || (pick.targetGroupNames ? String(pick.targetGroupNames).split(',')[0] : '') || '') : '',
+        at: pick ? (pick.publishedAt || pick.scheduledAt || '') : '',
+        count: items.length,
+      };
+    });
+    const checkingCount = uniqueUrls.filter((u) => !linkDupInfo[u]).length;
 
     return {
       detectedUrls: detected,
       uniqueUrls,
       finalUrls,
       historyMatchedUrls,
+      duplicateDetails,
+      checkingCount,
       invalidLineCount: nonEmptyLines.filter((line) => !/https?:\/\/[^\s]+/i.test(line)).length,
       duplicateInInputCount: detected.length - uniqueUrls.length,
       duplicateInHistoryCount: historyMatchedUrls.length,
     };
-  }, [bulkText, posts, filterHistoryDuplicates]);
+  }, [bulkText, bulkUniqueUrls, posts, filterHistoryDuplicates, linkDupInfo]);
 
   // Tự bỏ các dòng link trùng trong ô dán (giữ lần xuất hiện đầu tiên)
   useEffect(() => {
@@ -3608,9 +3663,9 @@ const PlaywrightPoster = () => {
 
     const totalRemoved = duplicateInPastedCount + (filterHistoryDuplicates ? duplicateInHistoryCount : 0);
     const historyNote = !filterHistoryDuplicates && duplicateInHistoryCount > 0
-      ? ` · ${duplicateInHistoryCount} link đã có lịch sử (vẫn giữ lại)`
+      ? ` · ${duplicateInHistoryCount} link đã đăng/đang chờ (vẫn giữ lại)`
       : '';
-    const removedNote = totalRemoved > 0 ? ` · Lọc ${totalRemoved} link trùng nội bộ` : '';
+    const removedNote = totalRemoved > 0 ? ` · Bỏ ${totalRemoved} link trùng` : '';
     message.success(`Đã thêm ${filteredUrls.length} bài${removedNote}${historyNote}`, 4);
   };
 

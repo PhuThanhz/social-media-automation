@@ -10,6 +10,7 @@ import {
   DatePicker,
   TimePicker,
   Segmented,
+  Switch,
   Drawer,
   Image,
   App,
@@ -73,7 +74,7 @@ interface BulkPasteDrawerProps {
   posts: PostQueue[];
   filterHistoryDuplicates: boolean;
   setFilterHistoryDuplicates: React.Dispatch<React.SetStateAction<boolean>>;
-  bulkPasteSummary: { detectedUrls: string[]; uniqueUrls: string[]; finalUrls: string[]; historyMatchedUrls: string[]; invalidLineCount: number; duplicateInInputCount: number; duplicateInHistoryCount: number; };
+  bulkPasteSummary: { detectedUrls: string[]; uniqueUrls: string[]; finalUrls: string[]; historyMatchedUrls: string[]; invalidLineCount: number; duplicateInInputCount: number; duplicateInHistoryCount: number; duplicateDetails?: Array<{ url: string; state: 'PUBLISHED' | 'QUEUED'; where: string; at: string; count: number }>; checkingCount?: number; };
   currentKpiTarget: { socialAccountId: number; name: any; targetCount: number; actualCount: number; pendingCount: number; totalPending: number; totalPlanned: number; isFullyPublished: boolean; isFullyScheduled: boolean; remainingToSchedule: number; };
   bulkScrapeStats: { total: number; completed: number; loading: number; error: number; isDone: boolean; percent: number; };
   bulkFailedLinks: Array<{ url: string; error: string }>;
@@ -952,11 +953,40 @@ function BulkPasteDrawer({
               <div className="bulk-paste-stats">
                 <span className={bulkPasteSummary.finalUrls.length > 0 ? 'is-main' : ''}><b>{bulkPasteSummary.finalUrls.length}</b> bài sẽ tạo</span>
                 <span><b>{bulkPasteSummary.uniqueUrls.length}</b> link khác nhau</span>
-                <Tooltip title="Link đã từng được đưa vào hàng đợi trước đây">
-                  <span className={bulkPasteSummary.duplicateInHistoryCount > 0 ? 'is-warn' : ''}><b>{bulkPasteSummary.duplicateInHistoryCount}</b> đã có trong lịch sử</span>
+                <Tooltip title="Link đã đăng hoặc đang chờ đăng — tra trong toàn bộ lịch sử">
+                  <span className={bulkPasteSummary.duplicateInHistoryCount > 0 ? 'is-warn' : ''}><b>{bulkPasteSummary.duplicateInHistoryCount}</b> trùng</span>
                 </Tooltip>
+                {(bulkPasteSummary.checkingCount || 0) > 0 && <span>Đang kiểm tra trùng {bulkPasteSummary.checkingCount}</span>}
                 <span className={bulkPasteSummary.invalidLineCount > 0 ? 'is-error' : ''}><b>{bulkPasteSummary.invalidLineCount}</b> dòng không phải link</span>
               </div>
+
+              {bulkPasteSummary.duplicateInHistoryCount > 0 && (
+                <div className="bulk-dup">
+                  <div className="bulk-dup-head">
+                    <span>
+                      <b>{bulkPasteSummary.duplicateInHistoryCount}</b> link đã có
+                      {filterHistoryDuplicates ? ' — sẽ bỏ, không tạo lại' : ' — vẫn tạo lại'}
+                    </span>
+                    <label className="bulk-dup-switch">
+                      <Switch size="small" checked={!!filterHistoryDuplicates} onChange={(v) => setFilterHistoryDuplicates?.(v)} />
+                      Bỏ link đã có
+                    </label>
+                  </div>
+                  <div className="bulk-dup-list">
+                    {(bulkPasteSummary.duplicateDetails || []).map((d) => (
+                      <div key={d.url} className="bulk-dup-row">
+                        <a href={d.url} target="_blank" rel="noreferrer" title={d.url}>{d.url.replace(/^https?:\/\/(www\.|web\.|m\.)?/, '')}</a>
+                        <span className={d.state === 'PUBLISHED' ? 'is-done' : 'is-wait'}>
+                          {d.state === 'PUBLISHED' ? 'Đã đăng' : 'Đang chờ'}
+                          {d.where ? ` · ${d.where}` : ''}
+                          {d.at ? ` · ${dayjs(d.at).format('DD/MM HH:mm')}` : ''}
+                          {d.count > 1 ? ` · ${d.count} lần` : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {(bulkScrapeStats.total > 0 || bulkFailedLinks.length > 0) && (
                 <div className="space-y-2">

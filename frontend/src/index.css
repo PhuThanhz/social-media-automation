@@ -18472,6 +18472,18 @@ body .dashboard-shell .poster-section-heading .poster-step-number { display: non
 .poster-via-link.is-quiet { font-weight: 400; color: rgba(235, 235, 245, .5); }
 .poster-via-line.is-warn .poster-via-link { color: #ffd60a; }
 
+/* Link trùng (đã đăng / đang chờ) — Dec 19 */
+.bulk-dup { border: 1px solid rgba(255, 159, 10, .22); border-radius: 10px; background: rgba(255, 159, 10, .05); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.bulk-dup-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12.5px; color: rgba(245, 245, 247, .82); }
+.bulk-dup-head b { color: #ffb340; font-weight: 600; }
+.bulk-dup-switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: rgba(235, 235, 245, .7); white-space: nowrap; }
+.bulk-dup-list { max-height: 132px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.bulk-dup-row { display: flex; align-items: baseline; gap: 10px; font-size: 12px; min-width: 0; }
+.bulk-dup-row a { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(235, 235, 245, .6); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+.bulk-dup-row a:hover { color: #64d2ff; }
+.bulk-dup-row > span { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(235, 235, 245, .55); }
+.bulk-dup-row > span.is-done { color: #30d158; }
+.bulk-dup-row > span.is-wait { color: #ffb340; }
 /* ===== Modal Cập nhật cookie Via: gọn, chọn theo Via (Dec 12) ===== */
 .qcm2 .ant-modal-title { font-size: 16px; font-weight: 600; }
 .qcm2-title { display: flex; align-items: baseline; gap: 10px; }
