@@ -1,63 +1,64 @@
-# 🚀 Hướng Dẫn Cài Đặt & Sử Dụng ToolZutter Chrome Extension
+# PhuSocial - tiện ích Chrome lấy bài đa nền tảng
 
-Extension giúp bạn **cào link bài viết, Reels, Video Facebook & Threads 1-chạm** và **đồng bộ Cookie FB** trực tiếp vào hệ thống ToolZutter SAAS mà không gặp lỗi bị chặn hay link rút gọn.
+Tick chọn, cào, tìm và tải bài trên **Facebook, Threads, TikTok, Douyin, Reddit, X, Instagram, YouTube**; gửi bài vào Hộp bài / hàng đợi PhuSocial; tự đồng bộ cookie Facebook và Threads.
+
+Bản hiện tại: **2.1.1**.
 
 ---
 
-## 📦 Cách Cài Đặt Vào Trình Duyệt Chrome (Chỉ mất 15 giây)
+## Cài đặt
 
-1. Mở trình duyệt Chrome (nơi bạn đang đăng nhập tài khoản Facebook/Threads của bạn).
-2. Nhập vào thanh địa chỉ: `chrome://extensions/` và nhấn **Enter**.
-3. Bật công tắc **"Chế độ dành cho nhà phát triển" (Developer mode)** ở góc trên cùng bên phải.
-4. Nhấn nút **"Tải tiện ích đã giải nén" (Load unpacked)** ở góc trên bên trái.
-5. Chọn thư mục:
+1. Mở `chrome://extensions/`.
+2. Bật **Chế độ dành cho nhà phát triển** (góc phải trên).
+3. Bấm **Tải tiện ích đã giải nén**, chọn thư mục:
    ```
    /Users/huynhthanhphu/Documents/TOOLZUTTER/auto-post-saas/extension
    ```
-6. Nhấn vào biểu tượng mảnh ghép (Extensions) trên thanh công cụ Chrome và **Ghim (Pin)** icon **ToolZutter** để sử dụng tiện lợi.
+4. Ghim biểu tượng chữ **P** lên thanh công cụ.
+
+**Cập nhật mã nguồn:** sau mỗi lần sửa, vào `chrome://extensions/`, bấm nút mũi tên tròn trên thẻ PhuSocial (số phiên bản phải đổi), rồi tải lại các tab đang mở. Nếu không bấm, popup có thể hiện giao diện mới nhưng trang vẫn chạy bản cũ.
 
 ---
 
-## ⚡ Các Tính Năng & Cách Dùng
+## Trên trang (Facebook, Threads, TikTok…)
 
-### 1. Nút nổi "⚡ Lưu bài này" trực tiếp trên Facebook
-- Khi bạn lướt Facebook Feed, xem Group hoặc Fanpage, trên mỗi bài viết sẽ tự động xuất hiện nút **"⚡ Lưu bài này"** ở góc phải trên.
-- Chỉ cần bấm nút đó -> Bài viết sẽ được tự động gửi ngay vào Hàng Đợi ToolZutter!
+- **Ô tick** cạnh mỗi bài (Facebook: mép trái khung bài; lưới video TikTok/YouTube/IG: góc trái trên). Shift+click chọn cả dải.
+- **Nút tải** (mũi tên xuống, dưới ô tick): copy đủ nội dung bài (Facebook tự bấm "Xem thêm") và tải toàn bộ ảnh + video vào `Downloads/PhuSocial/<ngày>/<người đăng> - <mã bài>/` (`anh-01.jpg`, `video-1.mp4`, `noi-dung.txt`).
+- **Nhãn** cạnh bài: "Đã lấy dd/mm" (bài đã gửi Hộp bài / hàng đợi / copy, nhận cả theo nội dung nên Facebook cũng hiện ngay), "+850/giờ" (tương tác mỗi giờ; TikTok/Douyin/YouTube tính lượt xem mỗi giờ; màu cam = đang lên).
+- **Thanh công cụ** góc phải dưới: Chọn hết bài đã tải, Bỏ chọn, Copy link, Tải CSV, Gửi vào Hộp bài, Tải ảnh/video + copy nội dung. "Ẩn" để tắt; nút "Chọn bài" để bật lại.
+- **Phím tắt** (khi đang bật ô tick): `X` tick bài ở giữa màn hình, `Shift+C` copy link đã chọn.
+- Facebook giấu link bài tới khi rê chuột vào mốc giờ, nên lúc tick extension giả lập rê chuột (ô nhấp nháy = đang lấy link, viền đỏ = không lấy được, thường là bài quảng cáo). Bài chia sẻ lại / reel lồng trong bài được tính là 1 bài, lấy link bài chính.
 
-### 2. Bắt link bài viết / Reel đang xem
-- Khi đang mở xem 1 Reel hoặc 1 bài post trên Facebook hoặc Threads, bấm vào biểu tượng Extension ToolZutter.
-- Extension sẽ tự động lấy link sạch (đã chuẩn hoá, loại bỏ mã tracking thừa) và tiêu đề bài.
-- Bấm **"🚀 Đẩy Vào Hàng Đợi Tool"** hoặc **"📋 Copy Link Sạch"**.
+## Popup (bấm biểu tượng P)
 
-### 3. Quét Hàng Loạt (Batch Scrape)
-- Khi đang ở trên trang Fanpage, Group Feed, hoặc Profile cá nhân:
-  - Mở Extension -> Chuyển sang tab **"🔍 Quét Hàng Loạt"**.
-  - Bấm **"⚡ Quét Bài Đang Thấy"** (quét nhanh bài đang có trên màn hình) hoặc **"📜 Tự Động Cuộn & Quét Sâu"** (bot tự cuộn trang để gom 20+ bài viết).
-  - Chọn các bài bạn muốn rồi bấm **"🚀 Đẩy Tất Cả Bài Đã Chọn Vào Hàng Đợi"**.
+- **Lấy bài**
+  - "Ô tick trên trang" bật/tắt ô tick. "Tick là bấm Thích luôn" (mặc định tắt): tick từng bài bằng tay thì bấm Thích bài đó (Facebook, Threads, X); không áp dụng cho Chọn hết, Shift+click, cào tự động; mỗi bài chỉ bấm 1 lần.
+  - "Cào tự động": số lần cuộn, like tối thiểu, bình luận tối thiểu; "Bộ lọc thêm": bỏ bài đã lấy, chỉ bài có ảnh/video, đăng trong X giờ, tương tác/giờ tối thiểu, bỏ bài có chữ cấm. Đóng popup trang vẫn cào tiếp.
+  - "Bài đã chọn": sắp xếp theo thứ tự chọn / đang lên / nhiều like / mới đăng; mỗi bài có "Viết lại bằng AI" (Viết lại, Rút gọn, Hook, Hashtag) rồi copy hoặc đưa vào hàng đợi.
+  - Cuối popup: chọn **tuyến Hộp bài**, Copy link, Tải CSV, Gửi vào Hộp bài, Gửi vào hàng đợi đăng (tuỳ chọn Đăng ngay), Copy kèm nội dung.
+- **Tìm bài**: gõ từ khoá, chọn nền tảng (Threads, FB bài viết, FB video, TikTok, Douyin, Reddit, X, Instagram, YouTube) hoặc "Tìm cùng lúc trên 6 nền tảng"; trang kết quả mở ra có sẵn ô tick. Lưu 12 lần tìm gần đây.
+- **Nguồn**: lưu trang Threads / Page / nhóm / kênh TikTok… hay vào; "Cào tất cả nguồn đang bật" mở cửa sổ riêng cào lần lượt rồi tự đóng; kết quả copy hoặc gửi Hộp bài được.
+- **Tài khoản**: đồng bộ cookie Facebook / Threads vào PhuSocial (có tự đồng bộ), "Hiện nút cũ trên bài Facebook" (nút "Đẩy sang Tool / Copy Link" cũ, mặc định ẩn), đổi địa chỉ Backend / Worker.
 
-### 4. Lấy & Đồng Bộ Cookie Facebook 1-Chạm (Dùng cho mọi Profile Chrome)
-- Chuyển sang tab **"🔑 Cookie FB"**.
-- Extension tự động đọc Cookie tài khoản FB đang đăng nhập trong Chrome Profile đó.
-- Bấm **"⚡ Đồng Bộ Nick Này Sang ToolZutter (1-Chạm)"**: Nick Facebook sẽ tự động được gửi và lưu vào ToolZutter ngay lập tức!
-- Hoặc bấm **"📋 Copy Chuỗi Cookie"** nếu muốn dán thủ công.
+## Menu chuột phải
 
-### 5. Tự Đồng Bộ Cookie Threads (bản 1.2.0)
-- Giữ 1 tab **threads.com** đăng nhập trên Chrome.
-- Bấm icon ToolZutter → tab **"🧵 Threads"** → **"Đồng Bộ Ngay"** lần đầu. Nick sẽ tự xuất hiện ở trang **Đăng Threads** của ToolZutter.
-- Sau đó extension tự gửi cookie mới mỗi khi Threads đổi cookie và định kỳ 30 phút — nick trong hệ thống không bị hết hạn. Có thể tắt ô "Tự động đồng bộ" trong tab này.
-- Lưu ý: bấm **Đăng xuất** trên Chrome sẽ làm phiên trong hệ thống hết hạn theo.
+Chuột phải vào link bất kỳ (hoặc trang đang xem) → **Gửi link này vào Hộp bài PhuSocial** (theo tuyến đang chọn). Biểu tượng hiện OK / LỖI vài giây.
 
-### 6. Mở bài lần lượt bằng từng Page
-- Đảm bảo Chrome đang đăng nhập đúng tài khoản Facebook quản lý các Page.
-- Trong ToolZutter, vào **Tăng tương tác → Tương tác từng Page**.
-- Quét và chọn Page, dán link bài viết rồi bấm **Tạo checklist**.
-- Bấm **Mở Page tiếp theo**. Extension sẽ chuyển danh tính Page và mở đúng bài trong tab mới.
-- Bạn tự bấm Like/Cảm xúc trên Facebook, sau đó quay lại ToolZutter chọn **Tôi đã tương tác** để tiếp tục Page kế tiếp.
-- Extension không tự bấm Like/Cảm xúc. Nếu vừa cập nhật mã nguồn, hãy mở `chrome://extensions/` và bấm **Tải lại** tiện ích trước khi dùng.
+## Mở bài lần lượt bằng từng Page
+
+Trong PhuSocial: **Tăng tương tác → Tương tác từng Page** → quét, chọn Page, dán link bài, **Tạo checklist** → **Mở Page tiếp theo**: extension chuyển danh tính Page và mở đúng bài; bạn tự bấm cảm xúc rồi chọn **Tôi đã tương tác**.
 
 ---
 
-## ⚙️ Cấu Hình Mặc Định
-- **Backend URL**: `http://localhost:8081`
-- **Worker URL**: `http://localhost:3001`
-*(Có thể đổi trong tab ⚙️ Cài Đặt của Extension)*
+## Kết nối
+
+- Backend: `http://localhost:8081` (Hộp bài `/api/viral-sources/telegram-import`, tuyến `/api/content-lanes`, hàng đợi `/api/queue/add-from-urls`, AI `/api/threads/ai-rewrite`).
+- Worker: `http://localhost:3001` (lấy video gốc `/api/extract-video`, tải `/api/download-video`; hỗ trợ video Facebook, Threads, Instagram, TikTok không logo, Douyin; X / YouTube / Reddit chỉ tải ảnh).
+- Đổi địa chỉ trong popup → Tài khoản → Kết nối PhuSocial.
+
+## Giới hạn đã biết
+
+- Facebook không có nhãn "+…/giờ" (không đọc được giờ đăng chính xác); số cảm xúc đôi khi không đọc được, khi đó bài không bị loại vì mức lọc.
+- Tải nhiều bài một lần mà lâu thì Chrome có thể không cho copy nội dung; nội dung vẫn có trong `noi-dung.txt` của từng bài.
+- Chrome bật "Hỏi vị trí lưu từng tệp" sẽ hỏi từng file khi tải: tắt trong Cài đặt → Tệp đã tải xuống.
+- Danh sách "Đã lấy" lưu trong Chrome máy này (tối đa 6000 link gần nhất).

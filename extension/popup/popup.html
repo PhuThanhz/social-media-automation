@@ -2,218 +2,288 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ToolZutter Helper</title>
+  <title>PhuSocial</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="app-container">
-    <!-- Header -->
-    <header class="header">
+  <div class="app">
+    <header class="top">
       <div class="brand">
-        <div class="logo-icon">⚡</div>
-        <div class="brand-text">
-          <h1>ToolZutter</h1>
-          <span class="version">Scraper Helper v1.4.4</span>
+        <div class="logo">P</div>
+        <div>
+          <div class="brand-name">PhuSocial</div>
+          <div class="brand-sub">Tiện ích lấy bài <span id="version"></span></div>
         </div>
       </div>
-      <div class="status-badges">
-        <span id="backend-status" class="badge badge-offline" title="Backend Status">Backend</span>
-        <span id="worker-status" class="badge badge-offline" title="Worker Status">Worker</span>
+      <div class="health">
+        <span class="health-item" id="health-backend" title="Backend :8081"><i class="dot"></i>Backend</span>
+        <span class="health-item" id="health-worker" title="Worker :3001"><i class="dot"></i>Worker</span>
       </div>
     </header>
 
-    <!-- Main Navigation Tabs -->
-    <nav class="nav-tabs">
-      <button class="tab-btn active" data-tab="tab-current">⚡ Bài Hiện Tại</button>
-      <button class="tab-btn" data-tab="tab-batch">🔍 Quét Hàng Loạt</button>
-      <button class="tab-btn" data-tab="tab-cookie">🔑 Cookie FB</button>
-      <button class="tab-btn" data-tab="tab-threads">🧵 Threads</button>
-      <button class="tab-btn" data-tab="tab-settings">⚙️ Cài Đặt</button>
+    <nav class="tabs" role="tablist">
+      <button class="tab is-active" data-tab="pane-pick" role="tab">Lấy bài</button>
+      <button class="tab" data-tab="pane-search" role="tab">Tìm bài</button>
+      <button class="tab" data-tab="pane-sources" role="tab">Nguồn</button>
+      <button class="tab" data-tab="pane-account" role="tab">Tài khoản</button>
     </nav>
 
-    <!-- Content Sections -->
-    <main class="tab-content">
-      
-      <!-- TAB 1: BÀI HIỆN TẠI -->
-      <section id="tab-current" class="tab-pane active">
-        <div class="card">
-          <div class="card-title">Bài Viết / Reel Đang Mở</div>
-          <div class="post-preview">
-            <div id="current-post-title" class="preview-title">Đang quét trang hiện tại...</div>
-            <div id="current-post-url" class="preview-url">Chưa nhận diện được link</div>
-          </div>
-          
-          <div class="action-grid">
-            <button id="btn-send-current" class="btn btn-primary">
-              <span>🚀</span> Đẩy Vào Hàng Đợi Tool
-            </button>
-            <button id="btn-copy-current" class="btn btn-secondary">
-              <span>📋</span> Copy Link Sạch
-            </button>
+    <main class="panes">
+      <!-- ============================== LẤY BÀI -->
+      <section id="pane-pick" class="pane is-active">
+        <div class="site-line" id="site-line">
+          <span class="site-name" id="site-name">Đang kiểm tra trang…</span>
+          <span class="site-sub" id="site-sub"></span>
+        </div>
+
+        <div id="unsupported" class="block hidden">
+          <p class="muted">Mở Facebook, Threads, TikTok, Douyin, Reddit, X, Instagram hoặc YouTube để chọn và cào bài.</p>
+          <div class="row">
+            <button class="btn" id="open-threads">Mở Threads</button>
+            <button class="btn" id="open-facebook">Mở Facebook</button>
           </div>
         </div>
 
-        <div class="quick-options card">
-          <div class="card-title">Tuỳ chọn đăng nhanh</div>
-          <label class="checkbox-label">
-            <input type="checkbox" id="chk-publish-now">
-            <span>Đăng ngay lập tức (Bỏ qua hàng đợi)</span>
+        <div id="supported" class="hidden">
+          <div class="block block-tight">
+            <label class="switch-row">
+              <span>
+                <span class="label-strong">Ô tick trên trang</span>
+                <span class="muted small" id="loaded-line">Bật để tick chọn từng bài khi lướt</span>
+              </span>
+              <span class="switch"><input type="checkbox" id="mode-toggle"><span class="switch-track"></span></span>
+            </label>
+            <label class="switch-row like-row" id="like-row">
+              <span>
+                <span class="label-strong">Tick là bấm Thích luôn</span>
+                <span class="muted small">Chỉ khi tick từng bài bằng tay (Facebook, Threads, X)</span>
+              </span>
+              <span class="switch"><input type="checkbox" id="like-toggle"><span class="switch-track"></span></span>
+            </label>
+          </div>
+
+          <div class="block">
+            <div class="block-head">
+              <span class="label-strong">Cào tự động</span>
+              <span class="muted small">Tự cuộn trang và chọn bài</span>
+            </div>
+            <div class="grid3">
+              <label class="field">
+                <span>Số lần cuộn</span>
+                <input type="number" id="scrape-scrolls" min="0" max="50" value="5">
+              </label>
+              <label class="field">
+                <span>Like tối thiểu</span>
+                <input type="number" id="scrape-likes" min="0" value="0">
+              </label>
+              <label class="field">
+                <span>Bình luận tối thiểu</span>
+                <input type="number" id="scrape-replies" min="0" value="0">
+              </label>
+            </div>
+            <details class="filters">
+              <summary>Bộ lọc thêm <span class="muted small" id="filter-summary"></span></summary>
+              <div class="filters-body">
+                <label class="check-row"><input type="checkbox" id="f-skip-seen" checked><span>Bỏ bài đã lấy rồi</span></label>
+                <label class="check-row"><input type="checkbox" id="f-media"><span>Chỉ bài có ảnh hoặc video</span></label>
+                <div class="grid2 threads-only">
+                  <label class="field"><span>Đăng trong vòng (giờ)</span><input type="number" id="f-age" min="0" value="0" placeholder="0 = không giới hạn"></label>
+                  <label class="field"><span>Tương tác/giờ tối thiểu</span><input type="number" id="f-perhour" min="0" value="0"></label>
+                </div>
+                <label class="field"><span>Bỏ bài có chữ (cách nhau dấu phẩy)</span><input type="text" id="f-words" placeholder="bán, inbox, giá sỉ"></label>
+              </div>
+            </details>
+            <div class="row">
+              <button class="btn btn-primary btn-block" id="scrape-start">Bắt đầu cào</button>
+              <button class="btn btn-danger btn-block hidden" id="scrape-stop">Dừng</button>
+            </div>
+            <div class="progress hidden" id="scrape-progress"><div class="progress-bar" id="scrape-bar"></div></div>
+            <div class="muted small" id="scrape-line"></div>
+          </div>
+
+          <div class="block">
+            <div class="block-head">
+              <span class="label-strong">Bài đã chọn <span class="count" id="sel-count">0</span></span>
+              <select id="sel-sort" class="select-sm" title="Sắp xếp">
+                <option value="picked">Thứ tự chọn</option>
+                <option value="hot">Đang lên nhất</option>
+                <option value="likes">Nhiều like nhất</option>
+                <option value="new">Mới đăng nhất</option>
+              </select>
+              <span class="head-actions">
+                <button class="link" id="sel-all" title="Chọn hết bài đã tải trên trang">Chọn hết</button>
+                <button class="link link-danger" id="sel-clear">Bỏ hết</button>
+              </span>
+            </div>
+            <div class="list" id="sel-list">
+              <div class="empty">Chưa chọn bài nào. Tick ô ở góc mỗi bài, hoặc bấm Bắt đầu cào.</div>
+            </div>
+          </div>
+        </div>
+
+        <details class="block collected" id="collected-box">
+          <summary><span class="label-strong">Đã lưu từ nút trên Facebook</span> <span class="count" id="col-count">0</span></summary>
+          <div class="list list-short" id="col-list"></div>
+          <div class="row">
+            <button class="btn" id="col-copy">Copy hết</button>
+            <button class="btn" id="col-inbox">Gửi vào Hộp bài</button>
+            <button class="btn btn-quiet" id="col-clear">Xoá</button>
+          </div>
+        </details>
+      </section>
+
+      <!-- ============================== TÌM BÀI -->
+      <section id="pane-search" class="pane">
+        <div class="block">
+          <label class="field">
+            <span>Từ khoá</span>
+            <input type="text" id="kw" placeholder="Ví dụ: mèo cute, review quán ăn, tin Cần Thơ" autocomplete="off">
+          </label>
+
+          <div class="field">
+            <span>Tìm trên</span>
+            <div class="seg seg-grid" id="kw-where">
+              <button class="seg-item is-active" data-v="threads">Threads</button>
+              <button class="seg-item" data-v="fb-posts">FB bài viết</button>
+              <button class="seg-item" data-v="fb-videos">FB video</button>
+              <button class="seg-item" data-v="tiktok">TikTok</button>
+              <button class="seg-item" data-v="douyin">Douyin</button>
+              <button class="seg-item" data-v="reddit">Reddit</button>
+              <button class="seg-item" data-v="x">X</button>
+              <button class="seg-item" data-v="instagram">Instagram</button>
+              <button class="seg-item" data-v="youtube">YouTube</button>
+            </div>
+          </div>
+
+          <label class="check-row"><input type="checkbox" id="kw-recent" checked><span>Ưu tiên bài mới nhất</span></label>
+          <label class="check-row"><input type="checkbox" id="kw-newtab"><span>Mở ở tab mới</span></label>
+
+          <button class="btn btn-primary btn-block" id="kw-go">Tìm và bật ô tick</button>
+          <button class="btn btn-block" id="kw-all">Tìm cùng lúc trên 6 nền tảng</button>
+          <p class="muted small">Trang kết quả mở ra sẽ có sẵn ô tick. Quay lại tab Lấy bài để cào tự động và gửi bài.</p>
+        </div>
+
+        <div class="block">
+          <div class="block-head">
+            <span class="label-strong">Tìm gần đây</span>
+            <button class="link link-danger" id="kw-clear-history">Xoá</button>
+          </div>
+          <div class="list list-short" id="kw-history"><div class="empty">Chưa có.</div></div>
+        </div>
+      </section>
+
+      <!-- ============================== NGUỒN YÊU THÍCH -->
+      <section id="pane-sources" class="pane">
+        <div class="block">
+          <div class="block-head">
+            <span class="label-strong">Nguồn yêu thích <span class="count" id="src-count">0</span></span>
+            <button class="link" id="src-add-current">Thêm trang đang mở</button>
+          </div>
+          <div class="row">
+            <label class="field grow"><input type="text" id="src-url" placeholder="Dán link trang Threads / Page / nhóm Facebook"></label>
+            <button class="btn" id="src-add">Thêm</button>
+          </div>
+          <div class="list list-short" id="src-list"><div class="empty">Chưa có nguồn nào.</div></div>
+        </div>
+
+        <div class="block">
+          <div class="block-head">
+            <span class="label-strong">Cào lần lượt</span>
+            <span class="muted small">Dùng số lần cuộn và bộ lọc ở tab Lấy bài</span>
+          </div>
+          <button class="btn btn-primary btn-block" id="harvest-start">Cào tất cả nguồn đang bật</button>
+          <button class="btn btn-danger btn-block hidden" id="harvest-stop">Dừng</button>
+          <div class="progress hidden" id="harvest-progress"><div class="progress-bar" id="harvest-bar"></div></div>
+          <div class="muted small" id="harvest-line">Extension mở một cửa sổ riêng, cào từng nguồn rồi tự đóng.</div>
+        </div>
+
+        <div class="block">
+          <div class="block-head">
+            <span class="label-strong">Kết quả <span class="count" id="hv-count">0</span></span>
+            <span class="head-actions">
+              <button class="link" id="hv-copy">Copy link</button>
+              <button class="link" id="hv-inbox">Gửi vào Hộp bài</button>
+              <button class="link link-danger" id="hv-clear">Xoá</button>
+            </span>
+          </div>
+          <div class="list list-short" id="hv-list"><div class="empty">Chưa có kết quả.</div></div>
+        </div>
+      </section>
+
+      <!-- ============================== TÀI KHOẢN -->
+      <section id="pane-account" class="pane">
+        <div class="block">
+          <div class="block-head"><span class="label-strong">Facebook</span></div>
+          <dl class="kv">
+            <dt>Trạng thái</dt><dd id="fb-status">Đang kiểm tra…</dd>
+            <dt>UID</dt><dd id="fb-uid">-</dd>
+            <dt>Tự đồng bộ gần nhất</dt><dd id="fb-last">-</dd>
+          </dl>
+          <label class="switch-row">
+            <span class="label">Tự đồng bộ cookie vào PhuSocial</span>
+            <span class="switch"><input type="checkbox" id="fb-auto"><span class="switch-track"></span></span>
+          </label>
+          <button class="btn btn-primary btn-block" id="fb-sync">Đồng bộ nick này vào PhuSocial</button>
+          <div class="row">
+            <button class="btn" id="fb-copy">Copy cookie</button>
+            <button class="btn" id="fb-refresh">Kiểm tra lại</button>
+          </div>
+        </div>
+
+        <div class="block">
+          <div class="block-head"><span class="label-strong">Threads</span></div>
+          <dl class="kv">
+            <dt>Trạng thái</dt><dd id="th-status">Đang kiểm tra…</dd>
+            <dt>Đồng bộ gần nhất</dt><dd id="th-last">-</dd>
+          </dl>
+          <label class="switch-row">
+            <span class="label">Tự đồng bộ cookie vào PhuSocial</span>
+            <span class="switch"><input type="checkbox" id="th-auto"><span class="switch-track"></span></span>
+          </label>
+          <button class="btn btn-block" id="th-sync">Đồng bộ ngay</button>
+        </div>
+
+        <div class="block block-tight">
+          <label class="switch-row">
+            <span>
+              <span class="label-strong">Hiện nút cũ trên bài Facebook</span>
+              <span class="muted small">"Đẩy sang Tool" và "Copy Link" trên mỗi bài (đã có ô tick + nút tải thay thế)</span>
+            </span>
+            <span class="switch"><input type="checkbox" id="old-buttons"><span class="switch-track"></span></span>
           </label>
         </div>
 
-        <!-- DANH SÁCH BÀI VỪA COPY / THU THẬP KHI LƯỚT NEWFEED -->
-        <div class="card" id="card-collected" style="margin-top: 10px;">
-          <div class="card-header-row">
-            <span class="card-title" style="display: flex; align-items: center; gap: 6px;">
-              <span>📚</span>
-              <span>Đã Thu Thập (<span id="collected-count" style="color: #60a5fa; font-weight: 700;">0</span> bài)</span>
-            </span>
-            <div class="btn-link-group">
-              <button id="btn-copy-all-collected" class="btn-text" title="Copy toàn bộ các link đã thu thập">📋 Copy hết</button>
-              <button id="btn-clear-collected" class="btn-text" style="color: #ef4444;" title="Xoá danh sách thu thập">🗑️ Xoá</button>
-            </div>
-          </div>
-          <div id="collected-list" class="batch-list-container" style="max-height: 150px; overflow-y: auto; margin-top: 8px;">
-            <div class="empty-state" style="padding: 10px; font-size: 11px; text-align: center; color: #94a3b8;">
-              Chưa copy bài nào. Hãy bấm [Copy Link] hoặc [Đẩy sang Tool] trên Newfeed để gom bài!
-            </div>
-          </div>
-          <button id="btn-send-all-collected" class="btn btn-primary" style="margin-top: 10px; width: 100%; display: none;">
-            <span>🚀</span> Đẩy Toàn Bộ (<span id="collected-send-num">0</span>) Bài Vào Hàng Đợi Tool
-          </button>
-        </div>
+        <details class="block">
+          <summary><span class="label-strong">Kết nối PhuSocial</span></summary>
+          <label class="field"><span>Backend</span><input type="text" id="cfg-backend" placeholder="http://localhost:8081"></label>
+          <label class="field"><span>Worker</span><input type="text" id="cfg-worker" placeholder="http://localhost:3001"></label>
+          <button class="btn btn-block" id="cfg-save">Lưu</button>
+        </details>
       </section>
-
-      <!-- TAB 2: QUÉT HÀNG LOẠT -->
-      <section id="tab-batch" class="tab-pane">
-        <div class="card">
-          <div class="card-title">Cào Danh Sách Bài Viết / Reels</div>
-          <div class="batch-controls">
-            <button id="btn-scan-visible" class="btn btn-primary">
-              <span>⚡</span> Quét Bài Đang Thấy
-            </button>
-            <button id="btn-scan-deep" class="btn btn-secondary">
-              <span>📜</span> Tự Động Cuộn & Quét Sâu
-            </button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header-row">
-            <span class="card-title">Kết Quả (<span id="batch-count">0</span> bài)</span>
-            <div class="btn-link-group">
-              <button id="btn-select-all" class="btn-text">Chọn tất cả</button>
-              <button id="btn-copy-batch" class="btn-text">Copy danh sách</button>
-            </div>
-          </div>
-          
-          <div id="batch-list" class="batch-list-container">
-            <div class="empty-state">Chưa quét bài nào. Nhấn nút quét ở trên để bắt đầu.</div>
-          </div>
-
-          <button id="btn-send-batch" class="btn btn-success" style="margin-top: 12px; width: 100%;" disabled>
-            <span>🚀</span> Đẩy Tất Cả Bài Đã Chọn Vào Hàng Đợi
-          </button>
-        </div>
-      </section>
-
-      <!-- TAB 3: COOKIE FACEBOOK -->
-      <section id="tab-cookie" class="tab-pane">
-        <div class="card">
-          <div class="card-title">Trích Xuất Cookie Facebook 1-Chạm</div>
-          <p class="card-desc">Lấy Cookie tài khoản Facebook hiện tại của bạn đang đăng nhập trên trình duyệt một cách an toàn.</p>
-          
-          <div class="cookie-info-box">
-            <div class="info-row">
-              <span class="info-label">Trạng thái:</span>
-              <span id="cookie-auth-status" class="info-value">Đang kiểm tra...</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">User ID (c_user):</span>
-              <span id="cookie-uid" class="info-value">-</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Tự đồng bộ cuối:</span>
-              <span id="fb-last-sync" class="info-value">-</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Tự động đồng bộ:</span>
-              <span class="info-value"><input type="checkbox" id="fb-autosync" checked /></span>
-            </div>
-          </div>
-
-          <div class="action-grid" style="margin-top: 12px;">
-            <button id="btn-copy-cookie" class="btn btn-primary">
-              <span>📋</span> Copy Chuỗi Cookie
-            </button>
-            <button id="btn-refresh-cookie" class="btn btn-secondary">
-              <span>🔄</span> Làm Mới
-            </button>
-          </div>
-
-          <button id="btn-sync-fb-cookie" class="btn btn-success" style="margin-top: 10px; width: 100%;">
-            <span>⚡</span> Đồng Bộ Nick Này Sang ToolZutter (1-Chạm)
-          </button>
-        </div>
-      </section>
-
-      <!-- TAB: ĐỒNG BỘ THREADS -->
-      <section id="tab-threads" class="tab-pane">
-        <div class="card">
-          <div class="card-title">Đồng Bộ Nick Threads</div>
-          <p class="card-desc">Giữ 1 tab threads.com đăng nhập trên Chrome — extension tự gửi cookie mới nhất vào ToolZutter, nick không bị hết hạn.</p>
-
-          <div class="cookie-info-box">
-            <div class="info-row">
-              <span class="info-label">Chrome:</span>
-              <span id="threads-login-status" class="info-value">Đang kiểm tra...</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Lần đồng bộ cuối:</span>
-              <span id="threads-last-sync" class="info-value">-</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Tự động đồng bộ:</span>
-              <span class="info-value"><input type="checkbox" id="threads-autosync" checked /></span>
-            </div>
-          </div>
-
-          <div class="action-grid" style="margin-top: 12px;">
-            <button id="btn-threads-sync" class="btn btn-primary">
-              <span>🔄</span> Đồng Bộ Ngay
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB 4: CÀI ĐẶT -->
-      <section id="tab-settings" class="tab-pane">
-        <div class="card">
-          <div class="card-title">Cấu Hình Kết Nối ToolZutter</div>
-          
-          <div class="form-group">
-            <label for="input-backend-url">Backend API URL:</label>
-            <input type="text" id="input-backend-url" class="form-input" value="http://localhost:8081" placeholder="http://localhost:8081">
-          </div>
-
-          <div class="form-group">
-            <label for="input-worker-url">Worker URL:</label>
-            <input type="text" id="input-worker-url" class="form-input" value="http://localhost:3001" placeholder="http://localhost:3001">
-          </div>
-
-          <button id="btn-save-settings" class="btn btn-primary" style="width: 100%; margin-top: 8px;">
-            <span>💾</span> Lưu Cài Đặt
-          </button>
-        </div>
-      </section>
-
     </main>
 
-    <!-- Global Toast inside popup -->
-    <div id="popup-alert" class="popup-alert"></div>
-  </div>
+    <!-- Thanh hành động cố định cho bài đã chọn -->
+    <footer class="actions" id="actions">
+      <div class="lane-row">
+        <span class="muted small">Tuyến Hộp bài</span>
+        <select id="lane-select"><option value="">Không chọn tuyến</option></select>
+      </div>
+      <div class="row">
+        <button class="btn" id="act-copy">Copy link</button>
+        <button class="btn" id="act-csv">Tải CSV</button>
+        <button class="btn btn-primary" id="act-inbox">Gửi vào Hộp bài</button>
+      </div>
+      <div class="queue-row">
+        <span class="head-actions">
+          <button class="link" id="act-queue">Gửi vào hàng đợi đăng</button>
+          <button class="link" id="act-copy-full">Copy kèm nội dung</button>
+        </span>
+        <label class="check-row check-inline"><input type="checkbox" id="act-now"><span>Đăng ngay</span></label>
+      </div>
+    </footer>
 
+    <div class="toast" id="toast"></div>
+  </div>
   <script src="popup.js"></script>
 </body>
 </html>

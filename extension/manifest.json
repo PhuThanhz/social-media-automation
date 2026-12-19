@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "ToolZutter - 1-Click FB & Threads Scraper",
-  "version": "1.4.4",
-  "description": "Tiện ích bắt link bài viết Facebook & Threads 1-chạm, tự đồng bộ cookie Facebook & Threads vào ToolZutter SAAS.",
+  "name": "PhuSocial - Lấy bài đa nền tảng",
+  "version": "2.1.1",
+  "description": "Tick chọn, cào và tìm bài trên Facebook, Threads, TikTok, Douyin, Reddit, X, Instagram, YouTube; gửi vào Hộp bài PhuSocial, tự đồng bộ cookie Facebook & Threads.",
   "permissions": [
     "activeTab",
     "clipboardWrite",
@@ -10,13 +10,23 @@
     "storage",
     "tabs",
     "scripting",
-    "alarms"
+    "alarms",
+    "contextMenus",
+    "downloads"
   ],
   "host_permissions": [
     "*://*.facebook.com/*",
     "*://*.fb.com/*",
     "*://*.threads.net/*",
     "*://*.threads.com/*",
+    "*://*.youtube.com/*",
+    "*://*.instagram.com/*",
+    "*://*.twitter.com/*",
+    "*://x.com/*",
+    "*://*.x.com/*",
+    "*://*.reddit.com/*",
+    "*://*.douyin.com/*",
+    "*://*.tiktok.com/*",
     "http://localhost:8081/*",
     "http://localhost:3001/*",
     "http://localhost/*",
@@ -31,7 +41,7 @@
   },
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "ToolZutter Scraper",
+    "default_title": "PhuSocial",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
@@ -56,6 +66,28 @@
       ],
       "css": [
         "content/content-style.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://*.facebook.com/*",
+        "*://*.threads.net/*",
+        "*://*.threads.com/*",
+        "*://*.tiktok.com/*",
+        "*://*.douyin.com/*",
+        "*://*.reddit.com/*",
+        "*://*.x.com/*",
+        "*://x.com/*",
+        "*://*.twitter.com/*",
+        "*://*.instagram.com/*",
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "content/post-picker.js"
+      ],
+      "css": [
+        "content/post-picker.css"
       ],
       "run_at": "document_idle"
     },

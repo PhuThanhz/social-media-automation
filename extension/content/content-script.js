@@ -1,7 +1,7 @@
 // Content Script for ToolZutter - Facebook & Threads 1-Click Scraper & Quick Link Grabber
 
 (function () {
-  console.log('🚀 ToolZutter Helper Content Script loaded.');
+  console.log('🚀 PhuSocial Helper Content Script loaded.');
 
   // Tạo Toast thông báo trên giao diện
   function showToast(message, type = 'success', actionLink = null) {
@@ -176,7 +176,7 @@
 
   // Gửi bài viết trực tiếp vào ToolZutter
   function quickSendPost(postUrl, customOptions = {}) {
-    showToast('⏳ Đang gửi bài vào ToolZutter...', 'info');
+    showToast('⏳ Đang gửi bài vào PhuSocial...', 'info');
     return new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage({
@@ -187,7 +187,7 @@
           if (response && response.success) {
             const savedId = response.data && response.data.items && response.data.items[0] ? response.data.items[0].id : null;
             showToast(
-              savedId ? `✅ Đã lưu bài #${savedId} vào hàng đợi ToolZutter!` : '✅ Đã lưu bài viết vào hàng đợi ToolZutter!',
+              savedId ? `✅ Đã lưu bài #${savedId} vào hàng đợi PhuSocial!` : '✅ Đã lưu bài viết vào hàng đợi PhuSocial!',
               'success',
               'http://localhost:3000'
             );
@@ -288,8 +288,29 @@
   }
 
   // Gắn cụm nút [⚡ Đẩy sang Tool] và [📋 Copy Link] trực tiếp lên mọi bài viết Facebook
+  // Hai nút cũ trên mỗi bài: mặc định ẩn (ô tick + nút tải của bộ chọn bài đã thay thế).
+  // Bật lại trong popup → Tài khoản → "Hiện nút cũ trên bài Facebook".
+  let showOldButtons = false;
+  try {
+    chrome.storage.local.get('psShowOldButtons', (d) => {
+      showOldButtons = !!(d && d.psShowOldButtons);
+      if (showOldButtons) injectFloatingButtons();
+    });
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area !== 'local' || !ch.psShowOldButtons) return;
+      showOldButtons = !!ch.psShowOldButtons.newValue;
+      if (!showOldButtons) {
+        document.querySelectorAll('.tz-post-actions-group').forEach((g) => g.remove());
+        document.querySelectorAll('[data-tz-injected]').forEach((c) => { delete c.dataset.tzInjected; });
+      } else {
+        injectFloatingButtons();
+      }
+    });
+  } catch (_) {}
+
   function injectFloatingButtons() {
     if (!window.location.hostname.includes('facebook.com')) return;
+    if (!showOldButtons) return;
 
     const cards = getFeedCards();
 
@@ -311,7 +332,7 @@
       const btnSend = document.createElement('button');
       btnSend.className = 'tz-btn tz-btn-send';
       btnSend.innerHTML = `<span>⚡</span><span>Đẩy sang Tool</span>`;
-      btnSend.title = `Nhấn để gửi bài viết này sang ToolZutter (bên kia sẽ ở trạng thái Chờ đăng)`;
+      btnSend.title = `Nhấn để gửi bài viết này sang PhuSocial (bên kia sẽ ở trạng thái Chờ đăng)`;
 
       btnSend.addEventListener('click', async (e) => {
         e.preventDefault();
@@ -345,7 +366,7 @@
               }
             });
           } catch (_) {}
-          showToast(`🎉 Đã đẩy bài viết sang ToolZutter! Bên kia đang ở trạng thái 'Chờ đăng' (Pending).`, 'success', 'http://localhost:3000');
+          showToast(`🎉 Đã đẩy bài viết sang PhuSocial! Bên kia đang ở trạng thái 'Chờ đăng' (Pending).`, 'success', 'http://localhost:3000');
         } else {
           btnSend.innerHTML = `<span>⚡</span><span>Đẩy sang Tool</span>`;
           btnSend.disabled = false;
@@ -466,7 +487,7 @@
       return;
     }
 
-    if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (showOldButtons && (e.key === 'c' || e.key === 'C') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       let targetCard = document.querySelector('.tz-hovered-card');
       if (!targetCard) {
         // Fallback: Tìm card bài viết gần giữa màn hình nhất

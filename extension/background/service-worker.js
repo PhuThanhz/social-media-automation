@@ -110,6 +110,193 @@ async function sendUrlsToBackend(urls, options = {}) {
   }
 }
 
+// ======================================================================= Lấy bài (post picker)
+
+async function backendFetch(path, options = {}) {
+  const config = await getConfig();
+  const headers = { 'Content-Type': 'application/json' };
+  if (config.authToken) headers['Authorization'] = `Bearer ${config.authToken}`;
+  try {
+    const res = await fetch(`${config.backendUrl}${path}`, { ...options, headers: { ...headers, ...(options.headers || {}) } });
+    const text = await res.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (_) { data = { message: text }; }
+    if (res.ok && !(data && data.success === false)) return { success: true, data };
+    return { success: false, message: (data && (data.error || data.message)) || `Lỗi HTTP ${res.status}` };
+  } catch (err) {
+    return { success: false, message: `Không kết nối được Backend (${config.backendUrl}): ${err.message}` };
+  }
+}
+
+// Link đã lấy (gửi Hộp bài / hàng đợi) — để đánh dấu "Đã lấy" trên trang, tránh chọn trùng
+const SENT_KEY = 'tzpSentUrls';
+const SENT_MAX = 6000;
+
+async function getSentMap() {
+  const st = await chrome.storage.local.get(SENT_KEY);
+  return st[SENT_KEY] && typeof st[SENT_KEY] === 'object' ? st[SENT_KEY] : {};
+}
+
+function fpOf(text) {
+  const t = String(text || '').toLowerCase().normalize('NFC')
+    .replace(/xem thêm|see more|xem bản dịch|see translation/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+  return t.length >= 20 ? t.slice(0, 50) : '';
+}
+
+// fps: { url: dấu vân tay nội dung } — nếu thiếu thì lấy từ kết quả cào nguồn (có nội dung)
+async function rememberSent(urls, where, fps) {
+  const map = await getSentMap();
+  const now = Date.now();
+  let textOf = {};
+  if (!fps || Object.keys(fps).length < (urls || []).length) {
+    const { tzpHarvest = [] } = await chrome.storage.local.get('tzpHarvest');
+    (tzpHarvest || []).forEach((h) => { if (h && h.url) textOf[h.url] = h.text; });
+  }
+  (urls || []).forEach((u) => {
+    if (!u) return;
+    const fp = (fps && fps[u]) || fpOf(textOf[u]) || (map[u] && map[u].fp) || '';
+    map[u] = { at: now, where, fp };
+  });
+  const keys = Object.keys(map);
+  if (keys.length > SENT_MAX) {
+    keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
+    keys.slice(0, keys.length - SENT_MAX).forEach((k) => delete map[k]);
+  }
+  await chrome.storage.local.set({ [SENT_KEY]: map });
+}
+
+// Gộp thêm link đang có trong kho "Từ Telegram" của Hộp bài (đọc, không ghi gì lên backend)
+let inboxSyncAt = 0;
+async function syncSentFromInbox() {
+  if (Date.now() - inboxSyncAt < 5 * 60 * 1000) return;
+  inboxSyncAt = Date.now();
+  const r = await backendFetch('/api/viral-sources/telegram-items', { method: 'GET' });
+  if (!r.success || !Array.isArray(r.data)) return;
+  const map = await getSentMap();
+  let changed = false;
+  r.data.forEach((it) => {
+    if (!it || !it.url) return;
+    const fp = fpOf(it.caption);
+    const cur = map[it.url];
+    if (!cur) { map[it.url] = { at: Date.now(), where: 'inbox', fp }; changed = true; }
+    else if (!cur.fp && fp) { cur.fp = fp; changed = true; }
+  });
+  if (changed) await chrome.storage.local.set({ [SENT_KEY]: map });
+}
+
+// Gửi loạt link vào Hộp bài (mục "Từ Telegram") — cùng endpoint với ô "Dán nhiều link" trong ToolZutter
+async function sendUrlsToInbox(urls, laneId) {
+  const list = Array.isArray(urls) ? urls : [urls];
+  const body = { urls: list, fetchNow: true };
+  if (laneId) body.laneId = Number(laneId);
+  const r = await backendFetch('/api/viral-sources/telegram-import', { method: 'POST', body: JSON.stringify(body) });
+  if (r.success) await rememberSent(list, 'inbox');
+  return r;
+}
+
+// Đưa 1 bài vào hàng đợi đăng với nội dung đã viết lại (customCaptions)
+async function queueWithCaption(url, caption, publishNow) {
+  const cookieData = await getFacebookCookies().catch(() => ({}));
+  const r = await backendFetch('/api/queue/add-from-urls', {
+    method: 'POST',
+    body: JSON.stringify({
+      urls: [url],
+      customCaptions: [caption || ''],
+      publishNow: Boolean(publishNow),
+      cookieString: cookieData && cookieData.success ? cookieData.cookieString : null
+    })
+  });
+  if (r.success) await rememberSent([url], 'queue');
+  return r;
+}
+
+// ---------------------------------------------------------------- cào lần lượt nguồn yêu thích
+let harvest = { running: false, index: 0, total: 0, current: '', added: 0, stop: false, windowId: null, errors: [] };
+
+function waitTabComplete(tabId, timeoutMs = 30000) {
+  return new Promise((resolve) => {
+    const done = () => { chrome.tabs.onUpdated.removeListener(onUpd); clearTimeout(t); resolve(); };
+    const onUpd = (id, info) => { if (id === tabId && info.status === 'complete') done(); };
+    const t = setTimeout(done, timeoutMs);
+    chrome.tabs.onUpdated.addListener(onUpd);
+  });
+}
+
+function tabMessage(tabId, msg) {
+  return new Promise((resolve) => {
+    try {
+      chrome.tabs.sendMessage(tabId, msg, (res) => {
+        if (chrome.runtime.lastError) return resolve(null);
+        resolve(res || null);
+      });
+    } catch (_) { resolve(null); }
+  });
+}
+
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function runHarvest(opts) {
+  if (harvest.running) return;
+  const { tzpSources = [] } = await chrome.storage.local.get('tzpSources');
+  const sources = tzpSources.filter((s) => s && s.url && s.on !== false);
+  if (!sources.length) return;
+  harvest = { running: true, index: 0, total: sources.length, current: '', added: 0, stop: false, windowId: null, errors: [] };
+  const { tzpHarvest = [] } = await chrome.storage.local.get('tzpHarvest');
+  const results = Array.isArray(tzpHarvest) ? tzpHarvest : [];
+  const known = new Set(results.map((r) => r.url));
+  let tabId = null;
+  try {
+    const win = await chrome.windows.create({ url: 'about:blank', focused: false, width: 1100, height: 900 });
+    harvest.windowId = win.id;
+    tabId = win.tabs[0].id;
+    for (let i = 0; i < sources.length && !harvest.stop; i++) {
+      const src = sources[i];
+      harvest.index = i + 1;
+      harvest.current = src.name || src.url;
+      await chrome.storage.local.set({ tzpForceOnUntil: Date.now() + 120000 });
+      await chrome.tabs.update(tabId, { url: src.url });
+      await waitTabComplete(tabId);
+      await sleepMs(3000);
+      let res = await tabMessage(tabId, { action: 'TZP_CLEAR' });
+      if (!res) {
+        try {
+          await chrome.scripting.insertCSS({ target: { tabId }, files: ['content/post-picker.css'] });
+          await chrome.scripting.executeScript({ target: { tabId }, files: ['content/post-picker.js'] });
+          await sleepMs(400);
+          res = await tabMessage(tabId, { action: 'TZP_CLEAR' });
+        } catch (_) {}
+      }
+      if (!res) { harvest.errors.push(`${harvest.current}: không nạp được trang`); continue; }
+      await tabMessage(tabId, { action: 'TZP_SCRAPE', ...opts });
+      const started = Date.now();
+      let state = null;
+      while (!harvest.stop && Date.now() - started < 6 * 60 * 1000) {
+        await sleepMs(1500);
+        const r = await tabMessage(tabId, { action: 'TZP_STATE' });
+        state = r && r.state;
+        if (state && state.job && !state.job.running) break;
+      }
+      if (harvest.stop) await tabMessage(tabId, { action: 'TZP_STOP' });
+      const items = (state && state.items) || [];
+      items.forEach((it) => {
+        if (known.has(it.url)) return;
+        known.add(it.url);
+        results.unshift({ ...it, source: src.name || src.url, at: Date.now() });
+        harvest.added++;
+      });
+      await chrome.storage.local.set({ tzpHarvest: results.slice(0, 1000) });
+    }
+  } catch (err) {
+    harvest.errors.push(err.message);
+  } finally {
+    harvest.running = false;
+    harvest.current = '';
+    if (harvest.windowId) chrome.windows.remove(harvest.windowId).catch(() => {});
+    harvest.windowId = null;
+  }
+}
+
 // Kiểm tra tình trạng kết nối Backend & Worker
 async function checkHealth() {
   const config = await getConfig();
@@ -298,7 +485,7 @@ async function autoSyncFacebookCookie() {
       fbLastHash: hash,
       fbLastSync: {
         at: Date.now(), ok: true, cUser: cookieData.userId,
-        message: count > 0 ? `Đã cập nhật ${count} kết nối` : 'Nick này chưa có trong ToolZutter',
+        message: count > 0 ? `Đã cập nhật ${count} kết nối` : 'Nick này chưa có trong PhuSocial',
       },
     });
     return { success: true, cUser: cookieData.userId, updatedCount: count };
@@ -391,7 +578,7 @@ async function syncFacebookCookie() {
     }
     return { success: false, message: (saved && saved.message) ? saved.message : 'Không lưu được kết nối' };
   } catch (err) {
-    return { success: false, message: `Không thể kết nối đến ToolZutter: ${err.message}` };
+    return { success: false, message: `Không thể kết nối đến PhuSocial: ${err.message}` };
   }
 }
 
@@ -435,7 +622,70 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 
   if (request.action === 'SEND_URLS_TO_QUEUE') {
-    sendUrlsToBackend(request.urls, request.options).then(sendResponse);
+    sendUrlsToBackend(request.urls, request.options).then((r) => {
+      if (r && r.success) rememberSent(Array.isArray(request.urls) ? request.urls : [request.urls], 'queue');
+      sendResponse(r);
+    });
+    return true;
+  }
+
+  if (request.action === 'SEND_URLS_TO_INBOX') {
+    sendUrlsToInbox(request.urls, request.laneId).then(sendResponse);
+    return true;
+  }
+
+  if (request.action === 'GET_LANES') {
+    backendFetch('/api/content-lanes', { method: 'GET' }).then((r) => {
+      const list = r.success && Array.isArray(r.data) ? r.data : [];
+      sendResponse({ success: r.success, message: r.message, lanes: list.map((l) => ({ id: l.id, name: l.name })) });
+    });
+    return true;
+  }
+
+  if (request.action === 'GET_SENT_URLS') {
+    syncSentFromInbox().catch(() => {}).finally(() => getSentMap().then((map) => sendResponse({ success: true, map })));
+    return true;
+  }
+
+  if (request.action === 'REMEMBER_SENT') {
+    rememberSent(request.urls, request.where || 'copy', request.fps).then(() => sendResponse({ success: true }));
+    return true;
+  }
+
+  if (request.action === 'AI_REWRITE') {
+    backendFetch('/api/threads/ai-rewrite', { method: 'POST', body: JSON.stringify({ content: request.content || '', mode: request.mode || 'REWRITE' }) })
+      .then((r) => sendResponse(r.success ? { success: true, content: (r.data && r.data.content) || '' } : r));
+    return true;
+  }
+
+  if (request.action === 'QUEUE_WITH_CAPTION') {
+    queueWithCaption(request.url, request.caption, request.publishNow).then(sendResponse);
+    return true;
+  }
+
+  if (request.action === 'HARVEST_START') {
+    runHarvest(request.opts || {});
+    sendResponse({ success: true });
+    return true;
+  }
+
+  if (request.action === 'HARVEST_STOP') {
+    harvest.stop = true;
+    sendResponse({ success: true });
+    return true;
+  }
+
+  if (request.action === 'HARVEST_STATE') {
+    chrome.storage.local.get('tzpHarvest').then((st) => sendResponse({
+      success: true,
+      state: { running: harvest.running, index: harvest.index, total: harvest.total, current: harvest.current, added: harvest.added, errors: harvest.errors },
+      results: st.tzpHarvest || []
+    }));
+    return true;
+  }
+
+  if (request.action === 'HARVEST_CLEAR') {
+    chrome.storage.local.set({ tzpHarvest: [] }).then(() => sendResponse({ success: true }));
     return true;
   }
 
@@ -513,4 +763,147 @@ chrome.runtime.onInstalled.addListener(async () => {
       }
     }
   } catch (_) {}
+});
+
+
+// ======================================================================= Menu chuột phải
+// Trên mọi trang: chuột phải vào 1 link (hoặc trang đang xem) → gửi vào Hộp bài / copy.
+function setupContextMenus() {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: 'ps-inbox-link', title: 'Gửi link này vào Hộp bài PhuSocial', contexts: ['link'] });
+    chrome.contextMenus.create({ id: 'ps-inbox-page', title: 'Gửi trang này vào Hộp bài PhuSocial', contexts: ['page', 'video', 'image'] });
+  });
+}
+chrome.runtime.onInstalled.addListener(setupContextMenus);
+chrome.runtime.onStartup.addListener(setupContextMenus);
+
+function flashBadge(text, color) {
+  chrome.action.setBadgeBackgroundColor({ color });
+  chrome.action.setBadgeText({ text });
+  setTimeout(() => chrome.action.setBadgeText({ text: '' }), 4000);
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  const url = info.menuItemId === 'ps-inbox-link' ? info.linkUrl : (tab && tab.url) || info.pageUrl;
+  if (!url || !/^https?:/.test(url)) return;
+  const { tzpLaneId } = await chrome.storage.local.get('tzpLaneId');
+  const r = await sendUrlsToInbox([url], tzpLaneId || null);
+  flashBadge(r.success ? 'OK' : 'LỖI', r.success ? '#30d158' : '#ff453a');
+});
+
+
+// ======================================================================= Tải ảnh / video của bài
+// Ảnh: tải thẳng link ảnh trên trang. Video: trên trang là luồng (blob) nên nhờ Worker lấy file gốc
+// theo link bài (/api/extract-video, chỉ đọc trang) rồi tải qua /api/download-video.
+const EXTRACT_SITES = /(^|\.)(facebook\.com|threads\.(com|net)|tiktok\.com|douyin\.com|instagram\.com)$/;
+
+function safeName(s, max = 40) {
+  return String(s || '').normalize('NFC').replace(/[\\/:*?"<>|#%{}~&\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) || 'bai';
+}
+
+function extOf(url, fallback) {
+  const m = String(url).split('?')[0].match(/\.(jpe?g|png|webp|gif|heic|mp4|mov|webm)$/i);
+  return m ? m[1].toLowerCase().replace('jpeg', 'jpg') : fallback;
+}
+
+function isVideoUrl(u) {
+  return /\.mp4|\.mov|\.webm|\.m3u8|video|mime_type=video|\/v\/t\d+\.\d+-2\//i.test(String(u));
+}
+
+function dl(url, filename) {
+  return new Promise((resolve) => {
+    chrome.downloads.download({ url, filename, saveAs: false, conflictAction: 'uniquify' }, (id) => {
+      resolve(chrome.runtime.lastError ? null : id);
+    });
+  });
+}
+
+async function extractMedia(postUrl) {
+  const config = await getConfig();
+  let cookieString = null;
+  if (/facebook\.com/.test(postUrl)) {
+    const c = await getFacebookCookies().catch(() => null);
+    if (c && c.success) cookieString = c.cookieString;
+  }
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 120000);
+  try {
+    const res = await fetch(`${config.workerUrl}/api/extract-video`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: postUrl, cookieString }),
+      signal: ctrl.signal
+    });
+    const data = await res.json();
+    return data && data.success ? data : { success: false, error: (data && data.error) || `HTTP ${res.status}` };
+  } catch (err) {
+    return { success: false, error: err.name === 'AbortError' ? 'Worker lấy video quá lâu' : `Không kết nối được Worker (${config.workerUrl})` };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+// post: { url, author, text, images[], video(bool), site }
+async function downloadPostMedia(post) {
+  const config = await getConfig();
+  const d = new Date();
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  let id = '';
+  try {
+    const u = new URL(post.url);
+    id = u.searchParams.get('v') || u.searchParams.get('story_fbid') || u.pathname.split('/').filter(Boolean).pop() || '';
+  } catch (_) {}
+  id = safeName(id || String(Date.now()), 40);
+  const folder = `PhuSocial/${day}/${safeName(post.author, 30)} - ${id.slice(-12)}`;
+
+  let images = Array.isArray(post.images) ? post.images.slice() : [];
+  let videos = [];
+  let videoError = '';
+  let host = '';
+  try { host = new URL(post.url).hostname; } catch (_) {}
+  // Cần Worker khi có video, hoặc album Facebook (trang chỉ hiện 4-5 ảnh đầu)
+  const wantExtract = EXTRACT_SITES.test(host) && (post.video || (/facebook\.com/.test(host) && images.length >= 4) || !images.length);
+  if (wantExtract && post.url) {
+    const ex = await extractMedia(post.url);
+    if (ex.success) {
+      const media = Array.isArray(ex.mediaUrls) && ex.mediaUrls.length ? ex.mediaUrls : (ex.videoUrl ? [ex.videoUrl] : []);
+      const exVideos = media.filter(isVideoUrl);
+      const exImages = media.filter((u) => !isVideoUrl(u));
+      if (exVideos.length) videos = exVideos;
+      else if (ex.videoUrl) videos = [ex.videoUrl];
+      if (exImages.length > images.length) images = exImages;
+      if (!post.text && ex.content) post.text = ex.content;
+    } else if (post.video) {
+      videoError = ex.error || 'không lấy được video';
+    }
+  } else if (post.video && !EXTRACT_SITES.test(host)) {
+    videoError = 'chưa hỗ trợ tải video trên trang này';
+  }
+
+  // X: lấy ảnh gốc thay vì bản thu nhỏ
+  images = images.map((u) => (/pbs\.twimg\.com\/media\//.test(u) ? u.replace(/([?&]name=)\w+/, '$1orig') : u));
+  let okImages = 0;
+  let okVideos = 0;
+  for (let i = 0; i < images.length; i++) {
+    if (await dl(images[i], `${folder}/anh-${String(i + 1).padStart(2, '0')}.${extOf(images[i], 'jpg')}`)) okImages++;
+  }
+  for (let i = 0; i < videos.length; i++) {
+    const v = videos[i];
+    const src = /^https?:\/\/(localhost|127\.0\.0\.1)/.test(v) ? v
+      : `${config.workerUrl}/api/download-video?url=${encodeURIComponent(v)}&filename=video-${i + 1}`;
+    if (await dl(src, `${folder}/video-${i + 1}.mp4`)) okVideos++;
+  }
+  if (post.text) {
+    const body = `${post.text}\n\nNguồn: ${post.url || ''}\n`;
+    await dl('data:text/plain;charset=utf-8,' + encodeURIComponent('﻿' + body), `${folder}/noi-dung.txt`);
+  }
+  return { success: true, folder, images: okImages, videos: okVideos, videoError };
+}
+
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === 'DOWNLOAD_POST_MEDIA') {
+    downloadPostMedia(request.post || {}).then(sendResponse).catch((e) => sendResponse({ success: false, message: e.message }));
+    return true;
+  }
+  return false;
 });
