@@ -2,7 +2,7 @@
 
 Tick chọn, cào, tìm và tải bài trên **Facebook, Threads, TikTok, Douyin, Reddit, X, Instagram, YouTube**; gửi bài vào Hộp bài / hàng đợi PhuSocial; tự đồng bộ cookie Facebook và Threads.
 
-Bản hiện tại: **2.1.1**.
+Bản hiện tại: **2.1.2**.
 
 ---
 
@@ -60,5 +60,6 @@ Trong PhuSocial: **Tăng tương tác → Tương tác từng Page** → quét, 
 
 - Facebook không có nhãn "+…/giờ" (không đọc được giờ đăng chính xác); số cảm xúc đôi khi không đọc được, khi đó bài không bị loại vì mức lọc.
 - Tải nhiều bài một lần mà lâu thì Chrome có thể không cho copy nội dung; nội dung vẫn có trong `noi-dung.txt` của từng bài.
-- Chrome bật "Hỏi vị trí lưu từng tệp" sẽ hỏi từng file khi tải: tắt trong Cài đặt → Tệp đã tải xuống.
+- Chrome bật "Hỏi vị trí lưu từng tệp" sẽ hiện hộp Save cho từng file và chỉ lưu khi bấm Save (tải trông như rất lâu): tắt bằng nút "Mở cài đặt tải xuống của Chrome" trong popup → Tài khoản.
+- Video lấy qua Worker mất khoảng 5–10 giây mỗi bài; ảnh tải trước, không chờ video; tải nhiều bài thì chạy 2 bài cùng lúc.
 - Danh sách "Đã lấy" lưu trong Chrome máy này (tối đa 6000 link gần nhất).

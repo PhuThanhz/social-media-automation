@@ -930,8 +930,28 @@
       text: card ? fullText(card) : item.fullText || item.text || '',
       images: media.images && media.images.length ? media.images : item.images || [],
       video: media.video || !!item.video,
+      videoPage: card ? videoPageOf(card) : '',
       site: SITE,
     };
+  }
+
+  // Link riêng của video/reel trong bài (Worker lấy video từ link này nhanh hơn link bài nhóm)
+  function videoPageOf(card) {
+    if (!IS_FB) return '';
+    const a = Array.from(card.querySelectorAll('a[href*="/reel/"], a[href*="/videos/"], a[href*="/watch/?v="], a[href*="/watch?v="]'))
+      .find((x) => !x.closest('[role="article"]'));
+    if (!a) {
+      // Video đăng thẳng vào nhóm/Page không có link riêng, nhưng thẻ video mang data-video-id
+      const vid = Array.from(card.querySelectorAll('[data-video-id]')).find((x) => !x.closest('[role="article"]'));
+      const id = vid && vid.getAttribute('data-video-id');
+      return id && /^\d+$/.test(id) ? `https://www.facebook.com/watch/?v=${id}` : '';
+    }
+    try {
+      const u = new URL(a.getAttribute('href'), location.origin);
+      u.host = 'www.facebook.com';
+      const v = u.searchParams.get('v');
+      return v ? `https://www.facebook.com/watch/?v=${v}` : `https://www.facebook.com${u.pathname}`;
+    } catch (_) { return ''; }
   }
 
   function dlSummary(r) {
@@ -955,7 +975,7 @@
       if (!post.url && box.__tzpItem) post.url = box.__tzpItem.url;
       // Copy ngay (trình duyệt chỉ cho copy ngay sau cú bấm)
       const copied = post.text ? await copyText(post.text) : false;
-      setStatus(`${copied ? 'Đã copy nội dung. ' : ''}Đang tải ảnh/video${post.video ? ' (video cần vài chục giây)' : ''}…`);
+      setStatus(`${copied ? 'Đã copy nội dung. ' : ''}${post.video ? 'Đang lấy video gốc (khoảng 5–10 giây)…' : 'Đang tải ảnh…'}`);
       const r = await new Promise((resolve) => {
         try { chrome.runtime.sendMessage({ action: 'DOWNLOAD_POST_MEDIA', post }, (res) => resolve(chrome.runtime.lastError ? null : res)); }
         catch (_) { resolve(null); }
@@ -980,15 +1000,21 @@
     }
     const allText = posts.map((p, i) => `${i + 1}. ${p.text || ''}\n${p.url}`).join('\n\n');
     const copied = await copyText(allText);
-    let img = 0, vid = 0, errs = 0;
-    for (let i = 0; i < posts.length; i++) {
-      setStatus(`${copied ? 'Đã copy nội dung. ' : ''}Đang tải bài ${i + 1}/${posts.length}…`);
-      const r = await new Promise((resolve) => {
-        try { chrome.runtime.sendMessage({ action: 'DOWNLOAD_POST_MEDIA', post: posts[i] }, (res) => resolve(chrome.runtime.lastError ? null : res)); }
-        catch (_) { resolve(null); }
-      });
-      if (r && r.success) { img += r.images; vid += r.videos; if (r.videoError) errs++; } else errs++;
-    }
+    let img = 0, vid = 0, errs = 0, done = 0, next = 0;
+    const worker = async () => {
+      while (next < posts.length) {
+        const post = posts[next++];
+        const r = await new Promise((resolve) => {
+          try { chrome.runtime.sendMessage({ action: 'DOWNLOAD_POST_MEDIA', post }, (res) => resolve(chrome.runtime.lastError ? null : res)); }
+          catch (_) { resolve(null); }
+        });
+        if (r && r.success) { img += r.images; vid += r.videos; if (r.videoError) errs++; } else errs++;
+        done++;
+        setStatus(`${copied ? 'Đã copy nội dung. ' : ''}Đã tải ${done}/${posts.length} bài…`);
+      }
+    };
+    setStatus(`${copied ? 'Đã copy nội dung. ' : ''}Đang tải ${posts.length} bài (2 bài cùng lúc)…`);
+    await Promise.all([worker(), worker()]);
     setStatus(`Đã tải ${posts.length} bài: ${img} ảnh, ${vid} video vào Downloads/PhuSocial${copied ? '; nội dung đã copy' : ''}.${errs ? ` ${errs} bài lỗi video.` : ''}`, errs ? 'warn' : 'ok');
   }
 

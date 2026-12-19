@@ -860,11 +860,29 @@ async function downloadPostMedia(post) {
   let videos = [];
   let videoError = '';
   let host = '';
-  try { host = new URL(post.url).hostname; } catch (_) {}
-  // Cần Worker khi có video, hoặc album Facebook (trang chỉ hiện 4-5 ảnh đầu)
-  const wantExtract = EXTRACT_SITES.test(host) && (post.video || (/facebook\.com/.test(host) && images.length >= 4) || !images.length);
-  if (wantExtract && post.url) {
-    const ex = await extractMedia(post.url);
+  try { host = new URL(post.url || post.videoPage).hostname; } catch (_) {}
+  const fixTw = (u) => (/pbs\.twimg\.com\/media\//.test(u) ? u.replace(/([?&]name=)\w+/, '$1orig') : u);
+  let okImages = 0;
+  let okVideos = 0;
+  const saved = new Set();
+  const saveImages = async (list) => {
+    for (const u of list.map(fixTw)) {
+      if (saved.has(u)) continue;
+      saved.add(u);
+      if (await dl(u, `${folder}/anh-${String(saved.size).padStart(2, '0')}.${extOf(u, 'jpg')}`)) okImages++;
+    }
+  };
+
+  // Ảnh trên trang: tải ngay, không chờ video
+  const albumMaybeMore = /facebook\.com/.test(host) && images.length >= 4;
+  if (!albumMaybeMore) await saveImages(images);
+
+  // Cần Worker khi có video, album Facebook (trang chỉ hiện 4-5 ảnh đầu) hoặc chưa thấy ảnh nào
+  const wantExtract = EXTRACT_SITES.test(host) && (post.video || albumMaybeMore || !images.length);
+  if (wantExtract && (post.videoPage || post.url)) {
+    // Có link reel/video riêng thì dùng (nhanh hơn link bài trong nhóm), lỗi thì thử link bài
+    let ex = await extractMedia(post.video && post.videoPage ? post.videoPage : post.url);
+    if (!ex.success && post.video && post.videoPage && post.url && post.url !== post.videoPage) ex = await extractMedia(post.url);
     if (ex.success) {
       const media = Array.isArray(ex.mediaUrls) && ex.mediaUrls.length ? ex.mediaUrls : (ex.videoUrl ? [ex.videoUrl] : []);
       const exVideos = media.filter(isVideoUrl);
@@ -879,14 +897,8 @@ async function downloadPostMedia(post) {
   } else if (post.video && !EXTRACT_SITES.test(host)) {
     videoError = 'chưa hỗ trợ tải video trên trang này';
   }
+  await saveImages(images);
 
-  // X: lấy ảnh gốc thay vì bản thu nhỏ
-  images = images.map((u) => (/pbs\.twimg\.com\/media\//.test(u) ? u.replace(/([?&]name=)\w+/, '$1orig') : u));
-  let okImages = 0;
-  let okVideos = 0;
-  for (let i = 0; i < images.length; i++) {
-    if (await dl(images[i], `${folder}/anh-${String(i + 1).padStart(2, '0')}.${extOf(images[i], 'jpg')}`)) okImages++;
-  }
   for (let i = 0; i < videos.length; i++) {
     const v = videos[i];
     const src = /^https?:\/\/(localhost|127\.0\.0\.1)/.test(v) ? v

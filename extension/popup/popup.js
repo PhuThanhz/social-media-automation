@@ -360,6 +360,7 @@ function initPick() {
   $('open-threads').addEventListener('click', () => chrome.tabs.create({ url: 'https://www.threads.com/' }));
   chrome.storage.local.get('psShowOldButtons').then((d) => { $('old-buttons').checked = !!d.psShowOldButtons; });
   $('old-buttons').addEventListener('change', (e) => chrome.storage.local.set({ psShowOldButtons: e.target.checked }));
+  $('open-dl-settings').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://settings/downloads' }));
   chrome.storage.local.get('tzpLikeOnTick').then((d) => { $('like-toggle').checked = !!d.tzpLikeOnTick; });
   $('like-toggle').addEventListener('change', (e) => {
     chrome.storage.local.set({ tzpLikeOnTick: e.target.checked });
