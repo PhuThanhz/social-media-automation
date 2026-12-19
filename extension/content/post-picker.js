@@ -713,6 +713,8 @@
       const st = seenText(seen);
       parts.push(`<span class="tzp-tag tzp-tag-seen" title="Đã ${st.where} ngày ${st.day}">Đã lấy ${st.day}</span>`);
     }
+    if (box.__tzpLike === 'ok') parts.push('<span class="tzp-tag tzp-tag-liked" title="Đã bấm Thích bài này">Đã thích</span>');
+    else if (box.__tzpLike === 'fail') parts.push('<span class="tzp-tag tzp-tag-likefail" title="Chưa thích được — bỏ tick rồi tick lại để thử lần nữa">Chưa thích được</span>');
     if (perHour != null && perHour > 0) {
       const isView = box.__tzpUnit === 'view';
       const hotV = isView ? perHour >= hotThreshold * 20 : hot;
@@ -817,8 +819,11 @@
     if (IS_FB) {
       const btns = Array.from(card.querySelectorAll('[role="button"][aria-label]')).filter(notComment);
       const label = (b) => (b.getAttribute('aria-label') || '').trim();
-      if (btns.some((b) => /^(Gỡ|Xoá|Xóa|Remove|Unlike|Thay đổi cảm xúc|Change reaction)/i.test(label(b)))) return { liked: true };
-      const btn = btns.find((b) => /^(Bày tỏ cảm xúc Thích|Thích$|Like$|React Like|Like this)/i.test(label(b)));
+      // Đã thích: "Remove Like from…", "Change Like reaction on…", "Gỡ Thích…", "Thay đổi cảm xúc…"
+      if (btns.some((b) => /^(Gỡ|Xoá|Xóa|Bỏ thích|Remove|Unlike|Thay đổi cảm xúc|Change .*reaction)/i.test(label(b)))) return { liked: true };
+      // Chưa thích: "React with Like to…" (EN mới), "Bày tỏ cảm xúc Thích…", "Thích", "Like".
+      // Không lấy "React to…"/"Bày tỏ cảm xúc với…" (mở bảng cảm xúc) và "Like: 102 people" (số đếm).
+      const btn = btns.find((b) => /^(React with Like|React Like|Bày tỏ cảm xúc Thích|Thích( bài viết|$)|Like( this|$))/i.test(label(b)));
       return { liked: false, btn };
     }
     if (IS_THREADS) {
@@ -840,12 +845,21 @@
     const likedKey = box.dataset.key || '';
     if (likedKey && likedKeys.has(likedKey)) return;
     const st = likeState(box.__tzpCard);
-    if (st.liked) { setStatus('Đã chọn. Bài này bạn đã thích từ trước.', 'ok'); return; }
-    if (!st.btn) { setStatus('Đã chọn, nhưng không tìm thấy nút Thích của bài này.', 'warn'); return; }
+    const mark = (s) => { box.__tzpLike = s; paintBadge(box); };
+    if (st.liked) { mark('ok'); setStatus('Đã chọn. Bài này bạn đã thích từ trước.', 'ok'); return; }
+    if (!st.btn) { mark('fail'); setStatus('Đã chọn, nhưng KHÔNG tìm thấy nút Thích của bài này — chưa thích.', 'warn'); return; }
     if (likedKey) likedKeys.add(likedKey);
     st.btn.click();
-    await sleep(700);
-    setStatus(likeState(box.__tzpCard).liked ? 'Đã chọn và bấm Thích bài này.' : 'Đã chọn và bấm Thích (chưa thấy Facebook xác nhận).', 'ok');
+    // Chờ Facebook đổi nút sang "Gỡ Thích" (tối đa ~3 giây). Không bấm lại tự động vì
+    // nếu Facebook đã nhận mà chậm hiện, bấm lần 2 sẽ thành bỏ thích.
+    for (let i = 0; i < 12; i++) {
+      await sleep(250);
+      if (likeState(box.__tzpCard).liked) { mark('ok'); setStatus('Đã chọn và bấm Thích bài này.', 'ok'); return; }
+    }
+    // Chưa xác nhận: cho phép tick lại để thử lần nữa
+    if (likedKey) likedKeys.delete(likedKey);
+    mark('fail');
+    setStatus('Đã chọn nhưng Facebook CHƯA ghi nhận lượt Thích. Bỏ tick rồi tick lại để thử lần nữa.', 'warn');
   }
 
   async function runMany(boxes, turnOn) {

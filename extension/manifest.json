@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PhuSocial - Lấy bài đa nền tảng",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "description": "Tick chọn, cào và tìm bài trên Facebook, Threads, TikTok, Douyin, Reddit, X, Instagram, YouTube; gửi vào Hộp bài PhuSocial, tự đồng bộ cookie Facebook & Threads.",
   "permissions": [
     "activeTab",
