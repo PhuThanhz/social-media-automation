@@ -34,6 +34,30 @@ async function copyText(text) {
   }
 }
 
+const DEFAULT_APP_URL = 'http://localhost:3000';
+
+/**
+ * Mở trang Đăng tự động của PhuSocial (bản web) với ô "Dán link cào bài" điền sẵn các link.
+ * Link đi trong phần #paste= của địa chỉ (không gửi lên server). Đang có tab PhuSocial thì dùng lại tab đó.
+ */
+async function openInApp(urls) {
+  const list = (urls || []).filter(Boolean);
+  if (!list.length) return false;
+  const { appUrl } = await chrome.storage.local.get(['appUrl']);
+  const base = (appUrl || DEFAULT_APP_URL).replace(/\/+$/, '');
+  const target = `${base}/dashboard/playwright#paste=${encodeURIComponent(list.join('\n'))}`;
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({ url: `${base}/*` }); } catch (_) { tabs = []; }
+  const tab = tabs.find((t) => (t.url || '').includes('/dashboard/playwright')) || tabs[0];
+  if (tab) {
+    await chrome.tabs.update(tab.id, { url: target, active: true });
+    if (tab.windowId != null) chrome.windows.update(tab.windowId, { focused: true });
+  } else {
+    await chrome.tabs.create({ url: target, active: true });
+  }
+  return true;
+}
+
 function bg(message) {
   return new Promise((resolve) => {
     try {
@@ -187,7 +211,7 @@ function renderState(state) {
     }
   }
   const has = items.length > 0;
-  ['act-copy', 'act-csv', 'act-inbox', 'act-queue', 'act-copy-full'].forEach((id) => { $(id).disabled = !has; });
+  ['act-copy', 'act-open', 'act-csv', 'act-inbox', 'act-queue', 'act-copy-full'].forEach((id) => { $(id).disabled = !has; });
 }
 
 async function refreshState() {
@@ -420,6 +444,12 @@ function initPick() {
     toPage({ action: 'TZP_SENT', urls, where: 'copy' });
     toast(`Đã copy ${urls.length} link.`);
   });
+  $('act-open').addEventListener('click', async () => {
+    const urls = selectedUrls();
+    if (!urls.length) return;
+    await openInApp(urls);
+    toPage({ action: 'TZP_SENT', urls, where: 'app' });
+  });
   $('act-csv').addEventListener('click', async () => {
     await toPage({ action: 'TZP_CSV' });
     toast('Đã tải file CSV (xem thư mục Tải về).');
@@ -629,6 +659,11 @@ function initSources() {
     bg({ action: 'REMEMBER_SENT', urls: harvestResults.map((r) => r.url), where: 'copy' });
     toast(`Đã copy ${harvestResults.length} link.`);
   });
+  $('hv-open').addEventListener('click', async () => {
+    if (!harvestResults.length) return;
+    await openInApp(harvestResults.map((r) => r.url));
+    bg({ action: 'REMEMBER_SENT', urls: harvestResults.map((r) => r.url), where: 'app' });
+  });
   $('hv-inbox').addEventListener('click', () => sendInbox(harvestResults.map((r) => r.url), $('hv-inbox')));
   $('hv-clear').addEventListener('click', async () => {
     await bg({ action: 'HARVEST_CLEAR' });
@@ -657,6 +692,11 @@ function initCollected() {
     if (!list.length) return;
     await copyText(list.map((i) => i.url).join('\n'));
     toast(`Đã copy ${list.length} link.`);
+  });
+  $('col-open').addEventListener('click', async () => {
+    const list = await loadCollected();
+    if (!list.length) return;
+    await openInApp(list.map((i) => i.url));
   });
   $('col-inbox').addEventListener('click', async () => {
     const list = await loadCollected();

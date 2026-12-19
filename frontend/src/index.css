@@ -16598,7 +16598,8 @@ body .dashboard-shell .vh-page .bg-slate-900\/60 {
 .ch-lane-bar { row-gap: 8px !important; }
 
 /* Modal (Dec 7): nền gần đặc + kính mờ 1 lớp — trước đây 80% trong suốt, không blur nên chữ trang dưới lộ qua. */
-body .ant-modal-root .ant-modal-mask { background: rgba(2, 6, 14, .62) !important; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+/* Dec 19: lớp phủ sau hộp thoại nhẹ lại — .62 làm nền phía sau tối thui (người dùng phàn nàn) */
+body .ant-modal-root .ant-modal-mask { background: rgba(2, 6, 14, .32) !important; backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
 body .ant-modal .ant-modal-container {
   background: rgba(17, 24, 38, .97) !important;
   backdrop-filter: blur(24px) saturate(140%);
@@ -18642,7 +18643,75 @@ body .dashboard-shell .poster-section-heading .poster-step-number { display: non
 .nc-lib-photo { position: absolute; left: 0; width: 100%; object-fit: cover; }
 .nc-lib-frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
 .nc-lib-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 500; color: #e2e8f0; padding: 0 2px; line-height: 20px; }
+/* Theo Trang: 1 Trang nằm ở nhiều Via → mở ra xem Via nào đăng được (Dec 19) */
+.ap-mode { display: flex; gap: 4px; flex: 1; min-width: 0; }
+.ap-bar-sub { padding-top: 6px; }
+.ap-page-head { padding-left: 12px; }
+.ap-page-toggle { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ap-page-toggle .anticon { font-size: 9px; color: rgba(235,235,245,.4); flex: none; }
+.ap-page-stat { font-size: 11.5px; color: rgba(48,209,88,.8); flex: none; white-space: nowrap; }
+.ap-page-stat.is-warn { color: #ffb340; }
+.ap-page-stat.is-bad { color: #ff6961; }
+.ap-via-name { font-size: 11.5px; color: rgba(235,235,245,.45); flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-page-vias { margin: 0 12px 4px 34px; border-left: 1px solid rgba(255,255,255,.1); }
+.ap-via-row { padding-left: 14px; }
+.ap-health { font-size: 11px; flex: none; color: rgba(48,209,88,.85); }
+.ap-health.is-expired { color: #ff6961; }
+.ap-health.is-paused { color: #ffb340; }
+.ap-health.is-unverified { color: #ffb340; }
+.ap-health.is-noaccess { color: #ff6961; }
+.ap-page-hint.is-warn { color: rgba(255,179,64,.8); }
+.ap-page-hint { padding: 4px 14px 6px; font-size: 11.5px; color: rgba(235,235,245,.42); line-height: 1.45; }
+/* Dec 19: tab "Theo Trang / Theo Via" không bị ô tìm kiếm đè; tiêu đề dính che kín dòng cuộn phía sau */
+.ap-bar { flex-wrap: wrap; }
+.ap-mode { flex: 1 1 auto; min-width: max-content; }
+.ap-search.ant-input-affix-wrapper { flex: 1 1 160px; width: auto; min-width: 140px; max-width: 240px; }
+.ap-list { isolation: isolate; }
+.ap-group-head { top: -4px; z-index: 5; background: #0c1422; box-shadow: 0 1px 0 rgba(255,255,255,.06); }
 .nc-lib-dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+/* Dec 19 (sau): 1 danh sách Trang A→Z, chữ cái đầu nhóm, Via chọn ngay trên dòng; lọc Via bằng Segmented */
+.ap-summary-actions .ant-btn-link { padding: 0 4px; height: auto; font-size: 12.5px; }
+.ap-summary-actions .ap-clear.ant-btn-link { color: rgba(235,235,245,.45); }
+.ap-summary-actions .ap-clear.ant-btn-link:hover { color: #ff6961; }
+.ap-filter.ant-segmented { background: rgba(255,255,255,.05); max-width: 100%; }
+.ap-filter .ant-segmented-group { flex-wrap: wrap; }
+.ap-filter .ant-segmented-item-label { font-size: 12px; padding: 0 8px; }
+.ap-all { display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: 12.5px; color: rgba(235,235,245,.75); border-bottom: 1px solid rgba(255,255,255,.06); cursor: pointer; }
+.ap-all .ap-muted { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ap-list { max-height: 340px; padding: 0 0 6px; }
+.ap-letter { position: sticky; top: 0; z-index: 2; padding: 6px 12px 3px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: rgba(235,235,245,.4); background: #0c1422; }
+.ap-item { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 2px 12px; border-radius: 0; }
+.ap-item:hover { background: rgba(255,255,255,.04); }
+.ap-item.is-on { background: rgba(10,132,255,.08); }
+.ap-item.is-dim { opacity: .55; }
+.ap-item > .ant-checkbox-wrapper { flex: 1 1 auto; min-width: 0; color: rgba(245,245,247,.9); font-size: 13px; }
+.ap-item > .ant-checkbox-wrapper > span:last-child { min-width: 0; overflow: hidden; display: flex; }
+.ap-item { align-items: flex-start; padding: 6px 12px; }
+.ap-item > .ant-checkbox-wrapper { flex: none; margin-top: 1px; }
+.ap-item-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ap-item-main > .ap-name { color: rgba(245,245,247,.92); font-size: 13px; line-height: 20px; cursor: pointer; white-space: normal; overflow: visible; }
+.ap-item-vias { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-left: -7px; }
+.ap-item > .ap-quota { margin-top: 2px; }
+.ap-via-pick.ant-btn { height: 22px; padding: 0 7px; font-size: 11.5px; color: rgba(235,235,245,.5); border: 1px solid transparent; border-radius: 6px; }
+.ap-via-pick.ant-btn:hover { color: rgba(245,245,247,.9); background: rgba(255,255,255,.06) !important; }
+.ap-via-pick.is-on.ant-btn { color: #64d2ff; border-color: rgba(100,210,255,.4); background: rgba(100,210,255,.08); }
+.ap-via-pick em { font-style: normal; margin-left: 4px; color: #ffb340; }
+.ap-via-pick.is-expired em, .ap-via-pick.is-noaccess em { color: #ff6961; }
+.ap-item-note { font-size: 11px; color: #ffb340; flex: none; }
+.ap-foot { padding: 6px 12px 8px; font-size: 11.5px; color: rgba(235,235,245,.4); border-top: 1px solid rgba(255,255,255,.06); }
+/* Hộp lớn "Mở rộng": 2 cột, cao gần hết màn hình, chữ cái đầu nhóm trải hết hàng */
+.ap-modal .ant-modal-body { padding: 0; }
+.ap-panel.is-big { border-top: 0; }
+.ap-panel.is-big .ap-bar { padding: 4px 0 12px; }
+.ap-panel.is-big .ap-search.ant-input-affix-wrapper { max-width: 320px; }
+.ap-panel.is-big .ap-all { padding: 8px 4px; }
+.ap-panel.is-big .ap-list { max-height: calc(100vh - 300px); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-content: start; }
+.ap-panel.is-big .ap-letter { grid-column: 1 / -1; padding-left: 4px; }
+.ap-panel.is-big .ap-item { padding-left: 4px; padding-right: 8px; border-radius: 8px; }
+.ap-panel.is-big .ap-foot { padding: 8px 4px 0; }
+.ap-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ap-modal-foot > span:last-child { display: flex; gap: 8px; }
+@media (max-width: 720px) { .ap-panel.is-big .ap-list { grid-template-columns: 1fr; } }
 .nc-lib-del { margin-left: auto; width: 20px !important; min-width: 20px !important; height: 20px !important; padding: 0 !important; color: #64748b !important; opacity: 0; transition: opacity .15s; }
 .nc-lib-item:hover .nc-lib-del { opacity: 1; }
 .nc-lib-del:hover { color: #f87171 !important; }

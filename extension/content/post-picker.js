@@ -67,7 +67,7 @@
     return (fp && sentFp[fp]) || null;
   }
 
-  const WHERE_LABEL = { inbox: 'gửi Hộp bài', queue: 'đưa vào hàng đợi', copy: 'copy link' };
+  const WHERE_LABEL = { inbox: 'gửi Hộp bài', queue: 'đưa vào hàng đợi', copy: 'copy link', app: 'mở trong PhuSocial' };
   function seenText(e) {
     const d = new Date(e.at || Date.now());
     const day = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -214,6 +214,16 @@
       while (el && el.parentElement !== feed) el = el.parentElement;
       if (el && !fbTooBig(el)) return el;
     }
+    // Trang Fanpage/trang cá nhân (12/2026): không có [role=feed]. Bài nằm trong danh sách "ảo hoá" — mỗi bài
+    // có 1 khối [data-virtualized], bài xa màn hình bị làm rỗng nên thường chỉ 1–2 bài có nút "…". Leo theo
+    // số nút như cũ sẽ lên tới khung cả trang (gồm cột Giới thiệu) → ô tick nằm cột trái, link sai.
+    // Khung bài = tổ tiên của khối ảo hoá ngay dưới danh sách (cha có ≥3 con).
+    const virt = menu.closest('[data-virtualized]');
+    if (virt) {
+      let el = virt;
+      while (el.parentElement && el.parentElement !== document.body && el.parentElement.children.length < 3) el = el.parentElement;
+      if (el.parentElement && el.parentElement !== document.body && !fbTooBig(el)) return el;
+    }
     let el = menu;
     let card = null;
     for (let i = 0; el && el !== document.body && i < 40; i++, el = el.parentElement) {
@@ -292,10 +302,11 @@
       .slice(0, 4);
   }
 
-  async function fbResolveUrl(card) {
+  // attempt > 1 khi cào tự động thử lại bài chưa tải xong: chờ lâu hơn để Facebook kịp gắn link mốc thời gian
+  async function fbResolveUrl(card, attempt = 1) {
     const cands = fbHiddenAnchors(card);
     cands.forEach(hover);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 6 + (attempt - 1) * 6; i++) {
       await sleep(150);
       for (const a of cands) {
         const n = fbNormalize(a.getAttribute('href') || '');
@@ -306,6 +317,9 @@
       }
     }
     cands.forEach(unhover);
+    // Không rê ra link: chỉ lấy link tĩnh khi khung KHÔNG chứa bài lồng (bài chia sẻ lại) — nếu không,
+    // link đầu tiên thường là của bài gốc bên trong → lấy nhầm bài. Trả null để vòng cào thử lại sau.
+    if (fbCountMenus(card, false) > 1) return null;
     return fbFindStaticLink(card);
   }
 
@@ -372,7 +386,7 @@
     },
     async resolve(box) {
       const card = box.__tzpCard;
-      const url = await fbResolveUrl(card);
+      const url = await fbResolveUrl(card, box.__tzpTry || 1);
       if (!url) return null;
       return enrich({ url, username: fbAuthor(card), text: shorten(fbText(card)), time: '', ...fbCounts(card) }, card);
     },
@@ -813,7 +827,22 @@
   // hay cào tự động, để không bấm thích hàng loạt.
   let likeOnTick = false;
   const likedKeys = new Set();
+  // Facebook chặn thao tác vì nghi spam ("Giờ bạn chưa dùng được tính năng này" / "You can't use this
+  // feature right now"): ngừng bấm Thích LIKE_BLOCK_MS để không làm nick bị phạt nặng hơn.
+  const LIKE_BLOCK_MS = 6 * 3600e3;
+  let likeBlockedUntil = 0;
+  const FB_BLOCK_RE = /chưa dùng được tính năng này|giới hạn tần suất|can'?t use this feature|limit how often|bị chặn tạm thời|temporarily blocked/i;
+  function fbBlockDialog() {
+    if (!IS_FB) return null;
+    return Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"]'))
+      .find((d) => FB_BLOCK_RE.test((d.innerText || '').slice(0, 600))) || null;
+  }
+  function blockedText() {
+    const t = new Date(likeBlockedUntil);
+    return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+  }
 
+  const FB_MENU_RE = /^(Hành động|Actions for this post)/i;
   function likeState(card) {
     const notComment = (b) => !b.closest('[role="article"]') && !b.closest('.tzp-check, .tzp-bar');
     if (IS_FB) {
@@ -823,7 +852,14 @@
       if (btns.some((b) => /^(Gỡ|Xoá|Xóa|Bỏ thích|Remove|Unlike|Thay đổi cảm xúc|Change .*reaction)/i.test(label(b)))) return { liked: true };
       // Chưa thích: "React with Like to…" (EN mới), "Bày tỏ cảm xúc Thích…", "Thích", "Like".
       // Không lấy "React to…"/"Bày tỏ cảm xúc với…" (mở bảng cảm xúc) và "Like: 102 people" (số đếm).
-      const btn = btns.find((b) => /^(React with Like|React Like|Bày tỏ cảm xúc Thích|Thích( bài viết|$)|Like( this|$))/i.test(label(b)));
+      let btn = btns.find((b) => /^(React with Like|React Like|Bày tỏ cảm xúc Thích|Thích( bài viết|$)|Like( this|$))/i.test(label(b)));
+      // Không khớp chữ (Facebook tiếng Việt đổi nhãn): nút Thích luôn đứng ngay trước nút mở bảng cảm xúc
+      // ("React to…" / "Bày tỏ cảm xúc với…") trên thanh hành động của bài. Bỏ qua nút đếm ("Like: 65 people").
+      if (!btn) {
+        const picker = btns.findIndex((b) => /^(React to|Bày tỏ cảm xúc (với|về))/i.test(label(b)));
+        const prev = picker > 0 ? btns[picker - 1] : null;
+        if (prev && !/[:：]\s*\d/.test(label(prev)) && !FB_MENU_RE.test(label(prev))) btn = prev;
+      }
       return { liked: false, btn };
     }
     if (IS_THREADS) {
@@ -844,8 +880,13 @@
     // Mỗi bài chỉ bấm 1 lần (bấm lần 2 sẽ thành bỏ thích)
     const likedKey = box.dataset.key || '';
     if (likedKey && likedKeys.has(likedKey)) return;
-    const st = likeState(box.__tzpCard);
     const mark = (s) => { box.__tzpLike = s; paintBadge(box); };
+    if (likeBlockedUntil > Date.now()) {
+      mark('fail');
+      setStatus(`Đã chọn, KHÔNG bấm Thích: Facebook đang chặn thao tác của nick này (nghi spam). Tự thử lại sau ${blockedText()}.`, 'warn');
+      return;
+    }
+    const st = likeState(box.__tzpCard);
     if (st.liked) { mark('ok'); setStatus('Đã chọn. Bài này bạn đã thích từ trước.', 'ok'); return; }
     if (!st.btn) { mark('fail'); setStatus('Đã chọn, nhưng KHÔNG tìm thấy nút Thích của bài này — chưa thích.', 'warn'); return; }
     if (likedKey) likedKeys.add(likedKey);
@@ -854,7 +895,19 @@
     // nếu Facebook đã nhận mà chậm hiện, bấm lần 2 sẽ thành bỏ thích.
     for (let i = 0; i < 12; i++) {
       await sleep(250);
-      if (likeState(box.__tzpCard).liked) { mark('ok'); setStatus('Đã chọn và bấm Thích bài này.', 'ok'); return; }
+      if (fbBlockDialog()) {
+        likeBlockedUntil = Date.now() + LIKE_BLOCK_MS;
+        try { chrome.storage.local.set({ tzpLikeBlockedUntil: likeBlockedUntil }); } catch (_) {}
+        mark('fail');
+        setStatus(`Facebook CHẶN lượt Thích (giới hạn tần suất, nghi spam). Tạm ngừng bấm Thích tới ${blockedText()} — đừng bấm tay liên tục.`, 'warn');
+        return;
+      }
+      if (likeState(box.__tzpCard).liked) {
+        // Facebook hay hiện "đã thích" trước rồi mới bật hộp chặn và gỡ lượt thích → chờ thêm rồi mới xác nhận
+        await sleep(1500);
+        if (!fbBlockDialog() && likeState(box.__tzpCard).liked) { mark('ok'); setStatus('Đã chọn và bấm Thích bài này.', 'ok'); return; }
+        continue;
+      }
     }
     // Chưa xác nhận: cho phép tick lại để thử lần nữa
     if (likedKey) likedKeys.delete(likedKey);
@@ -1286,14 +1339,39 @@
     if (!modeOn) setMode(true);
     job = { running: true, step: 0, total: scrolls, added: 0, skipped: 0, failed: 0, stop: false };
     if (stopBtn) stopBtn.style.display = '';
+    // Bài chưa lấy được link (Facebook chưa tải xong khung bài) được thử lại tối đa MAX_TRY lần ở các lượt
+    // sau, chờ lâu hơn — chỉ khi bài còn gần màn hình. KHÔNG cuộn ngược về bài lỗi: khung không phải bài
+    // (vd. ô Giới thiệu cột trái) sẽ kéo trang lên mãi và cào không đi tiếp được ("thêm 0 bài").
+    const MAX_TRY = 3;
     const pick = async () => {
       scan();
-      const boxes = allBoxes().filter((b) => !b.dataset.tzpSeen && !(b.dataset.key && selected.has(b.dataset.key)));
+      const vh = window.innerHeight;
+      const boxes = allBoxes().filter((b) => {
+        if (b.dataset.tzpSeen || (b.dataset.key && selected.has(b.dataset.key))) return false;
+        const c = b.__tzpCard;
+        if (!c || !c.isConnected) return false;
+        // Chỉ xử lý bài gần màn hình: ở xa phía dưới thì chờ lượt cuộn sau (khi đó mới tải đủ); đã trôi lên
+        // trên thì lần thử trước là lần cuối.
+        const r = c.getBoundingClientRect();
+        if (r.top >= vh * 1.5) return false;
+        if (r.bottom < -vh * 0.5) {
+          if (b.__tzpTry) { b.dataset.tzpSeen = '1'; job.failed++; }
+          return !b.__tzpTry;
+        }
+        return true;
+      });
       for (const box of boxes) {
         if (job.stop) return;
-        box.dataset.tzpSeen = '1';
+        const attempt = (box.__tzpTry || 0) + 1;
+        box.__tzpTry = attempt;
         const item = await resolveBox(box);
-        if (!item) { job.failed++; continue; }
+        if (!item) {
+          // Khung không có dấu hiệu bài viết (không mốc thời gian chờ rê, không link bài) → không thử lại
+          const notPost = IS_FB && box.__tzpCard && !fbHiddenAnchors(box.__tzpCard).length && !fbFindStaticLink(box.__tzpCard);
+          if (attempt >= MAX_TRY || notPost) { box.dataset.tzpSeen = '1'; job.failed++; }
+          continue;
+        }
+        box.dataset.tzpSeen = '1';
         // Không đọc được số (ô trống) thì không loại bài vì lý do đó
         if (passFilters(item, f)) {
           job.skipped++;
@@ -1320,10 +1398,18 @@
         window.scrollBy(0, Math.round(window.innerHeight * 0.9));
         await sleep(1400);
       }
+      // Vét lại bài còn đang chờ thử lại (lỗi ở lượt cuối)
+      for (let k = 0; k < MAX_TRY - 1 && !job.stop; k++) {
+        const pending = allBoxes().some((b) => !b.dataset.tzpSeen && b.__tzpTry && !(b.dataset.key && selected.has(b.dataset.key)));
+        if (!pending) break;
+        setStatus(`Đang thử lại bài chưa lấy được link, thêm ${job.added} bài…`);
+        await pick();
+      }
+      job.failed += allBoxes().filter((b) => !b.dataset.tzpSeen && b.__tzpTry && !(b.dataset.key && selected.has(b.dataset.key))).length;
     } finally {
       job.running = false;
       if (stopBtn) stopBtn.style.display = 'none';
-      allBoxes().forEach((b) => { delete b.dataset.tzpSeen; b.classList.remove('skip'); });
+      allBoxes().forEach((b) => { delete b.dataset.tzpSeen; delete b.__tzpTry; b.classList.remove('skip'); });
       paintAll();
       const extra = [job.skipped && `${job.skipped} bài bị lọc`, job.failed && `${job.failed} bài không lấy được link`].filter(Boolean).join(', ');
       setStatus(`${job.stop ? 'Đã dừng' : 'Cào xong'}: thêm ${job.added} bài${extra ? ' (' + extra + ')' : ''}.`, 'ok');
@@ -1449,8 +1535,9 @@
     setMode(modeOn);
     loadSent();
     try {
-      chrome.storage.local.get(['tzpLaneId', 'tzpHotPerHour', 'tzpLikeOnTick'], (d) => {
+      chrome.storage.local.get(['tzpLaneId', 'tzpHotPerHour', 'tzpLikeOnTick', 'tzpLikeBlockedUntil'], (d) => {
         likeOnTick = !!(d && d.tzpLikeOnTick);
+        likeBlockedUntil = (d && d.tzpLikeBlockedUntil) || 0;
         laneId = (d && d.tzpLaneId) || null;
         if (d && d.tzpHotPerHour) hotThreshold = d.tzpHotPerHour;
       });
@@ -1459,6 +1546,7 @@
         if (changes.tzpSentUrls) { sentMap = changes.tzpSentUrls.newValue || {}; rebuildFp(); allBoxes().forEach(paintBadge); }
         if (changes.tzpLaneId) laneId = changes.tzpLaneId.newValue || null;
         if (changes.tzpLikeOnTick) likeOnTick = !!changes.tzpLikeOnTick.newValue;
+        if (changes.tzpLikeBlockedUntil) likeBlockedUntil = changes.tzpLikeBlockedUntil.newValue || 0;
         if (changes.tzpHotPerHour) { hotThreshold = changes.tzpHotPerHour.newValue || 200; allBoxes().forEach(paintBadge); }
       });
     } catch (_) {}

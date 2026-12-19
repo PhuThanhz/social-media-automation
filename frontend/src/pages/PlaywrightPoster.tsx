@@ -1071,6 +1071,28 @@ const PlaywrightPoster = () => {
     switchWorkspaceTab('history');
   };
 
+
+  // Nút "Mở trong PhuSocial" của extension mở /dashboard/playwright#paste=<link mỗi dòng>: bật ô Dán link cào bài
+  // với sẵn các link. Dùng hash (không gửi lên server); nghe cả hashchange vì extension dùng lại tab app đang mở.
+  useEffect(() => {
+    const takePasteHash = () => {
+      const m = window.location.hash.match(/^#paste=(.*)$/s);
+      if (!m) return;
+      let text = '';
+      try { text = decodeURIComponent(m[1]); } catch { text = ''; }
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      const links = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (!links.length) return;
+      setWorkspaceTab('compose');
+      setBulkText(links.join('\n'));
+      setBulkModalVisible(true);
+      message.success(`Đã nhận ${links.length} link từ extension. Chọn lịch rồi bấm tạo bài.`);
+    };
+    takePasteHash();
+    window.addEventListener('hashchange', takePasteHash);
+    return () => window.removeEventListener('hashchange', takePasteHash);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Modal cập nhật cookie nhanh
   const [quickCookieModalOpen, setQuickCookieModalOpen] = useState(false);
   const [quickCookieTargetId, setQuickCookieTargetId] = useState<number | undefined>(undefined);
