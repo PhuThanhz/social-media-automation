@@ -181,22 +181,29 @@
   };
 
   // ================================================================ FACEBOOK
+  // Nút "..." của bài. Facebook hay đổi câu chữ ("Hành động đối với/cho/với bài viết…",
+  // "Actions for this post…") nên khớp rộng: bắt đầu bằng "Hành động" và có "bài viết".
   const FB_MENU_SEL = [
-    '[aria-label^="Hành động đối với bài viết"]',
-    '[aria-label^="Hành động với bài viết"]',
+    '[aria-label^="Hành động"][aria-label*="bài viết"]',
     '[aria-label^="Actions for this post"]',
   ].join(',');
 
-  // Nút "..." của bài chính (có tên tác giả). Bài chia sẻ lại / reel lồng bên trong có nút
-  // "Hành động với bài viết này" (không tên) — không tính là bài riêng.
-  const FB_PRIMARY_SEL = [
-    '[aria-label^="Hành động đối với bài viết"]',
-    '[aria-label^="Actions for this post"]',
-  ].join(',');
+  // Bài chia sẻ lại / reel lồng bên trong có nút "Hành động với bài viết này" (không tên tác giả)
+  // — không tính là bài riêng. Mọi nút khác là nút của bài chính.
+  const FB_NESTED_RE = /bài viết này\s*$/i;
+  const fbIsPrimary = (m) => !FB_NESTED_RE.test(m.getAttribute('aria-label') || '');
 
-  function fbPrimaryCount(el) {
-    const n = el.querySelectorAll(FB_PRIMARY_SEL).length;
-    return n || (el.querySelectorAll(FB_MENU_SEL).length ? 1 : 0);
+  function fbCountMenus(el, primaryOnly) {
+    let n = 0;
+    for (const m of el.querySelectorAll(FB_MENU_SEL)) if (!primaryOnly || fbIsPrimary(m)) n++;
+    return n;
+  }
+
+  // Trang không có nút bài chính nào (chỉ toàn nhãn "…bài viết này") thì đếm mọi nút,
+  // nếu không khung bài sẽ leo lên tận cả cột bài và lấy nhầm link.
+  let fbHasPrimary = true;
+  function fbTooBig(el) {
+    return fbCountMenus(el, fbHasPrimary) > 1;
   }
 
   function fbCard(menu) {
@@ -205,12 +212,12 @@
     if (feed) {
       let el = menu;
       while (el && el.parentElement !== feed) el = el.parentElement;
-      if (el && el.querySelectorAll(FB_PRIMARY_SEL).length <= 1) return el;
+      if (el && !fbTooBig(el)) return el;
     }
     let el = menu;
     let card = null;
     for (let i = 0; el && el !== document.body && i < 40; i++, el = el.parentElement) {
-      if (el.querySelectorAll(FB_PRIMARY_SEL).length > 1) break;
+      if (fbTooBig(el)) break;
       card = el;
     }
     return card;
@@ -347,10 +354,12 @@
       const out = [];
       const seenCards = new Set();
       const all = Array.from(document.querySelectorAll(FB_MENU_SEL));
-      const primaries = all.filter((m) => m.matches(FB_PRIMARY_SEL));
+      const primaries = all.filter(fbIsPrimary);
+      fbHasPrimary = primaries.length > 0;
+      const primaryCards = fbHasPrimary ? primaries.map(fbCard).filter(Boolean) : [];
       all.forEach((menu) => {
         // Nút "..." không tên nằm trong 1 bài chính (bài chia sẻ lồng nhau) → bỏ qua
-        if (!menu.matches(FB_PRIMARY_SEL) && primaries.some((p) => p !== menu && fbCard(p) && fbCard(p).contains(menu))) return;
+        if (!fbIsPrimary(menu) && primaryCards.some((c) => c.contains(menu))) return;
         const card = fbCard(menu);
         if (!card || seenCards.has(card)) return;
         seenCards.add(card);
@@ -359,7 +368,7 @@
       return out;
     },
     isStale(box) {
-      return box.__tzpCard.querySelectorAll(FB_PRIMARY_SEL).length > 1;
+      return fbTooBig(box.__tzpCard);
     },
     async resolve(box) {
       const card = box.__tzpCard;
