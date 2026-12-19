@@ -2,7 +2,7 @@
 
 Tick chọn, cào, tìm và tải bài trên **Facebook, Threads, TikTok, Douyin, Reddit, X, Instagram, YouTube**; gửi bài vào Hộp bài / hàng đợi PhuSocial; tự đồng bộ cookie Facebook và Threads.
 
-Bản hiện tại: **2.1.2**.
+Bản hiện tại: **2.1.3**.
 
 ---
 

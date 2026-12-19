@@ -1283,6 +1283,12 @@
       }
     };
     try {
+      // Luôn cào từ đầu trang (bài mới nhất) thay vì từ chỗ đang đứng
+      if (window.scrollY > 0) {
+        setStatus('Đang kéo về đầu trang…');
+        window.scrollTo(0, 0);
+        await sleep(1200);
+      }
       for (let i = 0; i <= scrolls && !job.stop; i++) {
         job.step = i;
         setStatus(`Đang cào: lượt cuộn ${i}/${scrolls}, thêm ${job.added} bài…`);
