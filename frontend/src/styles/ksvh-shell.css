@@ -5,17 +5,17 @@
    - Một màu nhấn xanh. Đỏ/cam chỉ dùng khi có lỗi hoặc cần chú ý. Hạn chế viền lồng viền.
    ========================================================================== */
 body {
-  /* Kính xám xanh sáng, ăn theo màu nền phía sau. Lớp con chỉ là trắng pha loãng nên luôn cùng tông. */
-  --sf-card: rgba(58, 68, 94, 0.72);
-  --sf-solid: #37425f;
-  --sf-pop: #3d4968;
-  --sf-raise: rgba(255, 255, 255, 0.06);
+  /* Kính trong theo thanh bên KSVH: nền gần như trong suốt, làm mờ + hạ sáng phía sau để chữ trắng luôn đọc được. */
+  --sf-card: rgba(28, 36, 68, 0.36);
+  --sf-solid: rgba(40, 49, 82, 0.8);
+  --sf-pop: rgba(52, 62, 98, 0.97);
+  --sf-raise: rgba(255, 255, 255, 0.075);
   --sf-field: rgba(255, 255, 255, 0.1);
-  --sf-blur: blur(30px) saturate(150%);
-  --sf-line: rgba(255, 255, 255, 0.12);
+  --sf-blur: blur(22px) saturate(150%) brightness(0.72);
+  --sf-line: rgba(255, 255, 255, 0.16);
   --sf-text: #f5f5f7;
-  --sf-text-2: rgba(240, 243, 252, 0.8);
-  --sf-text-3: rgba(240, 243, 252, 0.64);
+  --sf-text-2: rgba(240, 243, 252, 0.86);
+  --sf-text-3: rgba(240, 243, 252, 0.7);
   --sf-warn: #ff9f0a;
   --sf-err: #ff6961;
 
@@ -25,7 +25,7 @@ body {
   --glass-edge: var(--sf-line);
   --glass-edge-strong: rgba(255, 255, 255, 0.1);
   --glass-inner: rgba(255, 255, 255, 0.035);
-  --glass-shadow-soft: 0 14px 36px -18px rgba(0, 0, 0, 0.6);
+  --glass-shadow-soft: inset 0 0.5px 0 rgba(255, 255, 255, 0.22), 0 18px 44px -18px rgba(0, 0, 0, 0.45);
   --glass-filter: none;
   --glass-radius: 18px;
   --btn-bg: rgba(255, 255, 255, 0.13);
@@ -64,9 +64,9 @@ body .dashboard-shell .app-sidebar.ant-layout-sider {
 }
 body .dashboard-shell .app-sidebar .app-sidebar-shell {
   border: 0.5px solid rgba(255, 255, 255, 0.16) !important;
-  background: rgba(52, 62, 88, 0.6) !important;
-  backdrop-filter: blur(16px) saturate(145%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(145%) !important;
+  background: var(--sf-card) !important;
+  backdrop-filter: var(--sf-blur) !important;
+  -webkit-backdrop-filter: var(--sf-blur) !important;
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.2), 0 18px 44px -18px rgba(0, 0, 0, 0.5) !important;
 }
 body .dashboard-shell .app-main-menu .ant-menu-item-group-title {
@@ -142,12 +142,12 @@ body .dashboard-shell .cb-via-bar.is-expired { border-color: var(--sf-line) !imp
 /* ---- Nền ---- */
 body .dashboard-shell {
   background-color: #232b42 !important;
-  background-image: linear-gradient(180deg, var(--app-bg-dim, rgba(8, 14, 32, 0.16)), var(--app-bg-dim, rgba(8, 14, 32, 0.28))), var(--app-bg-image) !important;
+  background-image: linear-gradient(180deg, var(--app-bg-dim, rgba(8, 14, 32, 0.5)), var(--app-bg-dim, rgba(8, 14, 32, 0.14)) 34%, var(--app-bg-dim, rgba(8, 14, 32, 0.26))), var(--app-bg-image) !important;
 }
 
 /* ---- Cửa sổ, menu nổi: xám đặc ---- */
-body .ant-modal :is(.ant-modal-container, .ant-modal-content), body .ant-drawer .ant-drawer-section { background: var(--sf-solid) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-body :is(.ant-popover .ant-popover-container, .ant-popover .ant-popover-inner, .ant-dropdown .ant-dropdown-menu, .ant-select-dropdown) { background: var(--sf-pop) !important; background-image: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body .ant-modal :is(.ant-modal-container, .ant-modal-content), body .ant-drawer .ant-drawer-section { background: var(--sf-solid) !important; backdrop-filter: blur(32px) saturate(160%) !important; -webkit-backdrop-filter: blur(32px) saturate(160%) !important; }
+body :is(.ant-popover .ant-popover-container, .ant-popover .ant-popover-inner, .ant-dropdown .ant-dropdown-menu, .ant-select-dropdown) { background: var(--sf-pop) !important; background-image: none !important; backdrop-filter: blur(32px) saturate(160%) !important; -webkit-backdrop-filter: blur(32px) saturate(160%) !important; }
 
 /* ---- Tiêu đề trang ---- */
 .app-page-head { margin: 2px 0 14px; }
@@ -225,7 +225,7 @@ body .dashboard-shell .ap.is-open { border-color: transparent; background: trans
 .ch-source-meta { color: var(--sf-text-3); }
 .ch-source-logo .ch-dot { border-color: var(--sf-card); }
 .ch-source-more.ant-btn { background: var(--sf-raise) !important; }
-.ch-side > .ch-scan { bottom: -14px; margin: auto -10px -14px; padding: 10px 14px 14px; border-top: 0.5px solid var(--sf-line); background: var(--sf-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.ch-side > .ch-scan { bottom: -14px; margin: auto -10px -14px; padding: 10px 14px 14px; border-top: 0.5px solid var(--sf-line); background: rgba(28, 36, 68, 0.3); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
 .ch-scan-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 28px; font-size: 12.5px; line-height: 1.4; color: var(--sf-text-2); }
 .ch-scan-line > span { min-width: 0; overflow-wrap: anywhere; }
 .ch-main { padding: 14px; }
@@ -427,3 +427,10 @@ html body :is(input, textarea):not(#_a):not(#_b)::placeholder { color: rgba(240,
 body .ant-select-placeholder, body .ant-select-selection-placeholder { color: rgba(240, 243, 252, 0.6) !important; }
 body .ant-btn.ant-btn-variant-link, .auth-simple-shell :is(.auth-simple-link, .auth-simple-switch-link), body .dashboard-shell :is(.schedule-choice-edit, .poster-via-link) { color: #7dbbff !important; }
 body .dashboard-shell .mobile-bottom-nav.mobile-bottom-nav-bar { background: var(--sf-solid) !important; }
+
+/* Thanh, nút nằm thẳng trên ảnh nền: cùng chất kính */
+body .dashboard-shell .app-topbar :is(.topbar-icon-btn.ant-btn, .topbar-status), body .dashboard-shell .mobile-bottom-nav.mobile-bottom-nav-bar, body .dashboard-shell .poster-workspace-head { backdrop-filter: blur(22px) saturate(150%) !important; -webkit-backdrop-filter: blur(22px) saturate(150%) !important; }
+body .dashboard-shell :is(.app-page-head, .ov-head, .ov-header, .vh-mode-row) { text-shadow: 0 1px 10px rgba(8, 14, 32, 0.55); }
+body .dashboard-shell .vh-mode-row > :not(.ant-segmented), body .dashboard-shell .vh-mode-row > :not(.ant-segmented) * { color: #fff !important; }
+.auth-simple-shell { --sf-card: rgba(150, 175, 235, 0.16); --sf-blur: blur(22px) saturate(140%); }
+body .dashboard-shell .ap-item.is-dim { opacity: 0.8; }

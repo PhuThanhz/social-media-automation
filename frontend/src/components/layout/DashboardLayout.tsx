@@ -122,7 +122,7 @@ const DashboardLayout = () => {
   const shellStyle = {
     '--app-bg-image': resolveBackgroundImage(backgroundId, customImage),
     // Nền mặc định đã tối sẵn, chỉ ảnh mới cần phủ tối để đọc được chữ
-    ...(backgroundId === 'default' ? { '--app-bg-dim': 'transparent' } : {}),
+    ...(backgroundId === 'default' ? { '--app-bg-dim': 'transparent', '--sf-card': 'rgba(150, 175, 235, 0.16)', '--glass-surface': 'rgba(150, 175, 235, 0.16)', '--sf-blur': 'blur(22px) saturate(140%)' } : {}),
   } as CSSProperties;
   const [kpiSearchText, setKpiSearchText] = useState('');
   const logout = useAuthStore((state) => state.logout);

@@ -13,17 +13,17 @@ export interface BackgroundPreset {
 // Ảnh nền tải từ Unsplash (Unsplash License), lưu ở public/backgrounds.
 export const BACKGROUNDS: BackgroundPreset[] = [
   { id: 'default', label: 'Mặc định' },
-  // Tranh trừu tượng kiểu macOS, tự vẽ (không dùng ảnh của Apple)
-  { id: 'mac-blue', label: 'Sóng xanh', url: '/backgrounds/mac-blue.jpg', thumb: '/backgrounds/mac-blue-thumb.jpg' },
-  { id: 'mac-sunrise', label: 'Bình minh', url: '/backgrounds/mac-sunrise.jpg', thumb: '/backgrounds/mac-sunrise-thumb.jpg' },
-  { id: 'mac-dunes', label: 'Đồi cát', url: '/backgrounds/mac-dunes.jpg', thumb: '/backgrounds/mac-dunes-thumb.jpg' },
-  { id: 'mac-mint', label: 'Bạc hà', url: '/backgrounds/mac-mint.jpg', thumb: '/backgrounds/mac-mint-thumb.jpg' },
-  { id: 'mac-orbit', label: 'Quỹ đạo tím', url: '/backgrounds/mac-orbit.jpg', thumb: '/backgrounds/mac-orbit-thumb.jpg' },
-  { id: 'mac-ocean-arc', label: 'Vòng biển', url: '/backgrounds/mac-ocean-arc.jpg', thumb: '/backgrounds/mac-ocean-arc-thumb.jpg' },
-  { id: 'mac-bloom', label: 'Hoa nở', url: '/backgrounds/mac-bloom.jpg', thumb: '/backgrounds/mac-bloom-thumb.jpg' },
-  { id: 'mac-iris', label: 'Diên vĩ', url: '/backgrounds/mac-iris.jpg', thumb: '/backgrounds/mac-iris-thumb.jpg' },
-  { id: 'mac-silk', label: 'Lụa màu', url: '/backgrounds/mac-silk.jpg', thumb: '/backgrounds/mac-silk-thumb.jpg' },
-  { id: 'mac-graphite', label: 'Lụa xám', url: '/backgrounds/mac-graphite.jpg', thumb: '/backgrounds/mac-graphite-thumb.jpg' },
+  // Bộ ảnh Unsplash kiểu macOS, cùng bộ với KSVH
+  { id: 'us-sequoia', label: 'Lụa tím cam', url: '/backgrounds/us-sequoia.jpg', thumb: '/backgrounds/us-sequoia-thumb.jpg' },
+  { id: 'us-silk', label: 'Lụa lam ngọc', url: '/backgrounds/us-silk.jpg', thumb: '/backgrounds/us-silk-thumb.jpg' },
+  { id: 'us-obsidian', label: 'Sóng đen', url: '/backgrounds/us-obsidian.jpg', thumb: '/backgrounds/us-obsidian-thumb.jpg' },
+  { id: 'us-yosemite', label: 'Yosemite', url: '/backgrounds/us-yosemite.jpg', thumb: '/backgrounds/us-yosemite-thumb.jpg' },
+  { id: 'us-bigsur', label: 'Big Sur', url: '/backgrounds/us-bigsur.jpg', thumb: '/backgrounds/us-bigsur-thumb.jpg' },
+  { id: 'us-moraine', label: 'Hồ Moraine', url: '/backgrounds/us-moraine.jpg', thumb: '/backgrounds/us-moraine-thumb.jpg' },
+  { id: 'us-peak', label: 'Núi chiều tà', url: '/backgrounds/us-peak.jpg', thumb: '/backgrounds/us-peak-thumb.jpg' },
+  { id: 'us-aurora', label: 'Cực quang tím', url: '/backgrounds/us-aurora.jpg', thumb: '/backgrounds/us-aurora-thumb.jpg' },
+  { id: 'us-milkyway', label: 'Dải ngân hà', url: '/backgrounds/us-milkyway.jpg', thumb: '/backgrounds/us-milkyway-thumb.jpg' },
+  { id: 'us-swell', label: 'Sóng biển', url: '/backgrounds/us-swell.jpg', thumb: '/backgrounds/us-swell-thumb.jpg' },
   { id: 'ocean', label: 'Bờ biển', url: '/backgrounds/ocean.jpg', thumb: '/backgrounds/ocean-thumb.jpg' },
   { id: 'mountain', label: 'Núi rừng', url: '/backgrounds/mountain.jpg', thumb: '/backgrounds/mountain-thumb.jpg' },
   { id: 'sky', label: 'Biển mây', url: '/backgrounds/sky.jpg', thumb: '/backgrounds/sky-thumb.jpg' },
