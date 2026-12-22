@@ -370,7 +370,7 @@ body .ant-btn.ap-via-btn { flex: none; padding: 0 10px; color: var(--sf-text-2) 
 /* ==========================================================================
    Đăng nhập, đăng ký: cùng nền và thẻ với bên trong app
    ========================================================================== */
-.auth-simple-shell { background: radial-gradient(75% 65% at 88% 0%, rgba(112, 164, 255, 0.75) 0%, transparent 70%), radial-gradient(70% 65% at 0% 100%, rgba(142, 116, 240, 0.6) 0%, transparent 70%), linear-gradient(180deg, #2c3a62 0%, #232c4c 100%) !important; }
+.auth-simple-shell { background: #0f172a url('/backgrounds/tim-xanh-dam.webp') center / cover no-repeat !important; }
 .auth-simple-shell .auth-simple-glow { display: none !important; }
 .auth-simple-shell .auth-simple-card { max-width: 380px; padding: 36px 32px 28px !important; border: 0.5px solid var(--sf-line) !important; border-radius: 20px !important; background: var(--sf-card) !important; backdrop-filter: var(--sf-blur) !important; -webkit-backdrop-filter: var(--sf-blur) !important; box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.6) !important; }
 .auth-simple-shell .auth-simple-logo .brand-logo-mark, .auth-simple-shell .auth-simple-logo .brand-logo-mark img { width: 56px !important; height: 56px !important; border-radius: 13px !important; }
@@ -545,3 +545,11 @@ body .dashboard-shell .dashboard-content .group-hunter-setup ~ section > .rounde
   body .dashboard-shell .dashboard-content .ant-card-body > .flex > .ant-flex { flex-wrap: wrap; }
 }
 body .dashboard-shell .dashboard-content section:not(#_) > div.rounded-2xl.backdrop-blur-xl { background: var(--sf-card) !important; backdrop-filter: var(--sf-blur) !important; -webkit-backdrop-filter: var(--sf-blur) !important; }
+
+/* Thanh bên: đúng kính của KSVH (--nav-bg, --nav-blur) */
+body .dashboard-shell .app-sidebar .app-sidebar-shell { background: rgba(15, 20, 44, 0.48) !important; backdrop-filter: blur(16px) saturate(145%) !important; -webkit-backdrop-filter: blur(16px) saturate(145%) !important; }
+/* Chữ đứng ngay trên ảnh nền */
+body .dashboard-shell .dashboard-content :is(.app-page-head, .ov-head) :is(p, span, small, div) { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6), 0 0 12px rgba(0, 0, 0, 0.45); }
+body .dashboard-shell .dashboard-content :is(.app-page-head, .ov-head) :is(.ant-btn, .ant-select, .ant-segmented) :is(span, div) { text-shadow: none; }
+/* Số lỗi trên tab đang chọn: đỏ nhạt để đọc được trên nền sáng */
+.ant-segmented-item-selected .app-tabs-count.is-error { color: #ffc2bd !important; }

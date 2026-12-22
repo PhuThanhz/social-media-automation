@@ -19,7 +19,7 @@ import api from '../../config/axios';
 import dayjs from 'dayjs';
 import BrandLogo from '../BrandLogo';
 import { useAuthStore } from '../../store/authStore';
-import { resolveBackgroundImage, useBackgroundStore } from '../../store/backgroundStore';
+import { resolveBackgroundImage, isDarkBackground, useBackgroundStore } from '../../store/backgroundStore';
 import BackgroundPicker from './BackgroundPicker';
 import SystemCheckModal from './SystemCheckModal';
 import QueueFinishBadge from './QueueFinishBadge';
@@ -122,7 +122,7 @@ const DashboardLayout = () => {
   const shellStyle = {
     '--app-bg-image': resolveBackgroundImage(backgroundId, customImage),
     // Nền mặc định đã tối sẵn, chỉ ảnh mới cần phủ tối để đọc được chữ
-    ...(backgroundId === 'default' ? { '--app-bg-dim': 'transparent', '--sf-card': 'rgba(150, 175, 235, 0.16)', '--glass-surface': 'rgba(150, 175, 235, 0.16)', '--sf-blur': 'blur(22px) saturate(140%)' } : {}),
+    ...(isDarkBackground(backgroundId) ? { '--app-bg-dim': 'transparent', '--sf-card': 'rgba(118, 142, 214, 0.17)', '--glass-surface': 'rgba(118, 142, 214, 0.17)', '--sf-blur': 'blur(48px) saturate(140%)' } : {}),
   } as CSSProperties;
   const [kpiSearchText, setKpiSearchText] = useState('');
   const logout = useAuthStore((state) => state.logout);

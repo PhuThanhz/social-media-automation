@@ -8,11 +8,22 @@ export interface BackgroundPreset {
   thumb?: string;
   /** Nền vẽ bằng CSS (gradient), không cần tải ảnh. */
   css?: string;
+  /** Ảnh vốn đã tối: không phủ thêm lớp tối, thẻ dùng kính sáng hơn để nổi lên. */
+  dark?: boolean;
 }
 
 // Ảnh nền tải từ Unsplash (Unsplash License), lưu ở public/backgrounds.
 export const BACKGROUNDS: BackgroundPreset[] = [
-  { id: 'default', label: 'Mặc định' },
+  // Nền mặc định và bộ khối cong viền sáng, cùng bộ với KSVH
+  { id: 'default', label: 'Tím xanh đậm', url: '/backgrounds/tim-xanh-dam.webp', thumb: '/backgrounds/tim-xanh-dam-thumb.webp', dark: true },
+  { id: 'xanh-coban-dem', label: 'Xanh cô ban đêm', url: '/backgrounds/xanh-coban-dem.webp', thumb: '/backgrounds/xanh-coban-dem-thumb.webp', dark: true },
+  { id: 'ngoc-lam-dem', label: 'Ngọc lam đêm', url: '/backgrounds/ngoc-lam-dem.webp', thumb: '/backgrounds/ngoc-lam-dem-thumb.webp', dark: true },
+  { id: 'man-chin-dem', label: 'Mận chín đêm', url: '/backgrounds/man-chin-dem.webp', thumb: '/backgrounds/man-chin-dem-thumb.webp', dark: true },
+  { id: 'ho-phach-dem', label: 'Hổ phách đêm', url: '/backgrounds/ho-phach-dem.webp', thumb: '/backgrounds/ho-phach-dem-thumb.webp', dark: true },
+  { id: 'luc-bao-dem', label: 'Lục bảo đêm', url: '/backgrounds/luc-bao-dem.webp', thumb: '/backgrounds/luc-bao-dem-thumb.webp', dark: true },
+  { id: 'titan-dem', label: 'Titan đêm', url: '/backgrounds/titan-dem.webp', thumb: '/backgrounds/titan-dem-thumb.webp', dark: true },
+  { id: 'song-hong-tim', label: 'Sóng hồng tím', url: '/backgrounds/song-hong-tim.webp', thumb: '/backgrounds/song-hong-tim-thumb.webp', dark: true },
+  { id: 'xanh-duong-chuyen-sac', label: 'Xanh chuyển sắc', url: '/backgrounds/xanh-duong-chuyen-sac.webp', thumb: '/backgrounds/xanh-duong-chuyen-sac-thumb.webp' },
   // Bộ ảnh Unsplash kiểu macOS, cùng bộ với KSVH
   { id: 'us-sequoia', label: 'Lụa tím cam', url: '/backgrounds/us-sequoia.jpg', thumb: '/backgrounds/us-sequoia-thumb.jpg' },
   { id: 'us-silk', label: 'Lụa lam ngọc', url: '/backgrounds/us-silk.jpg', thumb: '/backgrounds/us-silk-thumb.jpg' },
@@ -43,10 +54,6 @@ export const BACKGROUNDS: BackgroundPreset[] = [
 
 export const CUSTOM_BACKGROUND_ID = 'custom';
 
-// Nền mặc định xanh đêm sáng, hai vùng sáng xanh và tím
-const DEFAULT_BACKGROUND =
-  'radial-gradient(75% 65% at 88% 0%, rgba(112, 164, 255, 0.75) 0%, transparent 70%), radial-gradient(70% 65% at 0% 100%, rgba(142, 116, 240, 0.6) 0%, transparent 70%), linear-gradient(180deg, #2c3a62 0%, #232c4c 100%)';
-
 interface BackgroundState {
   backgroundId: string;
   customImage: string | null;
@@ -76,9 +83,13 @@ export const useBackgroundStore = create<BackgroundState>()(
 
 export function resolveBackgroundImage(backgroundId: string, customImage: string | null): string {
   if (backgroundId === CUSTOM_BACKGROUND_ID && customImage) return `url("${customImage}")`;
-  const preset = BACKGROUNDS.find((b) => b.id === backgroundId);
-  if (preset?.css) return preset.css;
-  return preset?.url ? `url("${preset.url}")` : DEFAULT_BACKGROUND;
+  const preset = BACKGROUNDS.find((b) => b.id === backgroundId) ?? BACKGROUNDS[0];
+  return preset.css ?? `url("${preset.url}")`;
+}
+
+export function isDarkBackground(backgroundId: string): boolean {
+  if (backgroundId === CUSTOM_BACKGROUND_ID) return false;
+  return Boolean((BACKGROUNDS.find((b) => b.id === backgroundId) ?? BACKGROUNDS[0]).dark);
 }
 
 /** Thu nhỏ ảnh người dùng chọn về tối đa 1920px để vừa localStorage. */
