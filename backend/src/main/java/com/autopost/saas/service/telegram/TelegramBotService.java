@@ -70,7 +70,18 @@ public class TelegramBotService {
     private final NickThrottleService nickThrottleService;
     private final TelegramSupport support;
     private final TelegramComposer composer;
+    private final com.autopost.saas.service.TelegramInboxService khoService;
+    private final com.autopost.saas.repository.ContentLaneRepository laneRepository;
+    private final TelegramApprovalService approval;
+    private final TelegramDownloader downloader;
+    /** Chat vừa gõ /tai chưa kèm link → link gửi tiếp theo là để tải về (giá trị = hạn chờ). */
+    private final Map<Long, Long> awaitingDownload = new ConcurrentHashMap<>();
     private final Map<Long, ChatState> states = new ConcurrentHashMap<>();
+    /** Link gửi liên tiếp (Telegram tự cắt tin dài > 4096 ký tự thành nhiều tin) → gom LINK_GATHER_MS rồi xử lý 1 lần. */
+    private final Map<Long, LinkBuffer> linkBuffers = new ConcurrentHashMap<>();
+    /** Loạt link chờ chọn tuyến để lưu vào kho. */
+    private final Map<Long, KhoState> khoStates = new ConcurrentHashMap<>();
+    private static final long LINK_GATHER_MS = 3_000;
     private final AtomicInteger failedPairAttempts = new AtomicInteger();
 
     private volatile boolean running;
@@ -97,10 +108,31 @@ public class TelegramBotService {
         }
     }
 
+    static final class LinkBuffer {
+        final LinkedHashSet<String> urls = new LinkedHashSet<>();
+        java.util.concurrent.ScheduledFuture<?> timer;
+    }
+
+    static final class KhoState {
+        final List<String> urls;
+        final long createdAtMs = System.currentTimeMillis();
+
+        KhoState(List<String> urls) {
+            this.urls = urls;
+        }
+
+        boolean expired() {
+            return System.currentTimeMillis() - createdAtMs > STATE_TTL_MS;
+        }
+    }
+
     public TelegramBotService(TelegramConfigService config, TelegramApi api, PostQueueService postQueueService,
                               PostQueueRepository postQueueRepository, SocialAccountRepository socialAccountRepository,
                               SocialAccountService socialAccountService, NickThrottleService nickThrottleService,
-                              TelegramSupport support, TelegramComposer composer) {
+                              TelegramSupport support, TelegramComposer composer,
+                              com.autopost.saas.service.TelegramInboxService khoService,
+                              com.autopost.saas.repository.ContentLaneRepository laneRepository,
+                              TelegramApprovalService approval, TelegramDownloader downloader) {
         this.config = config;
         this.api = api;
         this.postQueueService = postQueueService;
@@ -110,6 +142,10 @@ public class TelegramBotService {
         this.nickThrottleService = nickThrottleService;
         this.support = support;
         this.composer = composer;
+        this.khoService = khoService;
+        this.laneRepository = laneRepository;
+        this.approval = approval;
+        this.downloader = downloader;
     }
 
     // ====================================================================== vòng polling
@@ -182,10 +218,13 @@ public class TelegramBotService {
         if (token.equals(commandsSetForToken)) return;
         try {
             api.setMyCommands(token, List.of(
+                    new String[]{"tai", "Tải video / ảnh từ link về máy"},
+                    new String[]{"duyet", "Bài chờ duyệt"},
                     new String[]{"lich", "Bài sắp đăng"},
                     new String[]{"hangdoi", "Thống kê hàng đợi"},
                     new String[]{"loi", "Bài lỗi: thử lại / xoá"},
                     new String[]{"nick", "Tạm dừng / chạy lại nick"},
+                    new String[]{"kho", "Kho link đã gửi để dùng sau"},
                     new String[]{"huy", "Huỷ thao tác đang dở"},
                     new String[]{"help", "Hướng dẫn"}));
             commandsSetForToken = token;
@@ -233,6 +272,7 @@ public class TelegramBotService {
         }
         log.info("[Telegram] chat {} gửi: {}", chatId, media ? "ảnh/video" + (msg.get("media_group_id") != null ? " (album)" : "")
                 : cmd != null ? "/" + cmd.name()
+                : approval.awaitingCaption(chatId) && !TelegramText.isOnlyUrls(text) ? "caption mới cho bài chờ duyệt (" + text.length() + " ký tự)"
                 : composer.awaitingCaption(chatId) && !TelegramText.isOnlyUrls(text) ? "caption mới (" + text.length() + " ký tự)"
                 : TelegramText.extractUrls(text).isEmpty() ? "chữ (" + text.length() + " ký tự)"
                 : TelegramText.extractUrls(text).size() + " link");
@@ -251,8 +291,23 @@ public class TelegramBotService {
                     NickView v = nickView();
                     send(token, chatId, v.text, v.markup);
                 }
+                case "kho" -> sendKho(token, chatId);
+                case "tai" -> {
+                    List<String> links = TelegramText.extractUrls(cmd.arg());
+                    if (links.isEmpty()) {
+                        awaitingDownload.put(chatId, System.currentTimeMillis() + STATE_TTL_MS);
+                        send(token, chatId, "Gửi link bài cần tải (Threads, Facebook, TikTok…). Gõ /huy để thôi.", null);
+                    } else startDownload(token, chatId, links);
+                }
+                case "duyet" -> approval.sendPendingList(token, chatId, null);
                 case "huy" -> {
-                    boolean hadThreads = states.remove(chatId) != null;
+                    if (approval.cancelEdit(chatId)) {
+                        send(token, chatId, "Thôi sửa caption — bài vẫn chờ duyệt.", null);
+                        return;
+                    }
+                    LinkBuffer buf = linkBuffers.remove(chatId);
+                    if (buf != null && buf.timer != null) buf.timer.cancel(false);
+                    boolean hadThreads = awaitingDownload.remove(chatId) != null | states.remove(chatId) != null | khoStates.remove(chatId) != null;
                     String draftMsg = composer.cancel(token, chatId);
                     send(token, chatId, draftMsg != null ? draftMsg : (hadThreads ? "Đã huỷ thao tác đang dở." : "Không có gì đang dở."), null);
                 }
@@ -261,6 +316,22 @@ public class TelegramBotService {
             return;
         }
 
+        Long downloadUntil = awaitingDownload.get(chatId);
+        if (downloadUntil != null) {
+            List<String> links = TelegramText.extractUrls(text);
+            if (!links.isEmpty() || downloadUntil < System.currentTimeMillis()) awaitingDownload.remove(chatId);
+            if (!links.isEmpty() && downloadUntil >= System.currentTimeMillis()) {
+                startDownload(token, chatId, links);
+                return;
+            }
+        }
+        if (approval.awaitingCaption(chatId)) {
+            if (!TelegramText.isOnlyUrls(text)) {
+                approval.setCaption(token, chatId, text);
+                return;
+            }
+            approval.cancelEdit(chatId); // tin chỉ có link = bài mới, không phải caption
+        }
         if (composer.awaitingCaption(chatId)) {
             if (!TelegramText.isOnlyUrls(text)) {
                 composer.setCaption(token, chatId, text);
@@ -273,8 +344,46 @@ public class TelegramBotService {
             composer.addText(token, chatId, text);
             return;
         }
+        bufferLinks(token, chatId, urls);
+    }
+
+    private void startDownload(String token, long chatId, List<String> urls) {
+        awaitingDownload.remove(chatId);
         if (urls.size() > MAX_LINKS) {
-            send(token, chatId, "Tối đa " + MAX_LINKS + " link mỗi lần (bạn gửi " + urls.size() + ").", null);
+            send(token, chatId, "Mỗi lần tải tối đa " + MAX_LINKS + " link.", null);
+            return;
+        }
+        downloader.start(token, chatId, urls);
+    }
+
+    /** Gom link của các tin gửi liên tiếp; LINK_GATHER_MS sau tin cuối mới xử lý cả loạt. */
+    private void bufferLinks(String token, long chatId, List<String> urls) {
+        synchronized (linkBuffers) {
+            LinkBuffer buf = linkBuffers.computeIfAbsent(chatId, k -> new LinkBuffer());
+            buf.urls.addAll(urls);
+            if (buf.timer != null) buf.timer.cancel(false);
+            buf.timer = support.timers.schedule(() -> support.jobs.submit(() -> {
+                LinkBuffer done;
+                synchronized (linkBuffers) {
+                    done = linkBuffers.get(chatId);
+                    if (done != buf) return;
+                    linkBuffers.remove(chatId);
+                }
+                try {
+                    handleLinks(token, chatId, new ArrayList<>(done.urls));
+                } catch (Exception e) {
+                    log.warn("[Telegram] Xử lý link lỗi: {}", TelegramApi.sanitize(e.getMessage(), token));
+                    send(token, chatId, "Lỗi xử lý link: " + esc(shorten(TelegramApi.sanitize(e.getMessage(), token), 200)), null);
+                }
+            }), LINK_GATHER_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /** Cả loạt link: quá MAX_LINKS → lưu vào kho dùng sau; ít hơn → bài nháp / Threads như cũ. */
+    private void handleLinks(String token, long chatId, List<String> urls) {
+        log.info("[Telegram] chat {}: gom được {} link", chatId, urls.size());
+        if (urls.size() > MAX_LINKS) {
+            askKhoLane(token, chatId, urls);
             return;
         }
         long threadsCount = urls.stream().filter(TelegramText::isThreadsUrl).count();
@@ -327,13 +436,47 @@ public class TelegramBotService {
         log.info("[Telegram] chat {} bấm nút {}", chatId, data);
         String toast = null;
         try {
+            if (TelegramApprovalService.CALLBACKS.contains(p[0])) {
+                boolean mediaMsg = message.containsKey("photo") || message.containsKey("video");
+                api.answerCallback(token, cbId, approval.onCallback(token, chatId, messageId, mediaMsg, p));
+                return;
+            }
             if (TelegramComposer.CALLBACKS.contains(p[0])) {
                 api.answerCallback(token, cbId, composer.onCallback(token, chatId, messageId, p));
                 return;
             }
             switch (p[0]) {
+                case "kl" -> saveToKho(token, chatId, messageId, Long.parseLong(p[1]));
+                case "kx" -> {
+                    khoStates.remove(chatId);
+                    api.editMessage(token, chatId, messageId, "Đã huỷ — không lưu link nào.", null);
+                }
+                case "kr" -> {
+                    int n = khoService.retryFailed(p[1], chatId);
+                    toast = n > 0 ? "Đang lấy lại " + n + " link lỗi" : "Đợt này không còn link lỗi";
+                }
+                case "kh" -> sendKho(token, chatId);
+                case "kf" -> {
+                    int n = khoService.fetchBatch(p[1], chatId);
+                    toast = n > 0 ? "Đang lấy nội dung " + n + " link — xong bot sẽ nhắn" : "Đợt này đã lấy hết nội dung";
+                }
+                case "ks" -> {
+                    List<String> urls = composer.takeLinksForKho(token, chatId);
+                    if (urls == null) toast = "Bài nháp có cả bài tự soạn — gửi riêng link để lưu kho";
+                    else if (urls.isEmpty()) toast = "Bài nháp đã hết hạn — gửi lại link nhé";
+                    else askKhoLane(token, chatId, urls);
+                }
                 case "t", "th" -> chooseTarget(token, chatId, messageId, p[0].equals("th"), Long.parseLong(p[1]));
                 case "m" -> runCreate(token, chatId, messageId, "NOW".equals(p[1]) ? "NOW" : "QUEUE");
+                case "tv" -> {
+                    ChatState st = states.remove(chatId);
+                    if (st == null || st.expired()) {
+                        api.editMessage(token, chatId, messageId, "Phiên đã hết hạn — gửi lại link nhé.", null);
+                    } else {
+                        api.editMessage(token, chatId, messageId, "Tải về máy, không đăng bài.", null);
+                        startDownload(token, chatId, st.urls);
+                    }
+                }
                 case "x" -> {
                     states.remove(chatId);
                     api.editMessage(token, chatId, messageId, "Đã huỷ.", null);
@@ -344,6 +487,15 @@ public class TelegramBotService {
                 case "d" -> askDelete(token, chatId, Long.parseLong(p[1]));
                 case "dd" -> toast = deletePost(token, chatId, messageId, Long.parseLong(p[1]));
                 case "keep" -> api.editMessage(token, chatId, messageId, "Đã giữ lại bài.", null);
+                case "pg" -> {
+                    boolean pause = p.length < 3 || "1".equals(p[2]);
+                    List<String> names = socialAccountService.setPagePaused(botUser().getId(), Long.parseLong(p[1]), pause);
+                    toast = (pause ? "Đã tạm dừng " : "Đã chạy lại ") + names.size() + " kết nối";
+                    api.editMessage(token, chatId, messageId,
+                            (pause ? "Đã tạm dừng Trang: " : "Đã chạy lại Trang: ") + esc(String.join(", ", names))
+                                    + (pause ? "\nBài của Trang nằm chờ, không bị lỗi. Xử lý xong bấm Chạy lại." : ""),
+                            pause ? keyboard(List.of(List.of(button("Chạy lại Trang", "pg:" + p[1] + ":0")))) : null);
+                }
                 case "p" -> {
                     boolean pause = "1".equals(p[2]);
                     List<String> names = socialAccountService.setPaused(botUser().getId(), Long.parseLong(p[1]), pause, true);
@@ -365,17 +517,16 @@ public class TelegramBotService {
     /** Link Threads: chọn nick Threads rồi Đăng ngay / Nối đuôi (bài nháp nâng cao chỉ dành cho Fanpage). */
     private void startThreadsFlow(String token, long chatId, List<String> urls) {
         List<SocialAccount> accounts = threadsAccounts(botUser());
-        if (accounts.isEmpty()) {
-            send(token, chatId, "Chưa có nick Threads nào. Thêm nick ở trang <b>Đăng Threads</b> trước.", null);
-            return;
-        }
         List<List<Map<String, Object>>> rows = new ArrayList<>();
+        rows.add(List.of(button("Tải về máy", "tv")));
         for (SocialAccount a : accounts) {
             rows.add(List.of(button(shorten(label(a), 40) + expiredMark(a), "th:" + a.getId())));
         }
         rows.add(List.of(button("Huỷ", "x")));
         states.put(chatId, new ChatState(urls, true));
-        send(token, chatId, "Nhận <b>" + urls.size() + "</b> link Threads. Đăng lên nick Threads nào?", keyboard(rows));
+        send(token, chatId, "Nhận <b>" + urls.size() + "</b> link Threads. "
+                + (accounts.isEmpty() ? "Muốn đăng thì thêm nick ở trang <b>Đăng Threads</b> trước."
+                : "Tải về máy, hay đăng lên nick Threads nào?"), keyboard(rows));
     }
 
     private void chooseTarget(String token, long chatId, long messageId, boolean threads, long accountId) {
@@ -459,6 +610,8 @@ public class TelegramBotService {
             }
         }
         if (!st.threads) config.setDefaultTarget(st.target);
+        // Người dùng tự gửi link qua bot = đã xem → không hỏi duyệt lại
+        if (!ids.isEmpty()) postQueueRepository.markApproved(ids, LocalDateTime.now());
         config.watch(ids, chatId);
 
         StringBuilder sb = new StringBuilder();
@@ -475,6 +628,109 @@ public class TelegramBotService {
         }
         if (!ids.isEmpty()) sb.append("\nBot sẽ nhắn khi từng bài đăng xong hoặc lỗi.");
         send(token, chatId, sb.toString(), null);
+    }
+
+    // ====================================================================== kho link dùng sau
+
+    private void askKhoLane(String token, long chatId, List<String> urls) {
+        int max = com.autopost.saas.service.TelegramInboxService.MAX_LINKS_PER_BATCH;
+        if (urls.size() > max) {
+            send(token, chatId, "Tối đa " + max + " link mỗi đợt (bạn gửi " + urls.size() + "). Chia nhỏ rồi gửi lại nhé.", null);
+            return;
+        }
+        khoStates.put(chatId, new KhoState(urls));
+        List<List<Map<String, Object>>> rows = new ArrayList<>();
+        List<Map<String, Object>> row = new ArrayList<>();
+        for (com.autopost.saas.entity.ContentLane l : laneRepository.findAllByOrderBySortOrderAscIdAsc()) {
+            row.add(button(shorten(l.getName(), 28), "kl:" + l.getId()));
+            if (row.size() == 2) {
+                rows.add(row);
+                row = new ArrayList<>();
+            }
+        }
+        if (!row.isEmpty()) rows.add(row);
+        rows.add(List.of(button("Không gắn tuyến", "kl:0"), button("Huỷ", "kx")));
+        send(token, chatId, "Nhận <b>" + urls.size() + "</b> link. Lưu vào <b>kho</b> để dùng sau "
+                + "(trong tool: Săn bài viral → Hộp bài → <b>Từ Telegram</b>).\nGắn vào tuyến nào?", keyboard(rows));
+    }
+
+    private void saveToKho(String token, long chatId, long messageId, long laneId) {
+        KhoState st = khoStates.remove(chatId);
+        if (st == null || st.expired()) {
+            api.editMessage(token, chatId, messageId, "Phiên đã hết hạn — gửi lại link nhé.", null);
+            return;
+        }
+        api.editMessage(token, chatId, messageId, "Đang lưu " + st.urls.size() + " link vào kho…", null);
+        support.jobs.submit(() -> {
+            try {
+                // Chỉ giữ link cho nhẹ máy; muốn có ảnh/caption thì bấm "Lấy nội dung cả đợt"
+                var r = khoService.importLinks(st.urls, laneId > 0 ? laneId : null, chatId, false);
+                StringBuilder sb = new StringBuilder("<b>Đã lưu ").append(r.added() + r.moved()).append(" link</b> vào kho");
+                if (r.laneName() != null) sb.append(" → tuyến <b>").append(esc(r.laneName())).append("</b>");
+                sb.append(" · đợt ").append(batchLabel(r.batchId()));
+                if (r.moved() > 0) sb.append("\n").append(r.moved()).append(" link đã có trong Hộp bài từ trước, chuyển vào đợt này.");
+                sb.append("\nMở tool: Săn bài viral → Hộp bài → <b>Từ Telegram</b>.");
+                sb.append("\nMới chỉ giữ link (nhẹ máy). Muốn xem trước ảnh, caption thì bấm nút dưới — "
+                        + "hoặc chọn bài trong tool rồi bấm Lấy nội dung.");
+                send(token, chatId, sb.toString(), keyboard(List.of(List.of(
+                        button("Lấy nội dung cả đợt (" + (r.added() + r.moved()) + " link)", "kf:" + r.batchId())))));
+            } catch (IllegalArgumentException e) {
+                send(token, chatId, "Không lưu được: " + esc(e.getMessage()), null);
+            } catch (Exception e) {
+                log.warn("[Telegram] Lưu kho lỗi: {}", e.getMessage());
+                send(token, chatId, "Không lưu được: " + esc(shorten(e.getMessage(), 300)), null);
+            }
+        });
+    }
+
+    private void sendKho(String token, long chatId) {
+        List<Map<String, Object>> batches = khoService.batches(8);
+        if (batches.isEmpty()) {
+            send(token, chatId, "Kho link đang trống. Gửi hàng loạt link (trên " + MAX_LINKS + " link) cho bot, "
+                    + "hoặc bấm \"Lưu vào kho, dùng sau\" ở bài nháp.", null);
+            return;
+        }
+        StringBuilder sb = new StringBuilder("<b>Kho link</b> — các đợt gần nhất\n");
+        List<List<Map<String, Object>>> rows = new ArrayList<>();
+        for (Map<String, Object> b : batches) {
+            String id = String.valueOf(b.get("batchId"));
+            int failed = ((Number) b.get("failed")).intValue();
+            int pending = ((Number) b.get("pending")).intValue();
+            int idle = ((Number) b.get("idle")).intValue();
+            sb.append("\n<code>").append(batchLabel(id)).append("</code> ")
+                    .append(b.get("laneName") != null ? esc(String.valueOf(b.get("laneName"))) + " · " : "")
+                    .append(b.get("total")).append(" link · chưa dùng ").append(b.get("unused"));
+            if (idle > 0) sb.append(" · chưa lấy nội dung ").append(idle);
+            if (pending > 0) sb.append(" · đang lấy ").append(pending);
+            if (failed > 0) sb.append(" · lỗi ").append(failed);
+            if (pending == 0 && (idle > 0 || failed > 0) && rows.size() < 5) {
+                rows.add(List.of(button("Lấy nội dung " + (idle + failed) + " link · " + batchLabel(id), "kf:" + id)));
+            }
+        }
+        send(token, chatId, sb.toString(), rows.isEmpty() ? null : keyboard(rows));
+    }
+
+    /** Lấy xong nội dung 1 đợt → nhắn chat đã gửi. */
+    @EventListener
+    public void onKhoBatchDone(com.autopost.saas.service.TelegramBatchDoneEvent ev) {
+        String token = config.token();
+        if (ev == null || ev.chatId() == null || ev.total() == 0 || !config.isEnabled() || token == null) return;
+        StringBuilder sb = new StringBuilder("<b>Kho link · đợt ").append(batchLabel(ev.batchId())).append("</b>");
+        if (ev.laneName() != null) sb.append(" (").append(esc(ev.laneName())).append(')');
+        sb.append("\nĐã lấy xong nội dung <b>").append(ev.ok()).append('/').append(ev.total()).append("</b> link");
+        if (ev.failed() > 0) sb.append(" · lỗi ").append(ev.failed()).append(" (bài riêng tư / đã xoá / bị chặn — vẫn mở được link gốc)");
+        Object markup = ev.failed() > 0 ? keyboard(List.of(List.of(button("Thử lại " + ev.failed() + " link lỗi", "kr:" + ev.batchId())))) : null;
+        try {
+            api.sendMessage(token, ev.chatId(), sb.toString(), markup);
+        } catch (TelegramException e) {
+            log.warn("[Telegram] Không nhắn được kết quả kho tới {}: {}", ev.chatId(), e.getMessage());
+        }
+    }
+
+    /** batchId bắt đầu bằng MMddHHmmss → "HH:mm dd/MM". */
+    static String batchLabel(String batchId) {
+        if (batchId == null || batchId.length() < 10 || !batchId.substring(0, 10).chars().allMatch(Character::isDigit)) return String.valueOf(batchId);
+        return batchId.substring(4, 6) + ":" + batchId.substring(6, 8) + " " + batchId.substring(2, 4) + "/" + batchId.substring(0, 2);
     }
 
     // ====================================================================== bài lỗi
@@ -573,6 +829,156 @@ public class TelegramBotService {
         config.unwatch(done);
     }
 
+    // ====================================================================== cảnh báo token Graph API
+
+    private final Map<String, Long> lastGraphAlertAt = new java.util.concurrent.ConcurrentHashMap<>();
+    static final long GRAPH_ALERT_REPEAT_MS = 6L * 3600_000;
+
+    /** Token Graph API của page hỏng / sắp hết hạn / thiếu quyền → nhắn mọi chat đã ghép nối (mỗi page + loại tối đa 1 lần / 6 giờ). */
+    @EventListener
+    public void onGraphTokenAlert(com.autopost.saas.service.GraphTokenAlertEvent ev) {
+        String token = config.token();
+        if (!config.isEnabled() || token == null || ev == null) return;
+        if (!shouldAlert(lastGraphAlertAt, ev.accountId() + ":" + ev.kind(), System.currentTimeMillis(), GRAPH_ALERT_REPEAT_MS)) return;
+        String text = graphTokenAlertText(ev);
+        for (TelegramConfigService.ChatEntry c : config.chats()) {
+            try {
+                api.sendMessage(token, c.id(), text, null);
+            } catch (TelegramException e) {
+                log.warn("[Telegram] Không báo được token page {} tới {}: {}", ev.pageName(), c.id(), e.getMessage());
+            }
+        }
+    }
+
+    static boolean shouldAlert(Map<String, Long> last, String key, long nowMs, long repeatMs) {
+        Long prev = last.get(key);
+        if (prev != null && nowMs - prev < repeatMs) return false;
+        last.put(key, nowMs);
+        return true;
+    }
+
+    static String graphTokenAlertText(com.autopost.saas.service.GraphTokenAlertEvent ev) {
+        String page = esc(ev.pageName() != null ? ev.pageName() : ev.graphPageId());
+        String head = switch (ev.kind() == null ? "" : ev.kind()) {
+            case "EXPIRING_SOON" -> "<b>Token Graph API sắp hết hạn</b> · " + page;
+            case "PERMISSION" -> "<b>Token Graph API thiếu quyền đăng</b> · " + page;
+            default -> "<b>Token Graph API đã hỏng</b> · " + page;
+        };
+        String detail = ev.detail() != null && !ev.detail().isBlank() ? "\n<i>" + esc(shorten(ev.detail(), 200)) + "</i>" : "";
+        String action = "EXPIRING_SOON".equals(ev.kind())
+                ? "\nCòn đăng được, nhưng nên lấy token mới trước khi hết hạn."
+                : "\nBài tường page của page này đang tự đăng lại bằng cookie, không mất bài.";
+        return head + detail + action
+                + "\nLấy token mới ở Graph API Explorer rồi dán vào Kết nối → Thêm khác → Kết nối hàng loạt Fanpage (Graph API).";
+    }
+
+    // ====================================================================== cảnh báo lỗi cần người dùng xử lý
+
+    private final Map<String, Long> lastAccountAlertAt = new java.util.concurrent.ConcurrentHashMap<>();
+    static final long ACCOUNT_ALERT_REPEAT_MS = 3L * 3600_000;
+
+    /** Facebook bắt xác nhận danh tính / cookie hết hạn / checkpoint / chưa vào nhóm / bị giới hạn → nhắn mọi chat đã ghép nối. */
+    @EventListener
+    public void onAccountAlert(com.autopost.saas.service.AccountAlertEvent ev) {
+        String token = config.token();
+        if (!config.isEnabled() || token == null || ev == null || ev.kind() == null) return;
+        if (!shouldAlert(lastAccountAlertAt, ev.dedupeKey() + ":" + ev.kind(), System.currentTimeMillis(), ACCOUNT_ALERT_REPEAT_MS)) return;
+        String text = accountAlertText(ev);
+        Object markup = accountAlertMarkup(ev);
+        for (TelegramConfigService.ChatEntry c : config.chats()) {
+            try {
+                api.sendMessage(token, c.id(), text, markup);
+            } catch (TelegramException e) {
+                log.warn("[Telegram] Không báo được lỗi {} của {} tới {}: {}", ev.kind(), ev.pageName(), c.id(), e.getMessage());
+            }
+        }
+    }
+
+    static String accountAlertText(com.autopost.saas.service.AccountAlertEvent ev) {
+        String page = esc(ev.pageName() != null ? ev.pageName() : "kết nối #" + ev.accountId());
+        String post = ev.postId() != null ? " (bài #" + ev.postId() + ")" : "";
+        String head;
+        String action;
+        switch (ev.kind()) {
+            case "IDENTITY_VERIFY" -> {
+                head = "<b>Facebook bắt xác nhận danh tính</b> · " + page + post;
+                action = "Mở app Facebook trên điện thoại bằng nick quản trị Trang và làm theo hướng dẫn xác nhận. "
+                        + "Trong lúc chờ, bấm Tạm dừng Trang để bài nằm chờ thay vì cứ vài phút lỗi 1 bài.";
+            }
+            case "COOKIE_EXPIRED" -> {
+                head = "<b>Cookie hết hạn</b> · " + page + post;
+                action = "Mở Facebook bằng nick này trên Chrome có cài extension ToolZutter để cookie tự cập nhật, "
+                        + "hoặc dán cookie mới ở mục Kết nối.";
+            }
+            case "CHECKPOINT" -> {
+                head = "<b>Nick bị Facebook khoá/checkpoint</b> · " + page + post;
+                action = "Đăng nhập Facebook bằng nick này để mở khoá, rồi cập nhật cookie.";
+            }
+            case "NOT_IN_GROUP" -> {
+                head = "<b>Trang chưa vào nhóm / chưa được duyệt</b> · " + page + post;
+                action = "Cho Trang tham gia nhóm và chờ admin nhóm duyệt, hoặc bỏ nhóm này khỏi lịch đăng của Trang. "
+                        + "Nếu nick không còn thấy Trang trong danh sách chuyển tài khoản thì kiểm tra lại quyền quản trị.";
+            }
+            case "FB_RATE_LIMIT" -> {
+                head = "<b>Nick bị Facebook giới hạn tần suất</b> · " + page + post;
+                action = "Hệ thống đã tự cho nick nghỉ và dời bài sang sau, không cần làm gì. Nếu báo lại nhiều lần, giảm số bài/giờ của nick.";
+            }
+            default -> {
+                head = "<b>Lỗi đăng bài cần xử lý</b> · " + page + post;
+                action = "";
+            }
+        }
+        String detail = ev.detail() != null && !ev.detail().isBlank() ? "\n<i>" + esc(shorten(ev.detail(), 220)) + "</i>" : "";
+        return head + detail + (action.isEmpty() ? "" : "\n" + action);
+    }
+
+    private Object accountAlertMarkup(com.autopost.saas.service.AccountAlertEvent ev) {
+        if (ev.accountId() == null) return null;
+        return switch (ev.kind()) {
+            case "IDENTITY_VERIFY", "NOT_IN_GROUP" -> keyboard(List.of(List.of(button("Tạm dừng Trang này", "pg:" + ev.accountId() + ":1"))));
+            case "COOKIE_EXPIRED", "CHECKPOINT" -> keyboard(List.of(List.of(button("Tạm dừng cả nick", "p:" + ev.accountId() + ":1"))));
+            default -> null;
+        };
+    }
+
+    // ====================================================================== báo xu hướng mới
+
+    /** Xu hướng Google mới nổi khớp tuyến content → nhắn mọi chat đã ghép nối (1 tin gom tối đa 10 xu hướng). */
+    @EventListener
+    public void onTrendAlert(com.autopost.saas.service.TrendAlertEvent ev) {
+        String token = config.token();
+        if (!config.isEnabled() || token == null || ev == null || ev.lines() == null || ev.lines().isEmpty()) return;
+        String text = trendAlertText(ev);
+        for (TelegramConfigService.ChatEntry c : config.chats()) {
+            try {
+                api.sendMessage(token, c.id(), text, null);
+            } catch (TelegramException e) {
+                log.warn("[Telegram] Không báo được xu hướng tới {}: {}", c.id(), e.getMessage());
+            }
+        }
+    }
+
+    static String trendAlertText(com.autopost.saas.service.TrendAlertEvent ev) {
+        StringBuilder sb = new StringBuilder("<b>Xu hướng mới nổi trên Google</b>");
+        for (com.autopost.saas.service.TrendAlertEvent.Line l : ev.lines()) {
+            sb.append("\n\n<b>").append(esc(l.keyword())).append("</b> · ")
+                    .append(compactNumber(l.volume())).append("+ lượt tìm");
+            if (l.growthPct() > 0) sb.append(" · +").append(l.growthPct() >= 1000 ? "1.000" : String.valueOf(l.growthPct())).append("%");
+            sb.append("\nTuyến: ").append(esc(l.laneName()));
+            if (l.related() != null && !l.related().isEmpty()) {
+                sb.append("\n<i>").append(esc(String.join(" · ", l.related()))).append("</i>");
+            }
+        }
+        sb.append("\n\nMở Săn bài Viral → Xu hướng để săn bài theo từ khoá.");
+        return sb.toString();
+    }
+
+    static String compactNumber(long n) {
+        if (n >= 1_000_000) return (n / 1_000_000) + "M";
+        if (n >= 1_000) return (n / 1_000) + "K";
+        return String.valueOf(n);
+    }
+
     // ====================================================================== nội dung các lệnh
 
     static String helpText() {
@@ -583,10 +989,14 @@ public class TelegramBotService {
                 + "• đoạn chữ — đăng status, status ngắn bật được nền màu\n"
                 + "Mỗi bài có xem trước, Viết lại bằng AI, Sửa caption. Bảng điều khiển chọn nhiều Trang, nhóm, "
                 + "ghi nguồn rồi Đăng ngay / Nối đuôi hàng đợi. Link Threads gửi riêng để đăng lên nick Threads.\n\n"
+                + "/tai — tải video / ảnh kèm caption từ link về máy: gõ <code>/tai link</code>, hoặc gõ /tai rồi dán link (mỗi file ≤ 50MB)\n"
+                + "/duyet — bài chờ duyệt (bật duyệt bài ở Kết nối → Telegram bot): Duyệt / Bỏ / Sửa caption / Viết lại AI\n"
                 + "/lich — 10 bài sắp đăng\n"
                 + "/hangdoi — thống kê hàng đợi\n"
                 + "/loi — bài lỗi, thử lại hoặc xoá\n"
                 + "/nick — tạm dừng / chạy lại nick\n"
+                + "/kho — kho link dùng sau. Gửi hơn " + MAX_LINKS + " link một lúc (dán nhiều tin liên tiếp cũng được) "
+                + "là bot lưu vào kho: Hộp bài → Từ Telegram (chỉ giữ link; bấm Lấy nội dung khi cần xem trước)\n"
                 + "/huy — huỷ thao tác đang dở";
     }
 

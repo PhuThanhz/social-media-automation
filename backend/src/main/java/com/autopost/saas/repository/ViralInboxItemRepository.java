@@ -32,8 +32,32 @@ public interface ViralInboxItemRepository extends JpaRepository<ViralInboxItem, 
     @Query("select i.postUrl from ViralInboxItem i where i.postUrl in :urls")
     Set<String> findExistingUrls(Collection<String> urls);
 
+    /** Ghi riêng payload (không đụng status) — dùng cho bước làm giàu bài chạy nền sau khi lưu. */
     @Modifying
     @Transactional
-    @Query("delete from ViralInboxItem i where i.foundAt < :before")
+    @Query("update ViralInboxItem i set i.payload = :payload where i.id = :id")
+    int updatePayload(@org.springframework.data.repository.query.Param("id") Long id, @org.springframework.data.repository.query.Param("payload") String payload);
+
+    /** Hộp bài lite: lấy cột nhẹ + độ dài payload để biết bài nào cache còn đúng, khỏi đọc cả payload. */
+    @Query("select i.id, i.status, i.sourceId, i.sourceName, i.foundAt, length(i.payload) from ViralInboxItem i where i.status = :status and i.foundAt > :after order by i.foundAt desc")
+    List<Object[]> findLiteHeads(@org.springframework.data.repository.query.Param("status") String status, @org.springframework.data.repository.query.Param("after") LocalDateTime after);
+
+    @Query("select i.id, i.status, i.sourceId, i.sourceName, i.foundAt, length(i.payload) from ViralInboxItem i where i.status = :status order by i.foundAt desc")
+    List<Object[]> findLiteHeadsAll(@org.springframework.data.repository.query.Param("status") String status);
+
+    /** Dọn bài cũ — trừ link trong kho Telegram chưa dùng (để dành dùng sau, không hết hạn). */
+    @Modifying
+    @Transactional
+    @Query("delete from ViralInboxItem i where i.foundAt < :before and (i.status <> 'NEW' or i.sourceId is null"
+            + " or i.sourceId not in (select s.id from ViralSource s where s.type = 'TELEGRAM'))")
     int deleteOlderThan(LocalDateTime before);
+
+    /** Bài gần đây của 1 nguồn (mọi trạng thái) → bộ cào liên tục biết bài nào đã lấy rồi. */
+    List<ViralInboxItem> findBySourceIdOrderByFoundAtDesc(Long sourceId, org.springframework.data.domain.Pageable pageable);
+
+    /** Kho link Telegram: mọi bài của các nguồn ảo TELEGRAM. */
+    List<ViralInboxItem> findBySourceIdIn(Collection<Long> sourceIds);
+
+    @Query("select i.id, i.status, i.sourceId, i.sourceName, i.foundAt, length(i.payload) from ViralInboxItem i where i.status = :status and i.sourceId in :sourceIds order by i.foundAt desc")
+    List<Object[]> findLiteHeadsBySourceIds(@org.springframework.data.repository.query.Param("status") String status, @org.springframework.data.repository.query.Param("sourceIds") Collection<Long> sourceIds);
 }

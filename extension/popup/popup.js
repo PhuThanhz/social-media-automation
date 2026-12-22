@@ -856,8 +856,41 @@ function initAccounts() {
     const res = await bg({ action: 'SYNC_FB_COOKIE' });
     btn.disabled = false;
     btn.textContent = 'Đồng bộ nick này vào PhuSocial';
-    if (res && res.success) toast(`Đã đồng bộ nick Facebook${res.cUser ? ' UID ' + res.cUser : ''}.`, 'ok', 4500);
+    if (res && res.success) {
+      const name = (res.account && res.account.pageName) || res.profileName || '';
+      toast(`${res.created ? 'Đã thêm Via mới' : 'Đã đồng bộ nick'}${name ? ' "' + name + '"' : ''}${res.cUser ? ' (UID ' + res.cUser + ')' : ''}.`, 'ok', 5000);
+      // Via mới: quét luôn các Trang nick này quản lý
+      if (res.created) $('fb-scan').click();
+    }
     else toast(`Đồng bộ lỗi: ${(res && res.message) || 'mất kết nối'}`, 'err', 5000);
+    loadAccounts();
+  });
+  const paintPageScan = (st) => {
+    const line = $('fb-scan-line');
+    const btn = $('fb-scan');
+    if (!st) { line.textContent = ''; btn.disabled = false; btn.textContent = 'Quét Trang của nick này'; return; }
+    const stale = st.running && Date.now() - (st.at || 0) > 5 * 60e3;
+    btn.disabled = !!st.running && !stale;
+    btn.textContent = st.running && !stale ? 'Đang quét Trang… (~1 phút)' : 'Quét Trang của nick này';
+    if (st.running && !stale) { line.textContent = 'Đang mở Facebook bằng nick này để xem các Trang. Có thể đóng popup, quét vẫn chạy.'; return; }
+    if (stale) { line.textContent = 'Lần quét trước không xong. Bấm quét lại.'; return; }
+    const when = st.at ? new Date(st.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
+    if (!st.success) { line.textContent = `Quét lỗi${when ? ' lúc ' + when : ''}: ${st.message || ''}`; return; }
+    const newNames = (st.pages || []).filter((p) => p.isNew).map((p) => p.name || p.id).slice(0, 5).join(', ');
+    const oldNames = (st.pages || []).filter((p) => !p.isNew).map((p) => p.name || p.id).slice(0, 5).join(', ');
+    line.textContent = st.found
+      ? `Quét lúc ${when}: thấy ${st.found} Trang. Thêm mới ${st.added}${newNames ? ' (' + newNames + ')' : ''}.`
+        + `${st.alreadyCount ? ` ${st.alreadyCount} Trang đã có trong app, giữ nguyên${oldNames ? ' (' + oldNames + ')' : ''}.` : ''}`
+        + (st.added ? ' Tên Trang mới có thể sai — kiểm tra ở Quản lý kết nối.' : '')
+      : `Quét lúc ${when}: nick này chưa quản lý Trang nào.`;
+  };
+  chrome.storage.local.get('fbPageScan').then((d) => paintPageScan(d.fbPageScan));
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.fbPageScan) paintPageScan(ch.fbPageScan.newValue); });
+  $('fb-scan').addEventListener('click', async () => {
+    paintPageScan({ running: true, at: Date.now() });
+    const res = await bg({ action: 'SCAN_FB_PAGES' });
+    if (res && res.success) toast(res.found ? `Đã quét ${res.found} Trang: thêm mới ${res.added}, ${res.alreadyCount || 0} Trang đã có giữ nguyên.` : 'Nick này chưa quản lý Trang nào.', 'ok', 5000);
+    else if (res) toast(`Quét Trang lỗi: ${res.message || 'mất kết nối'}`, 'err', 5000);
     loadAccounts();
   });
   $('th-sync').addEventListener('click', async () => {

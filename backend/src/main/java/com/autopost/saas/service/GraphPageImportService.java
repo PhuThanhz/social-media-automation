@@ -97,7 +97,8 @@ public class GraphPageImportService {
                 tokens.put(pid, new PageToken(pid, p.path("name").asText(), p.get("access_token").asText()));
                 Set<String> tasks = new HashSet<>();
                 p.path("tasks").forEach(t -> tasks.add(t.asText()));
-                SocialAccount ex = existingFor(mine, pid);
+                SocialAccount tokenAcc = tokenConnectionFor(mine, pid);
+                List<SocialAccount> cookieAccs = cookieConnectionsFor(mine, pid, p.path("name").asText());
                 Map<String, Object> r = new LinkedHashMap<>();
                 r.put("pageId", pid);
                 r.put("name", p.path("name").asText());
@@ -105,8 +106,11 @@ public class GraphPageImportService {
                 r.put("fans", p.path("fan_count").asLong(0));
                 r.put("avatar", p.path("picture").path("data").path("url").asText(""));
                 r.put("canPost", tasks.isEmpty() || tasks.contains("CREATE_CONTENT"));
-                r.put("status", ex == null ? "NEW" : "PAGE_TOKEN".equals(ex.getAccountType()) ? "TOKEN" : "COOKIE");
-                if (ex != null) r.put("connectionId", ex.getId());
+                // NEW = chưa có gì · TOKEN = đã có token · COOKIE = đang đăng cookie (thêm token sẽ đứng cạnh)
+                r.put("status", tokenAcc != null ? "TOKEN" : cookieAccs.isEmpty() ? "NEW" : "COOKIE");
+                r.put("hasCookie", !cookieAccs.isEmpty());
+                r.put("graphPosting", cookieAccs.stream().anyMatch(c -> Boolean.TRUE.equals(c.getGraphPosting())));
+                if (tokenAcc != null) r.put("connectionId", tokenAcc.getId());
                 rows.add(r);
             }
             next = res.path("paging").hasNonNull("next") ? res.path("paging").path("next").asText() : null;
@@ -118,15 +122,19 @@ public class GraphPageImportService {
         return Map.of("success", true, "sessionId", sid, "pages", rows, "tokenLife", tokenNote, "exchanged", exchanged);
     }
 
-    /** Tạo / gia hạn kết nối cho các page đã chọn. convertPageIds = page đang đăng bằng cookie được phép chuyển sang Graph API. */
-    public Map<String, Object> importPages(User user, String sessionId, Collection<String> pageIds, Collection<String> convertPageIds) {
+    /**
+     * Tạo / gia hạn kết nối PAGE_TOKEN cho các page đã chọn. Page đang đăng bằng cookie KHÔNG bị ghi đè:
+     * token được lưu thành 1 kết nối riêng đứng cạnh, cookie giữ nguyên (đăng nhóm, dự phòng).
+     * switchPageIds = page bật luôn "đăng tường page qua Graph API" trên kết nối cookie của nó.
+     */
+    public Map<String, Object> importPages(User user, String sessionId, Collection<String> pageIds, Collection<String> switchPageIds) {
         Session s = sessions.get(sessionId);
         if (s == null || !Objects.equals(s.userId(), user.getId()) || System.currentTimeMillis() - s.createdAt() > SESSION_MS) {
             throw new IllegalArgumentException("Phiên đã hết hạn — dán lại token và đọc danh sách page lần nữa");
         }
-        Set<String> convert = convertPageIds == null ? Set.of() : new HashSet<>(convertPageIds);
+        Set<String> switchOn = switchPageIds == null ? Set.of() : new HashSet<>(switchPageIds);
         List<SocialAccount> mine = socialAccountService.getAccountsByUserId(user.getId());
-        int added = 0, renewed = 0, converted = 0, skipped = 0;
+        int added = 0, renewed = 0, switched = 0;
         List<String> errors = new ArrayList<>();
         for (String pid : pageIds) {
             PageToken pt = s.pages().get(pid);
@@ -134,44 +142,70 @@ public class GraphPageImportService {
             try {
                 LocalDateTime[] exp = new LocalDateTime[1];
                 String status = tokenStatus(pt.token(), exp);
-                SocialAccount ex = existingFor(mine, pid);
-                if (ex != null && !"PAGE_TOKEN".equals(ex.getAccountType()) && !convert.contains(pid)) { skipped++; continue; }
-                SocialAccount acc = ex;
+                SocialAccount acc = tokenConnectionFor(mine, pid);
+                List<SocialAccount> cookies = cookieConnectionsFor(mine, pid, pt.name());
                 if (acc == null) {
                     acc = new SocialAccount();
                     acc.setUser(user);
                     acc.setPlatform("FACEBOOK_PAGE");
                     acc.setPlatformAccountId(pid);
+                    acc.setAccountType("PAGE_TOKEN");
                     added++;
-                } else if ("PAGE_TOKEN".equals(acc.getAccountType())) {
-                    renewed++;
                 } else {
-                    converted++;
+                    renewed++;
                 }
-                acc.setAccountType("PAGE_TOKEN");
                 acc.setAccessToken(pt.token());
-                if (notBlank(pt.name())) acc.setPageName(pt.name());
+                if (notBlank(pt.name())) acc.setPageName(cookies.isEmpty() ? pt.name() : pt.name() + " (Graph API)");
                 acc.setTokenStatus(status);
                 acc.setTokenExpiresAt(exp[0]);
                 acc.setTokenCheckedAt(LocalDateTime.now());
-                socialAccountService.saveAccount(acc);
+                socialAccountService.saveWithoutMerge(acc);
+                // Ghi nhớ ID Graph lên kết nối cookie khi ID khác nhau → lần sau khớp chắc chắn, đăng đúng page
+                for (SocialAccount c : cookies) {
+                    if (!pid.equals(c.getPlatformAccountId()) && !pid.equals(c.getGraphPageId())) {
+                        c.setGraphPageId(pid);
+                        socialAccountService.saveWithoutMerge(c);
+                    }
+                }
+                if (switchOn.contains(pid) && !"EXPIRED".equals(status)) {
+                    for (SocialAccount c : cookies) {
+                        if (!Boolean.TRUE.equals(c.getGraphPosting())) {
+                            socialAccountService.setGraphPosting(user.getId(), c.getId(), true);
+                        }
+                    }
+                    if (!cookies.isEmpty()) switched++;
+                }
             } catch (Exception e) {
                 errors.add(pt.name() + ": " + e.getMessage());
             }
         }
-        return Map.of("success", true, "added", added, "renewed", renewed, "converted", converted,
-                "skipped", skipped, "errors", errors);
+        return Map.of("success", true, "added", added, "renewed", renewed, "switched", switched, "errors", errors);
     }
 
-    /** Page có thể có nhiều kết nối (nhiều nick cùng quản trị) → ưu tiên kết nối PAGE_TOKEN sẵn có. */
-    private static SocialAccount existingFor(List<SocialAccount> mine, String pid) {
-        SocialAccount first = null;
+    private static SocialAccount tokenConnectionFor(List<SocialAccount> mine, String pid) {
         for (SocialAccount a : mine) {
-            if (!pid.equals(a.getPlatformAccountId())) continue;
-            if ("PAGE_TOKEN".equals(a.getAccountType())) return a;
-            if (first == null) first = a;
+            if (pid.equals(a.getPlatformAccountId()) && "PAGE_TOKEN".equals(a.getAccountType())) return a;
         }
-        return first;
+        return null;
+    }
+
+    /**
+     * Kết nối cookie của cùng page. Page "trải nghiệm mới" có ID profile (6159…) khác ID Graph (12770…), nên
+     * khớp theo: ID trùng → graphPageId đã lưu → tên page trùng (không phân biệt hoa thường).
+     */
+    private static List<SocialAccount> cookieConnectionsFor(List<SocialAccount> mine, String pid, String name) {
+        List<SocialAccount> byId = new ArrayList<>(), byName = new ArrayList<>();
+        String n = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+        for (SocialAccount a : mine) {
+            if (!"PERSONAL_COOKIE".equals(a.getAccountType()) || !"FACEBOOK_PAGE".equals(a.getPlatform())) continue;
+            if (pid.equals(a.getPlatformAccountId()) || pid.equals(a.getGraphPageId())) byId.add(a);
+            else if (!n.isEmpty() && a.getPageName() != null && a.getPageName().trim().toLowerCase(Locale.ROOT).equals(n)
+                    && (a.getGraphPageId() == null || a.getGraphPageId().isBlank())) byName.add(a);
+        }
+        if (!byId.isEmpty()) return byId;
+        // Tên trùng ở 2+ page khác nhau (VD 2 page "Làm Phước Hai") → không đoán, để người dùng tự xử lý
+        long distinctPages = byName.stream().map(SocialAccount::getPlatformAccountId).distinct().count();
+        return distinctPages == 1 ? byName : new ArrayList<>();
     }
 
     public boolean hasAppCredentials() {

@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Button, Checkbox, Input, Modal, Segmented } from 'antd';
-import { SearchOutlined } from '@ant-design/icons';
+import { Button, Checkbox, Dropdown, Input, Modal, Select } from 'antd';
+import { DownOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../config/axios';
 import type { SocialAccount } from './types';
@@ -19,6 +19,8 @@ interface AccountPickerProps {
   /** Giữ cho tương thích chỗ gọi; danh sách Via giờ gom theo page id, không theo tên. */
   coAdminViasByPageName?: Map<string, string[]>;
   quotaByValue?: Map<string, AccountQuota>;
+  /** Chọn nhiều nơi thì mỗi nơi chỉ nhận một phần bài (không phải nơi nào cũng đăng hết). */
+  splitsPosts?: boolean;
 }
 
 type Health = 'ok' | 'expired' | 'paused' | 'unverified' | 'noaccess';
@@ -53,9 +55,8 @@ const HEALTH_LABEL: Record<Health, string> = {
 };
 const RANK: Record<Health, number> = { ok: 0, paused: 1, expired: 2, unverified: 3, noaccess: 4 };
 
-// Ô chọn nơi đăng: MỘT danh sách Trang xếp A→Z (có chữ cái đầu nhóm), mỗi dòng 1 Trang. Via của Trang
-// hiện ngay trên dòng — bấm tên Via để đăng bằng đúng Via đó, tick ô thì hệ thống chọn Via đăng được.
-// Lọc theo Via ở thanh trên thay cho chế độ "Theo Via" riêng.
+// Ô chọn nơi đăng: MỘT danh sách Trang xếp A→Z, mỗi dòng 1 Trang và đúng 1 nút Via bên phải.
+// Tick ô thì hệ thống chọn Via đăng được; bấm nút Via để chỉ định (chọn được nhiều Via).
 export default function AccountPicker({
   value,
   onChange,
@@ -65,6 +66,7 @@ export default function AccountPicker({
   accountTargetValue,
   viaNameOf,
   quotaByValue,
+  splitsPosts = false,
 }: AccountPickerProps) {
   const selected = useMemo(() => (Array.isArray(value) ? value : value ? [value as unknown as string] : []), [value]);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
@@ -92,7 +94,10 @@ export default function AccountPicker({
       // Via đã gỡ quyền thì không hiện; Via chưa xác minh chỉ hiện khi Trang không còn Via nào khác.
       const usable = e.conns.filter((c) => c.health !== 'noaccess');
       const proven = usable.filter((c) => c.health !== 'unverified');
-      const conns = (proven.length > 0 ? proven : usable.length > 0 ? usable : e.conns)
+      const pool = proven.length > 0 ? proven : usable.length > 0 ? usable : e.conns;
+      // Trang còn Via sống thì bỏ Via hết cookie khỏi danh sách (trừ khi đang được chọn)
+      const alive = pool.some((c) => c.health === 'ok') ? pool.filter((c) => c.health !== 'expired' || selectedSet.has(c.value)) : pool;
+      const conns = alive
         .sort((a, b) => RANK[a.health] - RANK[b.health] || baseKey(a.via).localeCompare(baseKey(b.via)));
       return { key, name: e.name, sortKey, letter: (sortKey[0] || '#').toUpperCase(), conns, personal: false };
     });
@@ -104,17 +109,17 @@ export default function AccountPicker({
       })
       .sort((a, b) => a.sortKey.localeCompare(b.sortKey, 'en'));
     return [...list, ...nicks];
-  }, [pages, personals, accountTargetValue, viaNameOf, proofById]);
+  }, [pages, personals, accountTargetValue, viaNameOf, proofById, selectedSet]);
 
   const viaOptions = useMemo(() => {
     const count = new Map<string, number>();
     items.forEach((it) => { if (!it.personal) it.conns.forEach((c) => count.set(c.via, (count.get(c.via) || 0) + 1)); });
-    const vias = Array.from(count.entries()).sort((a, b) => b[1] - a[1]).map(([via, n]) => ({ label: `${via} ${n}`, value: via }));
+    const vias = Array.from(count.entries()).sort((a, b) => b[1] - a[1]).map(([via, n]) => ({ label: `${via} (${n})`, value: via }));
     const nickCount = items.filter((it) => it.personal).length;
     return [
-      { label: 'Tất cả', value: ALL },
+      { label: 'Mọi Via', value: ALL },
       ...vias,
-      ...(nickCount > 0 ? [{ label: `Nick cá nhân ${nickCount}`, value: PERSONAL }] : []),
+      ...(nickCount > 0 ? [{ label: `Nick cá nhân (${nickCount})`, value: PERSONAL }] : []),
     ];
   }, [items]);
 
@@ -148,8 +153,17 @@ export default function AccountPicker({
     emit(on ? [...rest, ...visible.filter((it) => it.conns[0].health !== 'expired').map((it) => defaultConn(it).value)] : rest);
   };
 
-  const pageCount = items.filter((it) => !it.personal && chosenOf(it).length > 0).length;
-  const nickCount = items.filter((it) => it.personal && chosenOf(it).length > 0).length;
+  // Theo đúng thứ tự đã chọn (cũng là thứ tự chia bài)
+  // Tra thẳng từ kết nối, không qua items: Via bị ẩn khỏi danh sách mà đang được chọn vẫn phải hiện tên.
+  const chosenByKey = new Map<string, string>();
+  selected.forEach((v) => {
+    const page = pages.find((a) => accountTargetValue(a) === v);
+    if (page) { chosenByKey.set(page.platformAccountId || v, page.pageName || page.platformAccountId); return; }
+    const nick = personals.find((a) => accountTargetValue(a) === v);
+    chosenByKey.set(v, nick ? `${cleanNickName(nick.pageName || nick.platformAccountId)} (nick)` : v);
+  });
+  const chosenNames = Array.from(chosenByKey.values());
+  const SHOWN_NAMES = 3;
 
   const quotaTag = (val: string) => {
     const quota = quotaByValue?.get(val);
@@ -161,60 +175,57 @@ export default function AccountPicker({
     );
   };
 
+  /** Nút Via duy nhất của dòng: 1 Via thì chỉ là chữ, nhiều Via thì mở danh sách để chỉ định. */
+  const viaControl = (it: Item, chosen: Conn[]) => {
+    const problem = it.conns.every((c) => c.health !== 'ok') ? HEALTH_LABEL[it.conns[0].health] : '';
+    if (it.personal || it.conns.length === 1) {
+      return <span className="ap-via-text">{it.personal ? '' : it.conns[0].via}{problem && <em>{problem}</em>}</span>;
+    }
+    const text = chosen.length === 0 ? `${it.conns.length} Via` : chosen.length === 1 ? chosen[0].via : `${chosen.length} Via đang chọn`;
+    return (
+      <Dropdown
+        trigger={['click']}
+        placement="bottomRight"
+        menu={{
+          selectable: true,
+          multiple: true,
+          selectedKeys: chosen.map((c) => c.value),
+          items: it.conns.map((c) => ({ key: c.value, label: c.via, extra: HEALTH_LABEL[c.health] || undefined })),
+          onClick: ({ key }) => { const c = it.conns.find((x) => x.value === key); if (c) pickVia(it, c); },
+        }}
+      >
+        <Button type="text" size="small" className="ap-via-btn" aria-label={`Chọn Via đăng ${it.name}`}>
+          {text}{problem && <em>{problem}</em>}<DownOutlined />
+        </Button>
+      </Dropdown>
+    );
+  };
+
   const renderItem = (it: Item) => {
     const chosen = chosenOf(it);
     const dead = it.conns.every((c) => c.health !== 'ok');
     return (
       <div key={it.key} className={`ap-item${dead ? ' is-dim' : ''}${chosen.length ? ' is-on' : ''}`}>
-        <Checkbox checked={chosen.length > 0} onChange={(e) => setItem(it, e.target.checked)} />
-        {/* Tên Trang 1 dòng riêng (luôn đủ chữ), Via xếp dòng nhỏ bên dưới — không tranh chỗ nhau */}
-        <div className="ap-item-main">
-          <span className="ap-name" title={it.name} onClick={() => setItem(it, chosen.length === 0)}>{it.name}</span>
-          {!it.personal && (
-            <span className="ap-item-vias">
-              {it.conns.map((c) => {
-                const on = selectedSet.has(c.value);
-                const note = HEALTH_LABEL[c.health];
-                return (
-                  <Button
-                    key={c.value}
-                    size="small"
-                    type="text"
-                    className={`ap-via-pick is-${c.health}${on ? ' is-on' : ''}`}
-                    title={`${on ? 'Đang đăng bằng' : 'Đăng bằng'} Via ${c.via}${note ? ` (${note})` : ''}`}
-                    onClick={() => pickVia(it, c)}
-                  >
-                    {c.via}{note && <em>{note}</em>}
-                  </Button>
-                );
-              })}
-            </span>
-          )}
-          {it.personal && HEALTH_LABEL[it.conns[0].health] && <span className="ap-item-note">{HEALTH_LABEL[it.conns[0].health]}</span>}
-        </div>
+        <Checkbox checked={chosen.length > 0} onChange={(e) => setItem(it, e.target.checked)} aria-label={it.name} />
+        <span className="ap-name" title={it.name} onClick={() => setItem(it, chosen.length === 0)}>{it.name}</span>
         {quotaTag((chosen[0] || it.conns[0]).value)}
+        {viaControl(it, chosen)}
       </div>
     );
   };
 
-  const rows: ReactNode[] = [];
-  let lastLetter = '';
-  visible.forEach((it) => {
-    const head = it.personal ? 'Nick cá nhân' : it.letter;
-    if (head !== lastLetter) {
-      rows.push(<div key={`h:${head}`} className={`ap-letter${it.personal ? ' is-wide' : ''}`}>{head}</div>);
-      lastLetter = head;
-    }
-    rows.push(renderItem(it));
-  });
+  const firstNick = visible.findIndex((it) => it.personal);
+  const rows: ReactNode[] = visible.flatMap((it, i) => (
+    i === firstNick ? [<div key="h:nick" className="ap-letter is-wide">Nick cá nhân</div>, renderItem(it)] : [renderItem(it)]
+  ));
 
   const summaryText = selected.length === 0 ? (
     <span className="ap-muted">Chưa chọn nơi đăng</span>
   ) : (
-    <span>
-      {pageCount > 0 && <>Trang <b>{pageCount}</b></>}
-      {pageCount > 0 && nickCount > 0 && <span className="ap-sep">·</span>}
-      {nickCount > 0 && <>Nick cá nhân <b>{nickCount}</b></>}
+    <span title={chosenNames.join(', ')}>
+      <b>{chosenNames.slice(0, SHOWN_NAMES).join(', ')}</b>
+      {chosenNames.length > SHOWN_NAMES && <> +{chosenNames.length - SHOWN_NAMES}</>}
+      {splitsPosts && chosenNames.length > 1 && <><span className="ap-sep">·</span>chia bài cho {chosenNames.length} nơi</>}
     </span>
   );
 
@@ -232,7 +243,7 @@ export default function AccountPicker({
           onChange={(e) => setSearch(e.target.value)}
           className="ap-search"
         />
-        <Segmented size={big ? 'middle' : 'small'} className="ap-filter" value={viaFilter} onChange={(v) => setViaFilter(String(v))} options={viaOptions} />
+<Select size={big ? 'middle' : 'small'} className="ap-filter" value={viaFilter} onChange={setViaFilter} options={viaOptions} popupMatchSelectWidth={false} aria-label="Lọc theo Via" />
       </div>
 
       <label className="ap-all">
@@ -248,7 +259,7 @@ export default function AccountPicker({
       <div className="ap-list">
         {visible.length === 0 ? <div className="ap-empty">Không có Trang khớp</div> : rows}
       </div>
-      <div className="ap-foot">Tick ô: hệ thống chọn Via đăng được và tự đổi sang Via đã xác minh đang rảnh. Bấm tên Via: đăng đúng bằng Via đó.</div>
+      <div className="ap-foot">Chỉ tick ô thì hệ thống tự chọn Via đang rảnh.</div>
     </div>
   );
 

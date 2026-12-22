@@ -30,6 +30,7 @@ import {
   buildNewsCardHtml,
   CARD_SIZE,
   cardHeight,
+  frameGeometry,
   COLOR_PRESETS,
   cornerPercent,
   DEFAULT_CARD_STYLE,
@@ -136,6 +137,8 @@ export interface CustomFramePreset {
   textRight?: number;
   textHeight?: number;
   textAlign?: 'left' | 'center' | 'right';
+  anchorBottom?: boolean; // 4:5: khung giữ đúng tỉ lệ và neo ở đáy thay vì bị kéo dọc
+  textBalance?: boolean; // chia đều các dòng tiêu đề, không để rớt 1 chữ lẻ
   textColor?: string;
   accent?: string;
   footerText?: string;
@@ -483,6 +486,30 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     logoOpacity: 1,
     logoFrame: 'none',
   },
+  {
+    id: 'wtfacts',
+    name: 'WTFacts',
+    tagColor: '#f9be6b',
+    url: 'http://localhost:8081/uploads/98261b6a-bc37-48b2-bd9b-f4bd950bfe6c.png',
+    template: 'classic',
+    photoTop: 0,
+    photoHeight: 68,
+    textBottom: 2.3,
+    textLeft: 3.5,
+    textRight: 3.5,
+    textHeight: 26.4,
+    textAlign: 'center',
+    textBalance: true,
+    anchorBottom: true,
+    textColor: '#ffffff',
+    accent: '#f9be6b',
+    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
+    logoUrl: 'http://localhost:8081/uploads/5fc94624-7365-419c-8a20-c84e6eeec278.png',
+    logoPos: 'tr',
+    logoSize: 220,
+    logoOpacity: 1,
+    logoFrame: 'none',
+  },
 ];
 // Mẫu kênh có sẵn mà người dùng đã xoá khỏi thư viện — không tự thêm lại
 const HIDDEN_BUILTIN_FRAMES_KEY = 'newsCardStudio.hiddenBuiltinFrames.v1';
@@ -520,6 +547,8 @@ const channelStylePatch = (channel: CustomFramePreset) => ({
   frameTextRight: channel.textRight ?? 6,
   frameTextHeight: channel.textHeight ?? 24,
   frameTextAlign: channel.textAlign ?? 'center',
+  frameTextBalance: channel.textBalance ?? false,
+  frameAnchorBottom: channel.anchorBottom ?? false,
   ...(channel.template ? { template: channel.template } : {}),
   ...(channel.bandBg ? { bandBg: channel.bandBg } : {}),
   ...(channel.textColor ? { textColor: channel.textColor } : {}),
@@ -1615,8 +1644,8 @@ export default function NewsCardStudio() {
         videoUrl: active.videoUrl,
         html: transparentHtml,
         ratio: active.style.ratio,
-        photoTopPct: active.style.useCustomFrame ? (active.style.framePhotoTop ?? 0) : 0,
-        photoHeightPct: active.style.useCustomFrame ? (active.style.framePhotoHeight ?? 68) : 68,
+        photoTopPct: active.style.useCustomFrame ? frameGeometry(active.style).photoTop : 0,
+        photoHeightPct: active.style.useCustomFrame ? frameGeometry(active.style).photoHeight : 68,
         frameDuration: active.style.frameDuration ?? 0,
       });
       if (!res.data?.success || !res.data.url) throw new Error(res.data?.error || 'Không tạo được video');
@@ -1715,8 +1744,8 @@ export default function NewsCardStudio() {
               videoUrl: it.videoUrl,
               html: transparentHtml,
               ratio: it.style.ratio,
-              photoTopPct: it.style.useCustomFrame ? (it.style.framePhotoTop ?? 0) : 0,
-              photoHeightPct: it.style.useCustomFrame ? (it.style.framePhotoHeight ?? 68) : 68,
+              photoTopPct: it.style.useCustomFrame ? frameGeometry(it.style).photoTop : 0,
+              photoHeightPct: it.style.useCustomFrame ? frameGeometry(it.style).photoHeight : 68,
               frameDuration: it.style.frameDuration ?? 0,
             });
             if (res.data?.success && res.data.url) {
@@ -1800,6 +1829,8 @@ export default function NewsCardStudio() {
           frameTextRight: 6,
           frameTextHeight: 24,
           frameTextAlign: 'center',
+          frameTextBalance: false,
+          frameAnchorBottom: false,
         });
         const newPreset: CustomFramePreset = {
           id: 'frame_' + Date.now(),
@@ -1843,6 +1874,8 @@ export default function NewsCardStudio() {
         frameTextRight: preset.textRight ?? 6,
         frameTextHeight: preset.textHeight ?? 24,
         frameTextAlign: preset.textAlign ?? 'center',
+        frameTextBalance: preset.textBalance ?? false,
+        frameAnchorBottom: preset.anchorBottom ?? false,
         ...(preset.template ? { template: preset.template } : {}),
         ...(preset.bandBg ? { bandBg: preset.bandBg } : {}),
         ...(preset.textColor ? { textColor: preset.textColor } : {}),
@@ -1897,6 +1930,8 @@ export default function NewsCardStudio() {
       textRight: s.frameTextRight ?? 6,
       textHeight: s.frameTextHeight ?? 24,
       textAlign: s.frameTextAlign ?? 'center',
+      textBalance: s.frameTextBalance,
+      anchorBottom: s.frameAnchorBottom,
       template: s.template,
       bandBg: s.bandBg,
       textColor: s.textColor,
@@ -1955,6 +1990,8 @@ export default function NewsCardStudio() {
             frameTextRight: channel.textRight ?? 6,
             frameTextHeight: channel.textHeight ?? 24,
             frameTextAlign: channel.textAlign ?? 'center',
+            frameTextBalance: channel.textBalance ?? false,
+            frameAnchorBottom: channel.anchorBottom ?? false,
             ...(channel.template ? { template: channel.template } : {}),
             ...(channel.bandBg ? { bandBg: channel.bandBg } : {}),
             ...(channel.textColor ? { textColor: channel.textColor } : {}),
@@ -2048,6 +2085,8 @@ export default function NewsCardStudio() {
             frameTextRight: s.frameTextRight,
             frameTextHeight: s.frameTextHeight,
             frameTextAlign: s.frameTextAlign,
+            frameTextBalance: s.frameTextBalance,
+            frameAnchorBottom: s.frameAnchorBottom,
             textColor: s.textColor,
             accent: s.accent,
           },
@@ -2222,7 +2261,6 @@ export default function NewsCardStudio() {
               size="small"
               icon={<KeyOutlined />}
               type={parsedKeys.length === 0 ? 'primary' : 'default'}
-              danger={parsedKeys.length === 0}
               className="text-xs"
               onClick={() => { setKeyDraft(geminiKey); setAiModalOpen(true); }}
             >
@@ -2402,7 +2440,9 @@ export default function NewsCardStudio() {
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] text-slate-100 font-medium line-clamp-2 leading-snug">{it.title}</div>
                     <div className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap min-w-0">
-                      <span className="nc-src-name" title={it.url}>{sourceName(it.url)}</span>
+                      {/^https?:/.test(it.url || '') ? (
+                        <a className="nc-src-name" href={it.url} target="_blank" rel="noreferrer" title={`Mở bài gốc: ${it.url}`} onClick={(e) => e.stopPropagation()}>{sourceName(it.url)}</a>
+                      ) : <span className="nc-src-name">{sourceName(it.url)}</span>}
                       {it.channelName && (
                         <span
                           className="px-1.5 py-0.5 rounded text-[11px] font-semibold text-white nc-channel-tag"
@@ -2517,9 +2557,18 @@ export default function NewsCardStudio() {
                   </Button>
                 </div>
               </div>
-              <div className="flex items-center gap-2 -mt-2">
-                {active.videoUrl && <Tag color="purple" className="!mr-0 font-semibold">🎬 Tin Video</Tag>}
-                <a href={active.url} target="_blank" rel="noreferrer" className="block text-xs text-slate-400 truncate hover:text-blue-400 flex-1">{active.title}</a>
+              <div className="nc-source">
+                {active.videoUrl && <Tag color="purple" className="!mr-0 font-semibold">Tin video</Tag>}
+                {/^https?:/.test(active.url || '') ? (
+                  <>
+                    <a href={active.url} target="_blank" rel="noreferrer" title={active.url}>
+                      <b>{active.title}</b>
+                      <small>{active.url.replace(/^https?:\/\/(www\.)?/, '')}</small>
+                    </a>
+                    <Button size="small" onClick={() => { navigator.clipboard.writeText(active.url).then(() => message.success('Đã chép link bài gốc')).catch(() => message.error('Không chép được link')); }}>Chép link</Button>
+                    <Button size="small" href={active.url} target="_blank" rel="noreferrer">Mở bài gốc</Button>
+                  </>
+                ) : <b>{active.title}</b>}
               </div>
 
               {(() => {
@@ -3234,6 +3283,7 @@ export default function NewsCardStudio() {
                             {customFrames.map((frame) => {
                               const isCur = s.customFrameUrl === frame.url && s.useCustomFrame;
                               const photo = active.selectedImages[0] || active.images[0];
+                              const geo = frameGeometry({ ...s, frameAnchorBottom: frame.anchorBottom, framePhotoTop: frame.photoTop, framePhotoHeight: frame.photoHeight });
                               return (
                                 <div
                                   key={frame.id}
@@ -3251,11 +3301,11 @@ export default function NewsCardStudio() {
                                         referrerPolicy="no-referrer"
                                         alt=""
                                         className="nc-lib-photo"
-                                        style={{ top: `${frame.photoTop ?? 0}%`, height: `${frame.photoHeight ?? 68}%` }}
+                                        style={{ top: `${geo.photoTop}%`, height: `${geo.photoHeight}%` }}
                                         loading="lazy"
                                       />
                                     )}
-                                    {frame.url && <img src={frame.url} alt={frame.name} className="nc-lib-frame" loading="lazy" />}
+                                    {frame.url && <img src={frame.url} alt={frame.name} className="nc-lib-frame" style={geo.anchored ? { top: 'auto', height: '80%' } : undefined} loading="lazy" />}
                                   </div>
                                   <div className="nc-lib-name">
                                     <span className="nc-lib-dot" style={{ backgroundColor: frame.tagColor || '#3b82f6' }} />

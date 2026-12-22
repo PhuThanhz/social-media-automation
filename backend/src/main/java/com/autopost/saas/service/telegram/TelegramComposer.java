@@ -35,7 +35,9 @@ import static com.autopost.saas.service.telegram.TelegramText.shorten;
 @Slf4j
 public class TelegramComposer {
 
-    static final Set<String> CALLBACKS = Set.of("pp", "tp", "gp", "tg", "gc", "pk", "cr", "cb", "ai", "ed", "og", "rm", "mx", "go", "dx");
+    static final Set<String> CALLBACKS = Set.of("pp", "tp", "gp", "tg", "gc", "pk", "cr", "cb", "ai", "ed", "og", "rm", "mx", "go", "dx", "cp");
+    /** Dán ít link thì gửi luôn caption thành tin riêng để copy; nhiều hơn thì bấm nút "Lấy caption" cho đỡ rối chat. */
+    private static final int AUTO_CAPTION_MAX_ITEMS = 3;
     private static final long MAX_PREVIEW_PHOTO_BYTES = 10L * 1024 * 1024;  // giới hạn upload ảnh của Bot API
     private static final long MAX_PREVIEW_VIDEO_BYTES = 49L * 1024 * 1024;  // giới hạn upload file của Bot API (50MB)
     private static final long MAX_PREVIEW_TOTAL_BYTES = 90L * 1024 * 1024;
@@ -126,6 +128,20 @@ public class TelegramComposer {
         for (TelegramDraft.Item it : added) {
             support.jobs.submit(() -> loadPreview(token, chatId, d, it));
         }
+    }
+
+    /**
+     * Nút "Lưu vào kho, dùng sau": lấy link của bài nháp ra (bỏ bài nháp) để bot lưu vào kho link.
+     * Bài nháp có cả bài tự soạn (chữ/ảnh) thì không chuyển — trả null.
+     */
+    synchronized List<String> takeLinksForKho(String token, long chatId) {
+        TelegramDraft d = current(chatId);
+        if (d == null) return List.of();
+        if (d.items.stream().anyMatch(it -> it.url == null)) return null;
+        List<String> urls = d.items.stream().map(it -> it.url).toList();
+        drafts.remove(chatId);
+        if (d.panelMessageId != null) safeEdit(token, chatId, d.panelMessageId, "Đã chuyển " + urls.size() + " link sang kho dùng sau.", null);
+        return urls;
     }
 
     synchronized void addText(String token, long chatId, String text) {
@@ -219,6 +235,14 @@ public class TelegramComposer {
             case "cb" -> {
                 d.colorBackground = !d.colorBackground;
                 refreshPanel(token, chatId, d, false);
+            }
+            case "cp" -> {
+                TelegramDraft.Item it = d.item(Integer.parseInt(p[1]));
+                if (it == null) return "Bài này đã bị bỏ";
+                String caption = it.caption();
+                if (caption.isBlank()) return "Bài này không có caption";
+                support.jobs.submit(() -> TelegramDownloader.sendCaption(api, token, chatId, caption));
+                return null;
             }
             case "ai" -> {
                 TelegramDraft.Item it = d.item(Integer.parseInt(p[1]));
@@ -404,6 +428,11 @@ public class TelegramComposer {
         }
         log.info("[Telegram] Xem trước media bài {}: gửi {}/{}{}", number, sent, media.size(),
                 problems.isEmpty() ? "" : " — " + String.join("; ", problems));
+        String plainCaption;
+        synchronized (this) {
+            plainCaption = !it.manual() && d.items.size() <= AUTO_CAPTION_MAX_ITEMS ? it.caption() : "";
+        }
+        TelegramDownloader.sendCaption(api, token, chatId, plainCaption);
         synchronized (this) {
             it.mediaShown = sent > 0;
             it.mediaNote = problems.isEmpty() ? null : String.join("; ", problems);
@@ -516,6 +545,8 @@ public class TelegramComposer {
                 if (o instanceof Map<?, ?> m && m.get("id") != null) ids.add(TelegramSupport.num(m.get("id")));
             }
         }
+        // Bài soạn qua bot đã được xem trước → không hỏi duyệt lại khi bật "duyệt bài trong hàng đợi"
+        if (!ids.isEmpty()) postQueueRepository.markApproved(ids, java.time.LocalDateTime.now());
         config.watch(ids, chatId);
         log.info("[Telegram] Đã tạo {} bài từ bot: {}", ids.size(), ids);
         Map<Long, String> names = support.accountNames(support.botUser());
@@ -569,6 +600,7 @@ public class TelegramComposer {
         List<List<Map<String, Object>>> rows = new ArrayList<>();
         rows.add(List.of(button("Viết lại bằng AI", "ai:" + it.id), button("Sửa caption", "ed:" + it.id)));
         List<Map<String, Object>> row2 = new ArrayList<>();
+        if (!it.previewLoading && !it.caption().isBlank()) row2.add(button("Lấy caption", "cp:" + it.id));
         if (it.customCaption != null && !it.manual()) row2.add(button("Dùng caption gốc", "og:" + it.id));
         if (d.items.size() > 1) row2.add(button("Bỏ bài này", "rm:" + it.id));
         if (!row2.isEmpty()) rows.add(row2);
@@ -641,6 +673,8 @@ public class TelegramComposer {
         if (d.colorBackgroundAllowed()) opts.add(button("Nền màu: " + (d.colorBackground ? "bật" : "tắt"), "cb"));
         if (!opts.isEmpty()) rows.add(opts);
         if (d.validate() == null) rows.add(List.of(button("Đăng ngay", "go:N"), button("Nối đuôi hàng đợi", "go:Q")));
+        // "ks" do TelegramBotService xử lý (không nằm trong CALLBACKS): chuyển link của bài nháp sang kho dùng sau
+        if (d.hasLinks()) rows.add(List.of(button("Lưu vào kho, dùng sau", "ks")));
         rows.add(List.of(button("Huỷ nháp", "dx")));
         return keyboard(rows);
     }

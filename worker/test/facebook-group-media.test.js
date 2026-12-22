@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   isVideoCoverFrameUrl,
   looksLikeVideoUrl,
+  selectMediaUrlsForPostType,
   selectFreshGroupMediaUrls,
 } = require('../facebook-group-media');
 
@@ -56,4 +57,20 @@ test('videoUrl tường minh được giữ dù CDN không có dấu hiệu tron
   }, ['https://cdn.example.test/old.mp4']);
 
   assert.deepEqual(fresh, [opaqueVideo]);
+});
+
+test('bài VIDEO chỉ gửi MP4 và loại poster WEBP không có metadata efg', () => {
+  const video = 'http://localhost:8081/uploads/cat-1.mp4';
+  const poster = 'http://localhost:8081/uploads/cat-2.webp';
+
+  assert.deepEqual(selectMediaUrlsForPostType([video, poster], 'VIDEO'), [video]);
+});
+
+test('bài ảnh thường vẫn giữ đủ album', () => {
+  const photos = [
+    'https://cdn.example.test/one.webp',
+    'https://cdn.example.test/two.jpg',
+  ];
+
+  assert.deepEqual(selectMediaUrlsForPostType(photos, 'PHOTO'), photos);
 });

@@ -76,6 +76,21 @@ public class ImageCacheService {
         return q > 0 ? url.substring(0, q) : url;
     }
 
+    /** Đặt lại giờ sửa của ảnh đã lưu (đường dẫn /uploads/viral/…) để lượt dọn ảnh cũ bỏ qua. Trả true nếu có file. */
+    public boolean touch(String publicPath) {
+        if (publicPath == null || !publicPath.startsWith(PUBLIC_PREFIX)) return false;
+        String name = publicPath.substring(PUBLIC_PREFIX.length());
+        if (name.isEmpty() || name.contains("/") || name.contains("..")) return false;
+        try {
+            Path f = dir.resolve(name);
+            if (!Files.isRegularFile(f)) return false;
+            Files.setLastModifiedTime(f, java.nio.file.attribute.FileTime.from(Instant.now()));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Dọn ảnh cũ hơn N ngày (hộp bài chỉ giữ 14 ngày). */
     public int pruneOlderThanDays(int days) {
         if (!Files.isDirectory(dir)) return 0;

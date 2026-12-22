@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Checkbox, Drawer, InputNumber, Popconfirm, Switch, Table, TimePicker } from 'antd';
+import { App, Button, Checkbox, Drawer, InputNumber, Popconfirm, Select, Switch, Table, TimePicker } from 'antd';
 import { SwapOutlined } from '@ant-design/icons';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { Dayjs } from 'dayjs';
 import api from '../../config/axios';
 import QueuePowerPanel from './QueuePowerPanel';
+import TrafficAutopilotPanel from './TrafficAutopilotPanel';
 import {
   POSTING_SETTINGS_QUERY_KEY,
   POSTING_WINDOW_QUERY_KEY,
@@ -31,6 +32,19 @@ export default function ScheduleSettingsDrawer({ open, onClose }: { open: boolea
   const [gapMinutes, setGapMinutes] = useState(20);
   const [maxPerHour, setMaxPerHour] = useState(35);
   const [respreadExisting, setRespreadExisting] = useState(false);
+  const [nightGroups, setNightGroups] = useState<string[]>([]);
+  // Nhóm Facebook đã kết nối — để chọn nhóm được đăng cả đêm
+  const { data: groupOptions = [] } = useQuery({
+    queryKey: ['scheduleNightGroupOptions'],
+    enabled: open,
+    queryFn: async () => {
+      const list = (await api.get('/connections')).data as { platform?: string; platformAccountId?: string; pageName?: string }[];
+      const seen = new Map<string, string>();
+      list.filter((c) => c.platform === 'FACEBOOK_GROUP' && c.platformAccountId)
+        .forEach((c) => { if (!seen.has(c.platformAccountId!)) seen.set(c.platformAccountId!, c.pageName || c.platformAccountId!); });
+      return [...seen.entries()].map(([value, label]) => ({ value, label }));
+    },
+  });
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
@@ -39,6 +53,7 @@ export default function ScheduleSettingsDrawer({ open, onClose }: { open: boolea
     setRange([dayjs(settings.start, 'HH:mm'), dayjs(settings.end, 'HH:mm')]);
     setGapMinutes(gapMinutesOf(settings));
     setMaxPerHour(settings.maxPostsPerHourPerNick || 35);
+    setNightGroups(settings.nightGroups || []);
   }, [settings, dirty]);
 
   useEffect(() => {
@@ -59,6 +74,7 @@ export default function ScheduleSettingsDrawer({ open, onClose }: { open: boolea
       end: range[1].format('HH:mm'),
       minGapSeconds: gapMinutes * 60,
       maxPostsPerHourPerNick: maxPerHour,
+      nightGroups,
       rescheduleExisting: enabled && respreadExisting,
     })).data,
     onSuccess: (data: any) => {
@@ -116,6 +132,7 @@ export default function ScheduleSettingsDrawer({ open, onClose }: { open: boolea
       className="schedule-settings-drawer"
       destroyOnHidden
     >
+      {open && <TrafficAutopilotPanel />}
       <section className="schedule-settings-section">
         <h4>Cài đặt chung</h4>
         <p className="schedule-settings-note">
@@ -141,6 +158,28 @@ export default function ScheduleSettingsDrawer({ open, onClose }: { open: boolea
             {enabled ? 'Ngoài khung không tự đăng. "Đăng ngay" vẫn đăng ngay.' : 'Đang tắt: đến giờ là đăng, kể cả ban đêm.'}
           </span>
         </div>
+
+        {enabled && (
+          <div className="schedule-settings-field">
+            <label>Nhóm được đăng cả đêm</label>
+            <div className="schedule-settings-control">
+              <Select
+                mode="multiple"
+                allowClear
+                style={{ width: '100%' }}
+                placeholder="Chọn nhóm"
+                value={nightGroups}
+                onChange={(v) => { setNightGroups(v); change(); }}
+                options={[
+                  ...groupOptions,
+                  ...nightGroups.filter((g) => !groupOptions.some((o) => o.value === g)).map((g) => ({ value: g, label: g })),
+                ]}
+                optionFilterProp="label"
+              />
+            </div>
+            <span className="schedule-settings-help">Bài vào các nhóm này vẫn đăng ngoài khung giờ, đến giờ hẹn là đăng.</span>
+          </div>
+        )}
 
         <div className="schedule-settings-field">
           <label>Tốc độ / Giãn cách giữa 2 bài</label>

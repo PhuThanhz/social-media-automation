@@ -24,7 +24,9 @@ public final class TelegramText {
         if (text == null) return null;
         String t = text.trim();
         if (!t.startsWith("/") || t.length() < 2) return null;
-        int space = t.indexOf(' ');
+        int space = 0;
+        while (space < t.length() && !Character.isWhitespace(t.charAt(space))) space++;
+        if (space == t.length()) space = -1;
         String head = space > 0 ? t.substring(1, space) : t.substring(1);
         String arg = space > 0 ? t.substring(space + 1).trim() : "";
         int at = head.indexOf('@');

@@ -23,6 +23,25 @@ const LOW_MEMORY_BROWSER_ARGS = [
   '--disable-blink-features=AutomationControlled',
 ];
 
+// os.freemem() trên macOS chỉ đếm trang "free" thật (thường 60–200MB dù máy còn nhiều RAM), vì macOS giữ
+// phần lớn RAM làm cache "inactive/purgeable" và trả lại ngay khi cần → pool cứ tưởng thiếu RAM và kẹt ở 1
+// browser. Trên macOS đọc vm_stat: free + inactive + purgeable + speculative = RAM có thể dùng ngay. Cache 10s.
+let _availCache = { at: 0, mb: 0 };
+function availableMemoryMb() {
+  if (process.platform !== 'darwin') return Math.round(os.freemem() / (1024 * 1024));
+  if (Date.now() - _availCache.at < 10_000) return _availCache.mb;
+  let mb = Math.round(os.freemem() / (1024 * 1024));
+  try {
+    const out = require('child_process').execFileSync('vm_stat', { encoding: 'utf8', timeout: 2000 });
+    const pageSize = Number((out.match(/page size of (\d+) bytes/) || [])[1]) || 16384;
+    const pages = (name) => Number((out.match(new RegExp(name + ':\\s+(\\d+)')) || [])[1]) || 0;
+    const total = pages('Pages free') + pages('Pages inactive') + pages('Pages purgeable') + pages('Pages speculative');
+    if (total > 0) mb = Math.round((total * pageSize) / (1024 * 1024));
+  } catch (_) { /* giữ os.freemem() */ }
+  _availCache = { at: Date.now(), mb };
+  return mb;
+}
+
 /**
  * Pool tái sử dụng PROCESS Chromium giữa nhiều request thay vì chromium.launch() mới mỗi lần (tốn
  * ~1-3s khởi động + ~150-300MB RAM/lần). Mỗi lần đăng bài vẫn tạo 1 browser CONTEXT mới hoàn toàn
@@ -84,7 +103,7 @@ class BrowserPool {
       }
 
       if (this.entries.length < this.maxBrowsers) {
-        const freeMb = Math.round(os.freemem() / (1024 * 1024));
+        const freeMb = availableMemoryMb();
         if (freeMb < 150 && this.entries.length > 0) {
           console.warn(`[BrowserPool] ⚠️ RAM hệ thống thấp (${freeMb}MB free) — hoãn mở browser mới, đợi tái sử dụng slot hiện có.`);
           if (global.gc) try { global.gc(); } catch (_) {}
@@ -313,7 +332,7 @@ class BrowserPool {
       activeContexts: this.entries.reduce((sum, e) => sum + e.activeContexts, 0),
       totalContextsServed: this.entries.reduce((sum, e) => sum + (e.totalContextsCreated || 0), 0),
       waiters: this.waiters.length,
-      freeMemMb: Math.round(os.freemem() / (1024 * 1024)),
+      freeMemMb: availableMemoryMb(),
       heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
       rssMb: Math.round(mem.rss / (1024 * 1024)),
     };

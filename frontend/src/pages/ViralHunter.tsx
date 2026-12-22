@@ -59,13 +59,16 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import api from '../config/axios';
 import GoogleTrendsStrip from './viral/GoogleTrendsStrip';
+import TrendsView from './viral/TrendsView';
 import ScheduleChoice from '../components/common/ScheduleChoice';
 import { schedulePayload, type ScheduleValue } from '../components/common/postingSchedule';
 import AiSettingsModal, { getStoredGeminiKeys } from '../components/modals/AiSettingsModal';
 import AppTabs from '../components/common/AppTabs';
 import SourceLogo, { sourceKindLabel } from './viral/SourceLogo';
 import ContentHub from './viral/ContentHub';
-import { InboxOutlined } from '@ant-design/icons';
+import TrendBadge from '../components/common/TrendBadge';
+import { compareByTrend } from '../utils/trendScore';
+import { InboxOutlined, RiseOutlined } from '@ant-design/icons';
 
 export interface HuntedPost {
   id: string;
@@ -218,6 +221,20 @@ const TRENDING_GROUP_KEYWORDS = [
   'Phim chiếu rạp',
 ];
 
+/** Cụm tìm kiếm có ý định rõ — dễ ra bài hữu ích hơn các chủ đề một hai từ quá rộng. */
+const HUNT_KEYWORD_PRESETS = [
+  'cảnh báo lừa đảo mới',
+  'câu chuyện tử tế',
+  'mẹo hay dễ áp dụng',
+  'chuyện lạ có thật',
+  'giá vàng hôm nay',
+  'quy hoạch dự án mới',
+  'AI ứng dụng thực tế',
+  'phim đang gây tranh luận',
+  'thú cưng hài hước',
+  'địa điểm ăn ngon mới',
+];
+
 /** Số thành viên của nhóm: số đã có, hoặc đọc từ chữ ("646K thành viên", "1,2 Tr", "12.345 members"). Không đọc được → null. */
 const memberCountOf = (g: DiscoveredGroup): number | null => {
   if (g.memberCount && g.memberCount > 0) return g.memberCount;
@@ -311,7 +328,7 @@ export default function ViralHunter() {
   const navigate = useNavigate();
 
   // Mode: Khám phá nhóm chất lượng vs Săn bài viết vs Cào nguồn mục tiêu chỉ định
-  const [hunterMode, setHunterMode] = useState<'INBOX' | 'DISCOVER_GROUPS' | 'HUNT_POSTS' | 'TARGET_SOURCES'>('INBOX');
+  const [hunterMode, setHunterMode] = useState<'INBOX' | 'TRENDS' | 'DISCOVER_GROUPS' | 'HUNT_POSTS' | 'TARGET_SOURCES'>('INBOX');
   // Từ ô nhập chung của Hộp bài: chuyển chế độ rồi tự chạy luôn ở lần render sau (khi state từ khoá đã cập nhật)
   const autoRunRef = useRef<'HUNT' | 'GROUPS' | null>(null);
 
@@ -320,7 +337,7 @@ export default function ViralHunter() {
   const [targetPlatform, setTargetPlatform] = useState<'FACEBOOK' | 'REDDIT'>('FACEBOOK');
   const [targetSourceName, setTargetSourceName] = useState('');
   const [targetLimit, setTargetLimit] = useState<number>(10);
-  const [targetSortOrder, setTargetSortOrder] = useState<'NEWEST' | 'VIRAL'>('NEWEST');
+  const [targetSortOrder, setTargetSortOrder] = useState<'NEWEST' | 'VIRAL' | 'TRENDING'>('TRENDING');
   const [targetTimeRange, setTargetTimeRange] = useState<'ALL' | 'TODAY' | '3_DAYS' | '7_DAYS'>('ALL');
   const [targetMinReactions, setTargetMinReactions] = useState<number>(0);
   const [targetKeywordFilter, setTargetKeywordFilter] = useState('');
@@ -388,7 +405,7 @@ export default function ViralHunter() {
   const [limit, setLimit] = useState<number>(20);
   const [minReactionsFilter, setMinReactionsFilter] = useState<number>(20);
   const [mediaFilter, setMediaFilter] = useState<'ALL' | 'MEDIA_ONLY' | 'IMAGE_ONLY' | 'VIDEO_ONLY'>('MEDIA_ONLY');
-  const [sortBy, setSortBy] = useState<'VIRAL' | 'NEWEST'>('VIRAL');
+  const [sortBy, setSortBy] = useState<'VIRAL' | 'NEWEST' | 'TRENDING'>('TRENDING');
 
   // Target URL
   const [customTargetUrl, setCustomTargetUrl] = useState('');
@@ -967,7 +984,7 @@ export default function ViralHunter() {
                 sortViral: true,
                 cookieString: activeCookieAcc?.accessToken || undefined,
               },
-              { timeout: 180000 }
+              { timeout: 320000 }
             )
             .then((res) => {
               if (res.data?.success && Array.isArray(res.data?.items)) {
@@ -1180,7 +1197,9 @@ export default function ViralHunter() {
           sourceGroup: nameToDisplay,
         }));
 
-        if (targetSortOrder === 'NEWEST') {
+        if (targetSortOrder === 'TRENDING') {
+          fbItems.sort((a, b) => compareByTrend(a, b));
+        } else if (targetSortOrder === 'NEWEST') {
           fbItems.sort((a, b) => {
             const timeA = dayjs(a.publishedAt || a.postedAt || a.postedTime || 0).valueOf();
             const timeB = dayjs(b.publishedAt || b.postedAt || b.postedTime || 0).valueOf();
@@ -1621,7 +1640,11 @@ export default function ViralHunter() {
     }
 
     const effectiveSort = hunterMode === 'TARGET_SOURCES' ? targetSortOrder : sortBy;
-    if (effectiveSort === 'VIRAL') {
+    if (effectiveSort === 'TRENDING') {
+      // Bài đang được tương tác nhanh nhất lên đầu; bài thiếu số liệu xuống cuối
+      const now = Date.now();
+      list.sort((a, b) => compareByTrend(a, b, now));
+    } else if (effectiveSort === 'VIRAL') {
       list.sort((a, b) => {
         if (a.aiCurated && b.aiCurated && a.aiScore !== b.aiScore) {
           return (b.aiScore || 0) - (a.aiScore || 0);
@@ -1905,6 +1928,7 @@ export default function ViralHunter() {
         onChange={setHunterMode}
         items={[
           { value: 'INBOX', icon: <InboxOutlined />, label: 'Hộp bài' },
+          { value: 'TRENDS', icon: <RiseOutlined />, label: 'Xu hướng' },
           { value: 'HUNT_POSTS', icon: <FireOutlined />, label: 'Săn theo từ khoá' },
           { value: 'DISCOVER_GROUPS', icon: <CompassOutlined />, label: 'Tìm nguồn mới' },
           { value: 'TARGET_SOURCES', icon: <AimOutlined />, label: 'Kho nguồn' },
@@ -1918,6 +1942,19 @@ export default function ViralHunter() {
       )}
     </div>
   );
+
+  if (hunterMode === 'TRENDS') {
+    return (
+      <TrendsView
+        modeTabs={modeRow}
+        onHunt={(kw) => {
+          setKeyword(kw);
+          autoRunRef.current = 'HUNT';
+          setHunterMode('HUNT_POSTS');
+        }}
+      />
+    );
+  }
 
   if (hunterMode === 'INBOX') {
     return (
@@ -2198,8 +2235,9 @@ export default function ViralHunter() {
                     <Segmented
                       size="small"
                       value={targetSortOrder}
-                      onChange={(val) => setTargetSortOrder(val as 'NEWEST' | 'VIRAL')}
+                      onChange={(val) => setTargetSortOrder(val as 'NEWEST' | 'VIRAL' | 'TRENDING')}
                       options={[
+                        { label: 'Đang lên', value: 'TRENDING' },
                         { label: 'Mới nhất', value: 'NEWEST' },
                         { label: 'Viral nhất', value: 'VIRAL' },
                       ]}
@@ -2444,6 +2482,22 @@ export default function ViralHunter() {
                 handleHunt(kw);
               }}
             />
+            <div className="vh-keyword-ideas">
+              <span>Gợi ý dễ ra bài hay</span>
+              <div>
+                {HUNT_KEYWORD_PRESETS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    className={keyword.trim().toLocaleLowerCase('vi') === item.toLocaleLowerCase('vi') ? 'is-active' : ''}
+                    onClick={() => setKeyword(item)}
+                    title={`Điền từ khoá “${item}”`}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
             {currentScanningGroup && (
               <div className="p-3 bg-blue-500/10 border border-blue-500/30 rounded-xl flex items-center justify-between flex-wrap gap-2 text-xs">
                 <div className="flex items-center gap-2">
@@ -2495,7 +2549,7 @@ export default function ViralHunter() {
               <div className="flex-1 relative">
                 <Input
                   size="large"
-                  placeholder="Nhập từ khoá săn bài (review phim, mẹo vặt, ẩm thực, khởi nghiệp...)"
+                  placeholder="Nhập cụm cụ thể, VD: cảnh báo lừa đảo mới · quy hoạch dự án Hà Nội"
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                   onPressEnter={handleHunt}
@@ -3145,9 +3199,7 @@ export default function ViralHunter() {
                     </div>
 
                     <div className="flex items-center gap-1">
-                      <span className="text-xs font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                        {post.viralScore || 0} pts
-                      </span>
+                      <TrendBadge post={post} />
                     </div>
                     </>)}
                   </div>
@@ -3675,10 +3727,9 @@ export default function ViralHunter() {
                       </div>
                     </div>
                     <div className="p-2 rounded-xl bg-slate-900/80 border border-slate-800">
-                      <div className="text-xs text-slate-300">Điểm viral</div>
-                      <div className="text-[13px] font-bold text-amber-400 flex items-center justify-center gap-1 mt-0.5">
-                        <FireOutlined />
-                        <span>{currentTinderPost.viralScore} pts</span>
+                      <div className="text-xs text-slate-300">Đang lên</div>
+                      <div className="text-[13px] flex items-center justify-center gap-1 mt-0.5">
+                        <TrendBadge post={currentTinderPost} />
                       </div>
                     </div>
                   </div>

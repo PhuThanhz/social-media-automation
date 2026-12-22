@@ -50,7 +50,7 @@ public class PostQueue {
     private String mediaUrls;
 
     @Column(nullable = false, length = 20)
-    private String status; // PENDING, PUBLISHED, FAILED, CANCELLED
+    private String status; // PENDING, META_SCHEDULING, META_SCHEDULED, PUBLISHED, FAILED, CANCELLED
 
     @Column(name = "target_fanpage_id", length = 100)
     private String targetFanpageId;
@@ -93,6 +93,9 @@ public class PostQueue {
     @Column(name = "target_group_names", columnDefinition = "TEXT")
     private String targetGroupNames; // Tên các Group Facebook cần share thêm (cách nhau bởi dấu phẩy), chỉ áp dụng khi đăng qua Playwright dạng Reel
 
+    @Column(name = "group_publish_mode", length = 30)
+    private String groupPublishMode; // DIRECT_POST = đăng lại riêng vào Group; SHARE_ORIGINAL_REEL = đăng 1 Reel trên Page rồi dùng "Chia sẻ lên nhóm"; null = AUTO cho bản ghi cũ.
+
     @Column(name = "published_post_url", columnDefinition = "TEXT")
     private String publishedPostUrl; // Link bài viết thật trên Facebook sau khi đăng (tường Fanpage hoặc GROUP_ONLY), dùng cho Lịch sử/Báo cáo. Null nếu chưa đăng hoặc không dò được link.
 
@@ -121,6 +124,12 @@ public class PostQueue {
 
     @Column(name = "last_attempt_id", length = 64)
     private String lastAttemptId; // UUID của lượt thực thi gần nhất
+
+    @Column(name = "approved_at")
+    private LocalDateTime approvedAt; // Đã duyệt (Telegram / bài tạo từ bot) — không hỏi duyệt lại kể cả khi thử lại / dời giờ
+
+    @Column(name = "approval_sent_at")
+    private LocalDateTime approvalSentAt; // Lúc bot giữ bài lại (PENDING_APPROVAL) và gửi lên Telegram để duyệt
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

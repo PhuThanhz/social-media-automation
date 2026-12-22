@@ -228,10 +228,11 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
       const res = await api.post('/tools/hunt-facebook-group', {
         groupUrl: groupHunterTarget.trim(),
         limit: groupHunterLimit,
+        mediaFilter: groupHunterMediaFilter,
         cookieString: activeCookieAcc?.accessToken || undefined,
         dateFrom: groupHunterDateRange ? groupHunterDateRange[0].format('YYYY-MM-DD') : undefined,
         dateTo: groupHunterDateRange ? groupHunterDateRange[1].format('YYYY-MM-DD') : undefined,
-      }, { timeout: groupHunterDateRange ? 320000 : 180000 });
+      }, { timeout: groupHunterDateRange || groupHunterLimit >= 50 ? 320000 : 180000 });
       if (res.data?.success && Array.isArray(res.data?.items)) {
         const items = res.data.items;
         setGroupHunterResults(items);
@@ -239,7 +240,13 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
         setGroupHunterSourceType(res.data.sourceType === 'PAGE' ? 'PAGE' : 'GROUP');
 
         // Mặc định chọn tối đa `groupHunterLimit` bài MỚI (chưa có trong Lịch Đăng)
-        const newItems = items.filter((it: any) => !it.isAlreadyImported && !it.dateUnknown);
+        // Chỉ tự chọn bài khớp bộ lọc đang hiển thị — tránh chọn ngầm bài bị ẩn (VD bài chữ khi lọc "có media")
+        const passesMediaFilter = (it: any) =>
+          groupHunterMediaFilter === 'MEDIA_ONLY' ? it.mediaCount > 0
+          : groupHunterMediaFilter === 'IMAGE_ONLY' ? it.mediaType === 'IMAGE'
+          : groupHunterMediaFilter === 'VIDEO_ONLY' ? it.mediaType === 'VIDEO'
+          : true;
+        const newItems = items.filter((it: any) => !it.isAlreadyImported && !it.dateUnknown && passesMediaFilter(it));
         const autoSelectedItems = newItems.slice(0, groupHunterLimit);
         const importedCount = items.length - newItems.length;
         setGroupHunterSelectedIds(new Set(autoSelectedItems.map((it: any) => it.id)));

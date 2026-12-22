@@ -32,7 +32,7 @@ export interface PostQueueItem {
   title?: string;
   content?: string;
   mediaUrls?: string;
-  status: 'PENDING' | 'PROCESSING' | 'PUBLISHED' | 'FAILED' | 'CANCELLED' | 'NEEDS_REVIEW';
+  status: 'PENDING' | 'PROCESSING' | 'META_SCHEDULING' | 'META_SCHEDULED' | 'PUBLISHED' | 'FAILED' | 'CANCELLED' | 'NEEDS_REVIEW';
   scheduledAt?: string;
   publishedAt?: string;
   errorMessage?: string;

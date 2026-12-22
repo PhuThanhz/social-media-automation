@@ -15,5 +15,7 @@ public interface ViralSourceRepository extends JpaRepository<ViralSource, Long> 
 
     List<ViralSource> findByAutoScanTrue();
 
+    List<ViralSource> findByContinuousTrue();
+
     List<ViralSource> findByLaneId(Long laneId);
 }

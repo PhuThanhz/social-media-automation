@@ -1,6 +1,55 @@
 const browserPool = require('./browserPool');
 
 /**
+ * Lấy số liệu thật của từng bài từ JSON Threads (HTML ban đầu + các phản hồi graphql khi cuộn):
+ * object có `code` + `like_count` → { reactions, comments, shares, publishedAt }.
+ * Đếm nút "Thích" trên màn hình hay trượt (Threads đổi giao diện) nên số liệu đọc từ JSON đáng tin hơn.
+ */
+function collectThreadsStats(root, map) {
+  const stack = [root];
+  let guard = 0;
+  while (stack.length && guard++ < 500000) {
+    const obj = stack.pop();
+    if (!obj || typeof obj !== 'object') continue;
+    if (typeof obj.code === 'string' && typeof obj.like_count === 'number') {
+      const info = obj.text_post_app_info || {};
+      const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+      map.set(obj.code, {
+        reactions: num(obj.like_count),
+        comments: num(info.direct_reply_count),
+        shares: num(info.repost_count) + num(info.quote_count) + num(info.reshare_count),
+        publishedAt: typeof obj.taken_at === 'number' && obj.taken_at > 0 ? new Date(obj.taken_at * 1000).toISOString() : null,
+      });
+    }
+    for (const k of Object.keys(obj)) {
+      const v = obj[k];
+      if (v && typeof v === 'object') stack.push(v);
+    }
+  }
+}
+
+function collectStatsFromText(text, map) {
+  if (!text || !text.includes('like_count')) return;
+  const body = text.replace(/^for \(;;\);/, '');
+  // graphql có thể trả nhiều dòng JSON nối nhau
+  for (const chunk of body.split(/\r?\n/)) {
+    const t = chunk.trim();
+    if (!t || (t[0] !== '{' && t[0] !== '[')) continue;
+    try { collectThreadsStats(JSON.parse(t), map); } catch (e) { }
+  }
+}
+
+function collectStatsFromHtml(html, map) {
+  const re = /<script\s+type="application\/json"[^>]*>([\s\S]*?)<\/script>/gi;
+  let m;
+  while ((m = re.exec(html || '')) !== null) {
+    if (m[1].includes('like_count')) {
+      try { collectThreadsStats(JSON.parse(m[1]), map); } catch (e) { }
+    }
+  }
+}
+
+/**
  * Săn bài viết Viral từ Threads (threads.net) theo từ khoá hoặc theo trang cá nhân (@username)
  * @param {Object} options
  * @param {string} options.keyword - Từ khoá tìm kiếm (vd: "review", "bất động sản", "@username")
@@ -51,6 +100,16 @@ async function huntThreads({
     const context = acquired.context;
 
     const page = await context.newPage();
+
+    const statsByCode = new Map();
+    page.on('response', async (response) => {
+      try {
+        if (!/graphql/i.test(response.url())) return;
+        const ct = response.headers()['content-type'] || '';
+        if (!/json|text|javascript/i.test(ct)) return;
+        collectStatsFromText(await response.text(), statsByCode);
+      } catch (e) { }
+    });
 
     // Chặn bớt font, analytics nặng
     await page.route('**/*', (route) => {
@@ -185,15 +244,37 @@ async function huntThreads({
           viralScore,
           isViral: viralScore >= 30,
           dateText,
-          publishedAt: timeEl?.getAttribute('datetime') || new Date().toISOString(),
+          // Không biết giờ đăng thì để null — trước đây lấy giờ hiện tại làm bài cũ trông như vừa đăng (sai điểm "đang lên")
+          publishedAt: timeEl?.getAttribute('datetime') || null,
+          statsAt: new Date().toISOString(),
           platform: 'THREADS',
         });
       });
 
       return results;
-    }, { minReactionsArg: minReactions });
+    }, { minReactionsArg: 0 });
 
-    let finalItems = rawPosts;
+    // Ghép số liệu thật theo mã bài; lọc ngưỡng tương tác SAU khi đã có số liệu đúng
+    collectStatsFromHtml(await page.content().catch(() => ''), statsByCode);
+    const statsAt = new Date().toISOString();
+    let matched = 0;
+    for (const item of rawPosts) {
+      const code = (item.url.match(/\/(?:post|t)\/([^/?#]+)/) || [])[1];
+      const st = code ? statsByCode.get(code) : null;
+      if (st) {
+        matched++;
+        item.reactions = st.reactions;
+        item.comments = st.comments;
+        item.shares = st.shares;
+        if (st.publishedAt) item.publishedAt = st.publishedAt;
+        item.viralScore = item.reactions + item.comments * 2 + item.shares * 3;
+        item.isViral = item.viralScore >= 30;
+      }
+      item.statsAt = statsAt;
+    }
+    console.log(`[ThreadsHunter] 📊 Số liệu JSON khớp ${matched}/${rawPosts.length} bài`);
+
+    let finalItems = minReactions > 0 ? rawPosts.filter((it) => it.reactions >= minReactions) : rawPosts;
     if (sortViral) {
       finalItems.sort((a, b) => b.viralScore - a.viralScore);
     }

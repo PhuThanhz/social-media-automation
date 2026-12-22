@@ -16,6 +16,11 @@ spring:
 
 server:
   port: 8081
+  # Nén JSON (Hộp bài ~25MB → vài MB). Chỉ JSON, không đụng SSE/media.
+  compression:
+    enabled: true
+    mime-types: application/json
+    min-response-size: 4096
   tomcat:
     max-http-form-post-size: 100MB
     max-swallow-size: 100MB
@@ -30,7 +35,7 @@ gemini:
 
 worker:
   base-url: ${WORKER_BASE_URL:http://localhost:3001}
-  urls: ${WORKER_URLS:http://localhost:3001,http://localhost:3002}
+  urls: ${WORKER_URLS:http://localhost:3001,http://localhost:3002,http://localhost:3003}
 
 app:
   publishing:

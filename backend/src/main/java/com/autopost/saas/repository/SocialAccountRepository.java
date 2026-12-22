@@ -24,4 +24,8 @@ public interface SocialAccountRepository extends JpaRepository<SocialAccount, Lo
     Optional<SocialAccount> findByUserIdAndPlatformAndPlatformAccountId(Long userId, String platform, String platformAccountId);
 
     List<SocialAccount> findByUserIdAndPlatform(Long userId, String platform);
+
+    /** Tên đang lưu trong DB (không lấy từ bản ghi đang sửa trong bộ nhớ). */
+    @org.springframework.data.jpa.repository.Query("select a.pageName from SocialAccount a where a.id = :id")
+    String findPageNameById(@org.springframework.data.repository.query.Param("id") Long id);
 }

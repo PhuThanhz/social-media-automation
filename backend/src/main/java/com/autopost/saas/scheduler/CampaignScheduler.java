@@ -54,6 +54,8 @@ public class CampaignScheduler {
     // Mỗi nick (c_user) đăng TUẦN TỰ; các nick KHÁC nhau được đăng song song, tối đa 6 nick cùng lúc
     // được chia đều qua các Playwright Worker (Port 3001, 3002 và 3003).
     private static final int MAX_PARALLEL_ACCOUNTS = 6;
+    // Làn Graph API chỉ gọi HTTP, không mở trình duyệt → cho chạy thêm song song ngoài trần trình duyệt.
+    private static final int MAX_PARALLEL_GRAPH_LANES = 8;
     // Giãn cách tối thiểu giữa 2 lần đăng liên tiếp trên CÙNG 1 account (nghỉ nhẹ giải phóng Chromium)
     private static final long MIN_MS_BETWEEN_POSTS_SAME_ACCOUNT = 8_000;
     // Bài cùng nick bị hẹn trùng giờ: dời từng bài ra sau đúng chừng này phút (giữ sát lịch gốc thay vì đẩy xa).
@@ -80,6 +82,8 @@ public class CampaignScheduler {
     private final com.autopost.saas.service.PostingWindowService postingWindowService;
     private final com.autopost.saas.service.NickThrottleService nickThrottleService;
     private final com.autopost.saas.service.WorkerRouterService workerRouterService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.autopost.saas.service.SocialAccountService socialAccountService;
 
     // 1. TẮT HOÀN TOÀN CÀO TỰ ĐỘNG CHẠY NGẦM: Chỉ cào bài khi người dùng trực tiếp yêu cầu hoặc dán link
     // @Scheduled(fixedRate = 300000)
@@ -106,7 +110,7 @@ public class CampaignScheduler {
     // Executor RIÊNG cho việc đăng bài (tách khỏi thread pool của @Scheduled ở SchedulingConfig) — mỗi
     // tick executePublishing() chỉ submit việc rồi trả về ngay, không chặn thread scheduler dù bài có
     // phải giãn cách MIN_MS_BETWEEN_POSTS_SAME_ACCOUNT hàng chục giây/nhiều bài liên tiếp.
-    private final ExecutorService publishExecutor = Executors.newFixedThreadPool(MAX_PARALLEL_ACCOUNTS);
+    private final ExecutorService publishExecutor = Executors.newFixedThreadPool(MAX_PARALLEL_ACCOUNTS + MAX_PARALLEL_GRAPH_LANES);
     // Thời điểm mỗi nick đăng xong bài gần nhất — dùng để giữ khoảng nghỉ tối thiểu giữa 2 bài cùng nick.
     private final Map<String, Long> lastPublishFinishedAt = new ConcurrentHashMap<>();
     private final org.springframework.web.client.RestTemplate workerStatusClient =
@@ -133,7 +137,68 @@ public class CampaignScheduler {
             return "unresolved:" + target;
         }
 
-        return publishingIdentityKey(account);
+        String graphKey = graphLaneKey(account, post, this::hasUsableGraphToken);
+        return graphKey != null ? graphKey : publishingIdentityKey(account);
+    }
+
+    static final String GRAPH_LANE_PREFIX = "graph-page:";
+
+    /** Ngoài khung giờ chung: chỉ Story và bài của các nhóm được bật "đăng cả đêm". */
+    List<PostQueue> outOfWindowCandidates(LocalDateTime now) {
+        org.springframework.data.domain.PageRequest page = org.springframework.data.domain.PageRequest.of(0, PENDING_PAGE_SIZE);
+        Map<Long, PostQueue> byId = new LinkedHashMap<>();
+        postQueueRepository.findByStatusAndPostTypeAndScheduledAtBeforeOrderByScheduledAtAscIdAsc("PENDING", "STORY", now, page)
+                .forEach(p -> byId.put(p.getId(), p));
+        List<String> nightGroups = postingWindowService.nightGroups();
+        for (String g : nightGroups) {
+            for (PostQueue p : postQueueRepository.findByStatusAndTargetGroupNamesContainingAndScheduledAtBeforeOrderByScheduledAtAscIdAsc("PENDING", g, now, page)) {
+                if (com.autopost.saas.service.PostingWindowService.targetsNightGroup(p.getTargetGroupNames(), nightGroups)) byId.putIfAbsent(p.getId(), p);
+            }
+        }
+        List<PostQueue> out = new ArrayList<>(byId.values());
+        out.sort(Comparator.comparing(PostQueue::getScheduledAt, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(PostQueue::getId));
+        return out;
+    }
+
+
+    /**
+     * Bài CHỈ đăng tường page (không kèm nhóm) của page đã bật "Graph API" và còn token dùng được → làn riêng
+     * theo page: không mở trình duyệt nên không cần xếp sau nick cookie, không tính trần/nghỉ của nick.
+     * Bài có nhóm vẫn ở làn nick vì phần nhóm đi cookie. null = dùng làn nick như cũ.
+     */
+    static String graphLaneKey(SocialAccount account, PostQueue post, java.util.function.BiPredicate<SocialAccount, String> hasUsableToken) {
+        if (account == null || post == null) return null;
+        // Story: page có token là đăng qua Graph (không cần bật công tắc) → cũng vào làn Graph.
+        boolean story = "STORY".equals(post.getPostType());
+        if (!story && !Boolean.TRUE.equals(account.getGraphPosting())) return null;
+        if (!"PERSONAL_COOKIE".equalsIgnoreCase(account.getAccountType())) return null;
+        if (post.getTargetGroupNames() != null && !post.getTargetGroupNames().isBlank()) return null;
+        String graphId = account.getGraphPageId() != null && !account.getGraphPageId().isBlank()
+                ? account.getGraphPageId().trim() : account.getPlatformAccountId();
+        if (graphId == null || graphId.isBlank() || !hasUsableToken.test(account, graphId)) return null;
+        return GRAPH_LANE_PREFIX + graphId;
+    }
+
+    static boolean isGraphLane(String laneKey) {
+        return laneKey != null && laneKey.startsWith(GRAPH_LANE_PREFIX);
+    }
+
+    private boolean hasUsableGraphToken(SocialAccount cookieAccount, String graphId) {
+        // Công tắc Graph chỉ bật được khi không trùng tên; Story thì không cần công tắc → phải tự loại page trùng tên
+        // (page đó Story đi cookie, phải xếp làn nick như thường).
+        if (!Boolean.TRUE.equals(cookieAccount.getGraphPosting()) && socialAccountService != null) {
+            return socialAccountService.findUnambiguousGraphSibling(cookieAccount) != null;
+        }
+        Long userId = cookieAccount.getUser() != null ? cookieAccount.getUser().getId() : null;
+        return socialAccountRepository.findByAccountTypeAndPlatformAccountId("PAGE_TOKEN", graphId).stream()
+                .anyMatch(a -> (userId == null || (a.getUser() != null && userId.equals(a.getUser().getId())))
+                        && a.getAccessToken() != null && !a.getAccessToken().isBlank()
+                        && !"EXPIRED".equalsIgnoreCase(a.getTokenStatus()));
+    }
+
+    /** Số làn đang chiếm trình duyệt (làn Graph API không mở trình duyệt nên không tính vào trần song song). */
+    private int browserLanesBusy() {
+        return (int) accountsCurrentlyPublishing.keySet().stream().filter(k -> !isGraphLane(k)).count();
     }
 
     static String publishingIdentityKey(SocialAccount account) {
@@ -228,7 +293,9 @@ public class CampaignScheduler {
                 .sorted(publishOrder)
                 .collect(Collectors.groupingBy(
                         post -> resolvedKeyByTarget.computeIfAbsent(
-                                post.getTargetFanpageId() != null ? post.getTargetFanpageId() : "__no_target__",
+                                (post.getTargetFanpageId() != null ? post.getTargetFanpageId() : "__no_target__")
+                                        // bài kèm nhóm và bài chỉ tường page cùng target có thể khác làn (Graph API)
+                                        + (post.getTargetGroupNames() != null && !post.getTargetGroupNames().isBlank() ? "|groups" : ""),
                                 ignored -> keyResolver.apply(post)),
                         LinkedHashMap::new,
                         Collectors.toList()));
@@ -260,10 +327,9 @@ public class CampaignScheduler {
     @Transactional(readOnly = true)
     public void executePublishing() {
         LocalDateTime now = LocalDateTime.now();
-        // Ngoài khung giờ đăng chung: không tự đăng bài theo lịch (bấm "Đăng ngay" vẫn đăng qua publishPostNow)
-        if (!postingWindowService.get().contains(now)) {
-            return;
-        }
+        // Ngoài khung giờ đăng chung: không tự đăng bài theo lịch (bấm "Đăng ngay" vẫn đăng qua publishPostNow).
+        // Riêng Story (giờ do người dùng tự chọn) và bài của nhóm bật "đăng cả đêm" → vẫn chạy.
+        boolean onlyStories = !postingWindowService.get().contains(now);
 
         // Tự động dọn dẹp khóa kẹt — nhưng KHÔNG nhả khi bài giữ khoá vẫn đang chạy thật (in-flight).
         long nowMs = System.currentTimeMillis();
@@ -272,21 +338,25 @@ public class CampaignScheduler {
         targetsCurrentlyPublishing.entrySet().removeIf(entry ->
                 releaseIfStale("target", entry.getKey(), entry.getValue(), postIdHoldingTargetLock, nowMs));
 
-        List<PostQueue> pendingPosts = postQueueRepository
-                .findByStatusAndScheduledAtBeforeOrderByScheduledAtAscIdAsc("PENDING", now);
+        List<PostQueue> pendingPosts = onlyStories
+                ? outOfWindowCandidates(now)
+                : postQueueRepository.findByStatusAndScheduledAtBeforeOrderByScheduledAtAscIdAsc("PENDING", now);
 
         if (pendingPosts.isEmpty()) {
             return;
         }
-        if (pendingPosts.size() >= PENDING_PAGE_SIZE) {
+        if (!onlyStories && pendingPosts.size() >= PENDING_PAGE_SIZE) {
             // Trang 100 bài cũ nhất đã đầy: có thể 1 nick đang nghỉ (throttle) chiếm hết, làm các nick khác
-            // "vô hình". Bổ sung bài sớm nhất của TỪNG target để làn nào cũng được xét trong tick này.
-            pendingPosts = mergeLaneHeads(pendingPosts,
-                    postQueueRepository.findOverduePendingHeadPerTarget(now));
+            // "vô hình". Bổ sung bài sớm nhất của TỪNG target và riêng đầu làn Page-only để backlog
+            // GROUP_ONLY của cùng Page không che mất các bài Graph API.
+            List<PostQueue> laneHeads = new ArrayList<>(postQueueRepository.findOverduePendingHeadPerTarget(now));
+            laneHeads.addAll(postQueueRepository.findOverduePendingPageOnlyHeadPerTarget(now));
+            pendingPosts = mergeLaneHeads(pendingPosts, laneHeads);
         }
 
-        if (accountsCurrentlyPublishing.size() >= MAX_PARALLEL_ACCOUNTS) {
-            // Đã đủ số nick đăng song song — chờ 1 nick xong mới nhận thêm.
+        if (browserLanesBusy() >= MAX_PARALLEL_ACCOUNTS
+                && accountsCurrentlyPublishing.size() - browserLanesBusy() >= MAX_PARALLEL_GRAPH_LANES) {
+            // Đã đủ số nick (trình duyệt) + làn Graph đăng song song — chờ bớt mới nhận thêm.
             return;
         }
 
@@ -302,8 +372,11 @@ public class CampaignScheduler {
                 continue;
             }
 
-            if (accountsCurrentlyPublishing.size() >= MAX_PARALLEL_ACCOUNTS) {
-                break;
+            boolean graphLane = isGraphLane(accountKey);
+            if (graphLane
+                    ? accountsCurrentlyPublishing.size() - browserLanesBusy() >= MAX_PARALLEL_GRAPH_LANES
+                    : browserLanesBusy() >= MAX_PARALLEL_ACCOUNTS) {
+                continue;
             }
 
             Long lastAccountFinished = lastPublishFinishedAt.get(accountKey);
@@ -337,7 +410,11 @@ public class CampaignScheduler {
                 if (laneAccount != null && Boolean.TRUE.equals(laneAccount.getPaused())) {
                     continue;
                 }
-                String nickKey = laneAccount != null ? com.autopost.saas.service.NickThrottleService.nickKey(laneAccount) : accountKey;
+                // Làn Graph API: trần bài/giờ, nghỉ giữa bài, nghỉ do Facebook chặn tính theo PAGE, không theo nick cookie
+                String nickKey = graphLane || laneAccount == null ? accountKey : com.autopost.saas.service.NickThrottleService.nickKey(laneAccount);
+                if (lastAccountFinished != null && (nowMs - lastAccountFinished < effectiveNickGapMs(nickKey, nowMs))) {
+                    continue;
+                }
                 if (nickThrottleService.blockReason(nickKey, laneAccount != null ? laneAccount.getPageName() : accountKey, now, nowMs) != null) {
                     continue;
                 }
@@ -399,6 +476,32 @@ public class CampaignScheduler {
     }
 
     /**
+     * Điều tốc thông minh (Adaptive Pacing): khi 1 Via đăng dồn dập tiệm cận ngưỡng êm (softCap),
+     * tự động nới nhịp nghỉ giữa các bài của Via đó để nhường luồng cho Via đồng quản trị mát hơn
+     * và tránh chạm radar chống spam của Facebook.
+     */
+    long effectiveNickGapMs(String nickKey, long nowMs) {
+        long baseGap = sameNickGapMs();
+        try {
+            if (postingWindowService != null
+                    && postingWindowService.trafficAutopilotEnabled()
+                    && postingWindowService.adaptivePacingEnabled()
+                    && nickKey != null) {
+                int starts = nickThrottleService.startsInLastHour(nickKey, nowMs);
+                int softCap = postingWindowService.safeHourlySoftCap();
+                int warmThreshold = Math.max(6, (int) Math.round(softCap * 0.65));
+                if (starts >= softCap) {
+                    return Math.max(baseGap, 160_000L);
+                }
+                if (starts >= warmThreshold) {
+                    return Math.max(baseGap, 105_000L);
+                }
+            }
+        } catch (Exception ignored) {}
+        return baseGap;
+    }
+
+    /**
      * Gộp danh sách bài đầu làn vào trang 100 bài cũ nhất (bỏ trùng theo ID), giữ thứ tự giờ hẹn rồi ID.
      */
     static List<PostQueue> mergeLaneHeads(List<PostQueue> oldestPage, List<PostQueue> laneHeads) {
@@ -454,6 +557,10 @@ public class CampaignScheduler {
         Map<String, List<SocialAccount>> candidatesCache = new java.util.HashMap<>();
 
         for (PostQueue post : pendingPosts) {
+            // Bài đăng Group phải giữ nguyên kết nối/Via mà người dùng đã chọn. Quyền chuyển sang
+            // Page trong Group phụ thuộc phiên Facebook cụ thể; đổi sang một co-admin khác có thể
+            // khiến Facebook forced_account_switch rồi rơi về nick cá nhân.
+            if (!canBalanceCoAdmin(post)) continue;
             String target = post.getTargetFanpageId();
             if (target == null || target.isBlank()) continue;
             if (post.getTargetGroupNames() != null && post.getTargetGroupNames().startsWith("GROUP_ONLY_ANON")) continue;
@@ -497,11 +604,11 @@ public class CampaignScheduler {
 
             for (SocialAccount candidate : candidates) {
                 String key = publishingIdentityKey(candidate);
+                String candidateNick = com.autopost.saas.service.NickThrottleService.nickKey(candidate);
                 boolean isPublishing = accountsCurrentlyPublishing.containsKey(key);
                 Long lastFinished = lastPublishFinishedAt.get(key);
-                boolean inCooldown = (lastFinished != null && (nowMsVal - lastFinished < sameNickGapMs()));
+                boolean inCooldown = (lastFinished != null && (nowMsVal - lastFinished < effectiveNickGapMs(candidateNick, nowMsVal)));
                 boolean alreadyAssigned = assignedKeysInThisTick.contains(key);
-                String candidateNick = com.autopost.saas.service.NickThrottleService.nickKey(candidate);
                 boolean throttled = nickThrottleService.rateLimitedUntil(candidateNick, now) != null
                         || nickThrottleService.isOverHourlyCap(candidateNick, nowMsVal)
                         || Boolean.TRUE.equals(candidate.getPaused());
@@ -535,6 +642,11 @@ public class CampaignScheduler {
                 }
             }
         }
+    }
+
+    static boolean canBalanceCoAdmin(PostQueue post) {
+        return post != null
+                && (post.getTargetGroupNames() == null || post.getTargetGroupNames().isBlank());
     }
 
     // 3. Tự động thử lại các bài bị lỗi (tối đa MAX_RETRY lần), chờ ít nhất 10 phút giữa các lần thử
@@ -737,7 +849,9 @@ public class CampaignScheduler {
         String m = errorMessage.toLowerCase();
         return m.contains("hết hạn") || m.contains("đăng nhập lại") || m.contains("chưa bật quyền")
                 || m.contains("permission") || m.contains("token") || m.contains("không hợp lệ")
-                || m.contains("[no_auto_retry]") || m.contains("kiểm tra facebook trước");
+                || m.contains("[no_auto_retry]") || m.contains("kiểm tra facebook trước")
+                // Trang không còn trong Nhóm: đợi 10 phút cũng không tự khỏi.
+                || m.contains("chưa tham gia hoặc chưa được duyệt") || m.contains("chưa gia nhập nhóm");
     }
 
     // Allowlist hẹp cho retryFailedPosts(): các lỗi này CHẮC CHẮN xảy ra trước khi Playwright kịp mở
@@ -754,7 +868,8 @@ public class CampaignScheduler {
 
     // 4. Kiểm tra tình trạng Page Access Token mỗi 6 giờ — cảnh báo sớm nếu sắp hết hạn/đã hết hạn,
     //    để tránh tình trạng đăng lỗi hàng loạt mà không rõ nguyên nhân.
-    @Scheduled(fixedRate = 21600000, initialDelay = 30000)
+    // initialDelay 30 phút: mỗi lần restart không dồn ~40 lệnh debug_token vào lúc hàng đợi đang đăng.
+    @Scheduled(fixedRate = 21600000, initialDelay = 1800000)
     public void checkTokenHealth() {
         List<SocialAccount> pageTokenAccounts = socialAccountRepository.findByAccountType("PAGE_TOKEN");
         if (pageTokenAccounts.isEmpty()) {
@@ -762,6 +877,10 @@ public class CampaignScheduler {
         }
         log.info("🔑 [Scheduler] Kiểm tra tình trạng Page Access Token cho {} Fanpage...", pageTokenAccounts.size());
         for (SocialAccount account : pageTokenAccounts) {
+            if (FacebookGraphApiService.isAppRateLimited()) {
+                log.info("⏸️ [Scheduler] App Meta đang hết hạn mức — dừng kiểm tra token, để lượt sau");
+                break;
+            }
             try {
                 Map<String, Object> debug = facebookGraphApiService.debugToken(account.getAccessToken());
                 String status;
@@ -785,6 +904,10 @@ public class CampaignScheduler {
 
                 if (!status.equals(account.getTokenStatus())) {
                     log.warn("🔑 Fanpage {} ({}): trạng thái token đổi thành {}", account.getPageName(), account.getPlatformAccountId(), status);
+                    if (socialAccountService != null && ("EXPIRED".equals(status) || "EXPIRING_SOON".equals(status))) {
+                        socialAccountService.publishGraphTokenAlert(account, status,
+                                expiresAt != null ? "Hết hạn lúc " + expiresAt : "Facebook báo token không còn hợp lệ");
+                    }
                 }
                 account.setTokenStatus(status);
                 account.setTokenExpiresAt(expiresAt);
@@ -1853,5 +1976,487 @@ public class CampaignScheduler {
             return new ViaRebalanceResult(false, "Không có bài viết nào phù hợp để cân bằng giữa các Via.", List.of(), Map.of());
         }
         return new ViaRebalanceResult(true, null, updated, viaBreakdown);
+    }
+
+    // =========================================================================
+    // AUTO-PILOT ĐIỀU TIẾT GIAO THÔNG (TRAFFIC AUTOPILOT & FAST-LANE GROUP)
+    // =========================================================================
+
+    private volatile LocalDateTime lastAutopilotRunAt;
+    private volatile int lastAutopilotSyncedConns;
+    private volatile int lastAutopilotRescuedPosts;
+    private volatile int lastAutopilotBalancedPosts;
+
+    /** Tiến trình CSGT chạy ngầm mỗi 2 phút: tự đồng bộ Via đồng quản trị, tự cứu bài kẹt trên Via nghỉ & san tải lệch. */
+    @Scheduled(fixedDelay = 120_000, initialDelay = 30_000)
+    public void executeTrafficAutopilot() {
+        try {
+            if (postingWindowService == null || !postingWindowService.trafficAutopilotEnabled()) {
+                return;
+            }
+            runTrafficAutopilotPass(null, false);
+        } catch (Exception e) {
+            log.warn("⚠️ [TrafficAutopilot] Lỗi vòng quét điều tiết tự động: {}", e.getMessage());
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> runTrafficAutopilotPass(Long userId, boolean manualTrigger) {
+        LocalDateTime now = LocalDateTime.now();
+        long nowMs = System.currentTimeMillis();
+
+        int syncedConns = 0;
+        try {
+            syncedConns = postQueueService.syncCoAdminConnections(userId);
+        } catch (Exception e) {
+            log.debug("Bỏ qua lỗi syncCoAdminConnections: {}", e.getMessage());
+        }
+
+        List<SocialAccount> allAccounts = (userId != null)
+                ? socialAccountRepository.findByUserId(userId)
+                : socialAccountRepository.findAll();
+        Map<Long, SocialAccount> accountById = new HashMap<>();
+        for (SocialAccount a : allAccounts) {
+            if (a.getId() != null) accountById.put(a.getId(), a);
+        }
+
+        List<PostQueue> pendingPosts = postQueueRepository.findByStatusOrderByIdAsc("PENDING");
+        List<PostQueue> toSave = new ArrayList<>();
+        int rescued = 0;
+        int balanced = 0;
+
+        PostingWindow window = postingWindowService != null ? postingWindowService.get() : PostingWindow.DISABLED;
+        LocalDateTime rescueCursor = window.openAtOrAfter(now.plusSeconds(30));
+
+        // 1. Tự cứu bài PENDING đang nằm trên Via bị Rate-Limit / EXPIRED / Tạm dừng sang Via đồng quản trị khỏe
+        for (PostQueue p : pendingPosts) {
+            if (userId != null && (p.getCampaign() == null || p.getCampaign().getUser() == null
+                    || !userId.equals(p.getCampaign().getUser().getId()))) {
+                continue;
+            }
+            String target = p.getTargetFanpageId();
+            if (target == null || target.isBlank() || target.startsWith("PERSONAL_PROFILE")) continue;
+            SocialAccount currentAcc = resolveAccountFromMap(target, accountById);
+            if (currentAcc == null) continue;
+
+            String currentNick = com.autopost.saas.service.NickThrottleService.nickKey(currentAcc);
+            boolean currentBlocked = "EXPIRED".equalsIgnoreCase(currentAcc.getTokenStatus())
+                    || "CHECKPOINT".equalsIgnoreCase(currentAcc.getTokenStatus())
+                    || Boolean.TRUE.equals(currentAcc.getPaused())
+                    || nickThrottleService.rateLimitedUntil(currentNick, now) != null;
+            if (!currentBlocked) continue;
+
+            SocialAccount healthyAlt = postQueueService.findBestHealthyCoAdminForPost(p, currentNick, userId, now);
+            if (healthyAlt != null) {
+                String newTarget = healthyAlt.getPlatformAccountId() + ":"
+                        + (healthyAlt.getAccountType() != null ? healthyAlt.getAccountType() : "PERSONAL_COOKIE")
+                        + ":" + healthyAlt.getId();
+                p.setTargetFanpageId(newTarget);
+                // Nếu bài vừa bị đẩy văng +6h vào nửa đêm do Rate-Limit → kéo về khung hoạt động ngay
+                if (p.getScheduledAt() != null && p.getScheduledAt().isAfter(now.plusHours(2))
+                        && p.getScheduledAt().isBefore(now.plusHours(8))) {
+                    p.setScheduledAt(rescueCursor);
+                    rescueCursor = window.openAtOrAfter(rescueCursor.plusSeconds(110));
+                }
+                p.setWindowDeferred(null);
+                if (p.getErrorMessage() != null && p.getErrorMessage().contains("giới hạn")) {
+                    p.setErrorMessage(null);
+                }
+                toSave.add(p);
+                rescued++;
+            }
+        }
+
+        // 2. San tải lệch cho từng Fanpage có >= 2 Via đồng quản trị khỏe (khi 1 Via ôm quá nhiều bài chờ trong 12h tới)
+        Map<String, List<PostQueue>> upcomingByPage = new LinkedHashMap<>();
+        LocalDateTime horizon = now.plusHours(12);
+        for (PostQueue p : pendingPosts) {
+            if (toSave.contains(p)) continue;
+            if (p.getScheduledAt() != null && p.getScheduledAt().isAfter(horizon)) continue;
+            // Bài Group phải giữ connection/via đã chọn. Việc san Via tự động ở đây từng đổi
+            // session điều khiển Page trong Group và gây đăng sai danh tính hoặc không thấy Page.
+            if (!canBalanceCoAdmin(p)) continue;
+            if (p.getTargetGroupNames() != null && p.getTargetGroupNames().startsWith("GROUP_ONLY_ANON")) continue;
+            String target = p.getTargetFanpageId();
+            if (target == null || target.isBlank() || target.startsWith("PERSONAL_PROFILE")) continue;
+            String pageId = target.split(":", -1)[0].trim();
+            if (!pageId.isEmpty()) {
+                upcomingByPage.computeIfAbsent(pageId, k -> new ArrayList<>()).add(p);
+            }
+        }
+
+        for (Map.Entry<String, List<PostQueue>> entry : upcomingByPage.entrySet()) {
+            String pageId = entry.getKey();
+            List<PostQueue> pagePosts = entry.getValue();
+            if (pagePosts.size() < 8) continue;
+
+            // Background pass runs with userId=null and receives detached PostQueue entities.
+            // Null intentionally means "all accounts" in findCandidatePostingAccountsForPage;
+            // dereferencing p.campaign here caused LazyInitializationException every 2 minutes.
+            Long ownerId = userId;
+            List<SocialAccount> healthyCands = postQueueService.findCandidatePostingAccountsForPage(ownerId, pageId, null)
+                    .stream()
+                    .filter(c -> !"EXPIRED".equalsIgnoreCase(c.getTokenStatus()) && !Boolean.TRUE.equals(c.getPaused()))
+                    .filter(c -> {
+                        String nk = com.autopost.saas.service.NickThrottleService.nickKey(c);
+                        return nickThrottleService.rateLimitedUntil(nk, now) == null
+                                && !nickThrottleService.isOverHourlyCap(nk, nowMs);
+                    })
+                    .toList();
+            if (healthyCands.size() < 2) continue;
+
+            Map<Long, Integer> countByConn = new HashMap<>();
+            for (SocialAccount c : healthyCands) countByConn.put(c.getId(), 0);
+            for (PostQueue p : pagePosts) {
+                SocialAccount acc = resolveAccountFromMap(p.getTargetFanpageId(), accountById);
+                if (acc != null && countByConn.containsKey(acc.getId())) {
+                    countByConn.merge(acc.getId(), 1, Integer::sum);
+                }
+            }
+            int maxCnt = countByConn.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+            int minCnt = countByConn.values().stream().mapToInt(Integer::intValue).min().orElse(0);
+            if (maxCnt - minCnt >= 8 || manualTrigger && maxCnt - minCnt >= 2) {
+                for (int i = 0; i < pagePosts.size(); i++) {
+                    PostQueue p = pagePosts.get(i);
+                    SocialAccount chosen = healthyCands.get(i % healthyCands.size());
+                    String desiredTarget = chosen.getPlatformAccountId() + ":"
+                            + (chosen.getAccountType() != null ? chosen.getAccountType() : "PERSONAL_COOKIE")
+                            + ":" + chosen.getId();
+                    if (!desiredTarget.equals(p.getTargetFanpageId())) {
+                        p.setTargetFanpageId(desiredTarget);
+                        toSave.add(p);
+                        balanced++;
+                    }
+                }
+            }
+        }
+
+        if (!toSave.isEmpty()) {
+            postQueueRepository.saveAll(toSave);
+        }
+
+        lastAutopilotRunAt = now;
+        lastAutopilotSyncedConns = syncedConns;
+        lastAutopilotRescuedPosts = rescued;
+        lastAutopilotBalancedPosts = balanced;
+
+        if (syncedConns > 0 || rescued > 0 || balanced > 0 || manualTrigger) {
+            log.info("🚦 [TrafficAutopilot] Hoàn tất điều tiết: +{} kết nối đồng quản trị, cứu {} bài kẹt, san đều {} bài.",
+                    syncedConns, rescued, balanced);
+        }
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("success", true);
+        res.put("syncedConnections", syncedConns);
+        res.put("rescuedPosts", rescued);
+        res.put("balancedPosts", balanced);
+        res.put("ranAt", now.withNano(0).toString());
+        return res;
+    }
+
+    /**
+     * ƯU TIÊN NHÓM (FAST-LANE 1 CHẠM):
+     * Gom toàn bộ bài PENDING của 1 nhóm lên chạy ngay từ bây giờ, tự động luân phiên qua các Via/Page đồng quản trị
+     * đang khỏe để không vướng 60s nghỉ cùng Via, đồng thời đẩy nhẹ các bài nhóm khác đang đè giờ ra sau.
+     */
+    @Transactional
+    public Map<String, Object> prioritizeGroupFastLane(Long userId, String rawGroupId, Integer customGapSeconds) {
+        if (rawGroupId == null || rawGroupId.isBlank()) {
+            return Map.of("success", false, "message", "Thiếu ID nhóm cần ưu tiên.");
+        }
+        String groupId = rawGroupId.trim()
+                .replaceFirst("^GROUP_ONLY_ANON:", "")
+                .replaceFirst("^GROUP_ONLY:", "")
+                .trim();
+
+        LocalDateTime now = LocalDateTime.now();
+        long nowMs = System.currentTimeMillis();
+        try {
+            postQueueService.syncCoAdminConnections(userId);
+        } catch (Exception ignored) {}
+
+        List<SocialAccount> allAccounts = (userId != null)
+                ? socialAccountRepository.findByUserId(userId)
+                : socialAccountRepository.findAll();
+        Map<Long, SocialAccount> accountById = new HashMap<>();
+        for (SocialAccount a : allAccounts) {
+            if (a.getId() != null) accountById.put(a.getId(), a);
+        }
+
+        List<PostQueue> allPending = postQueueRepository.findByStatusOrderByIdAsc("PENDING");
+        List<PostQueue> targetPosts = new ArrayList<>();
+        List<PostQueue> otherPosts = new ArrayList<>();
+
+        for (PostQueue p : allPending) {
+            if (userId != null && (p.getCampaign() == null || p.getCampaign().getUser() == null
+                    || !userId.equals(p.getCampaign().getUser().getId()))) {
+                continue;
+            }
+            if (matchesTargetGroupId(p.getTargetGroupNames(), groupId)) {
+                targetPosts.add(p);
+            } else {
+                otherPosts.add(p);
+            }
+        }
+
+        if (targetPosts.isEmpty()) {
+            return Map.of("success", false, "message", "Nhóm này hiện không có bài PENDING nào để ưu tiên.");
+        }
+
+        targetPosts.sort(Comparator.comparing(PostQueue::getScheduledAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(PostQueue::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+
+        // 1. Gán mỗi bài vào Via đồng quản trị khỏe nhất (xoay vòng để các bài liên tiếp khác Via nhất có thể)
+        Map<String, List<PostQueue>> bucketsByVia = new LinkedHashMap<>();
+        Map<String, Integer> pageCursor = new HashMap<>();
+        Set<String> involvedViaKeys = new HashSet<>();
+
+        for (PostQueue p : targetPosts) {
+            String target = p.getTargetFanpageId();
+            boolean isAnon = p.getTargetGroupNames() != null && p.getTargetGroupNames().startsWith("GROUP_ONLY_ANON");
+            SocialAccount assignedAcc = resolveAccountFromMap(target, accountById);
+
+            if (!isAnon && target != null && !target.startsWith("PERSONAL_PROFILE")) {
+                String pageId = target.split(":", -1)[0].trim();
+                Long ownerId = p.getCampaign() != null && p.getCampaign().getUser() != null
+                        ? p.getCampaign().getUser().getId() : userId;
+                final String postGroups = p.getTargetGroupNames();
+                List<SocialAccount> healthyCands = postQueueService.findCandidatePostingAccountsForPage(ownerId, pageId, null)
+                        .stream()
+                        .filter(c -> !"EXPIRED".equalsIgnoreCase(c.getTokenStatus()) && !Boolean.TRUE.equals(c.getPaused()))
+                        // Via đã bị Facebook đẩy ra khỏi Nhóm này (không dùng được Trang) → không xoay bài vào.
+                        .filter(c -> !postQueueService.isViaBlockedForGroup(c, postGroups))
+                        .filter(c -> {
+                            String nk = com.autopost.saas.service.NickThrottleService.nickKey(c);
+                            return nickThrottleService.rateLimitedUntil(nk, now) == null
+                                    && !nickThrottleService.isOverHourlyCap(nk, nowMs);
+                        })
+                        .toList();
+                if (!healthyCands.isEmpty()) {
+                    int idx = pageCursor.merge(pageId, 1, Integer::sum) - 1;
+                    assignedAcc = healthyCands.get(idx % healthyCands.size());
+                    p.setTargetFanpageId(assignedAcc.getPlatformAccountId() + ":"
+                            + (assignedAcc.getAccountType() != null ? assignedAcc.getAccountType() : "PERSONAL_COOKIE")
+                            + ":" + assignedAcc.getId());
+                }
+            }
+
+            String viaKey = assignedAcc != null
+                    ? com.autopost.saas.service.NickThrottleService.nickKey(assignedAcc)
+                    : ("raw:" + target);
+            involvedViaKeys.add(viaKey);
+            bucketsByVia.computeIfAbsent(viaKey, k -> new ArrayList<>()).add(p);
+        }
+
+        // 2. Đan xen (interleave) giữa các Via để không bao giờ 2 bài liên tiếp đụng cùng 1 Via khi còn Via khác
+        List<List<PostQueue>> viaQueues = new ArrayList<>(bucketsByVia.values());
+        viaQueues.sort((a, b) -> Integer.compare(b.size(), a.size()));
+        List<PostQueue> interleaved = new ArrayList<>();
+        List<String> interleavedVias = new ArrayList<>();
+        List<String> viaKeyOrder = new ArrayList<>(bucketsByVia.keySet());
+        viaKeyOrder.sort((a, b) -> Integer.compare(bucketsByVia.get(b).size(), bucketsByVia.get(a).size()));
+
+        int round = 0;
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (String vk : viaKeyOrder) {
+                List<PostQueue> q = bucketsByVia.get(vk);
+                if (round < q.size()) {
+                    interleaved.add(q.get(round));
+                    interleavedVias.add(vk);
+                    more = true;
+                }
+            }
+            round++;
+        }
+
+        int crossViaGap = (customGapSeconds != null && customGapSeconds >= 25) ? customGapSeconds : 50;
+        int sameViaGap = Math.max(65, crossViaGap + 15);
+
+        LocalDateTime cursor = now.plusSeconds(4);
+        for (int i = 0; i < interleaved.size(); i++) {
+            if (i > 0) {
+                boolean sameVia = interleavedVias.get(i).equals(interleavedVias.get(i - 1));
+                cursor = cursor.plusSeconds(sameVia ? sameViaGap : crossViaGap);
+            }
+            PostQueue p = interleaved.get(i);
+            p.setScheduledAt(cursor);
+            p.setWindowDeferred(null);
+            if (p.getErrorMessage() != null && p.getErrorMessage().contains("giới hạn")) {
+                p.setErrorMessage(null);
+            }
+        }
+        LocalDateTime fastLaneFinish = cursor;
+        LocalDateTime clearUntil = fastLaneFinish.plusSeconds(75);
+        long shiftMinutes = Math.max(3, java.time.Duration.between(now, clearUntil).toMinutes() + 1);
+
+        // 3. Lùi nhẹ các bài nhóm khác trên những Via liên quan đang rơi vào khoảng ưu tiên
+        List<PostQueue> shiftedOthers = new ArrayList<>();
+        for (PostQueue other : otherPosts) {
+            if (other.getScheduledAt() == null || other.getScheduledAt().isAfter(clearUntil)) continue;
+            SocialAccount acc = resolveAccountFromMap(other.getTargetFanpageId(), accountById);
+            String vk = acc != null ? com.autopost.saas.service.NickThrottleService.nickKey(acc) : "";
+            if (involvedViaKeys.contains(vk)) {
+                LocalDateTime base = other.getScheduledAt().isBefore(now) ? now : other.getScheduledAt();
+                other.setScheduledAt(base.plusMinutes(shiftMinutes));
+                shiftedOthers.add(other);
+            }
+        }
+
+        List<PostQueue> allModified = new ArrayList<>(interleaved.size() + shiftedOthers.size());
+        allModified.addAll(interleaved);
+        allModified.addAll(shiftedOthers);
+        postQueueRepository.saveAll(allModified);
+
+        String groupLabel = allAccounts.stream()
+                .filter(a -> "FACEBOOK_GROUP".equalsIgnoreCase(a.getPlatform()) && groupId.equals(a.getPlatformAccountId()))
+                .map(SocialAccount::getPageName)
+                .filter(n -> n != null && !n.isBlank())
+                .findFirst()
+                .orElse(groupId);
+
+        log.info("⚡ [Fast-Lane] Ưu tiên {} bài nhóm '{}' qua {} Via (dự kiến xong lúc {}), lùi nhẹ {} bài nhóm khác +{} phút.",
+                interleaved.size(), groupLabel, bucketsByVia.size(), fastLaneFinish.withNano(0), shiftedOthers.size(), shiftMinutes);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("groupId", groupId);
+        result.put("groupName", groupLabel);
+        result.put("prioritizedCount", interleaved.size());
+        result.put("viaCount", bucketsByVia.size());
+        result.put("shiftedOtherCount", shiftedOthers.size());
+        result.put("estimatedFinishAt", fastLaneFinish.withNano(0).toString());
+        result.put("message", "⚡ Đã đưa " + interleaved.size() + " bài của nhóm \"" + groupLabel + "\" lên làn ưu tiên ("
+                + bucketsByVia.size() + " Via luân phiên), dự kiến xong lúc "
+                + fastLaneFinish.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + "!");
+        return result;
+    }
+
+    private static boolean matchesTargetGroupId(String targetGroupNames, String groupId) {
+        if (targetGroupNames == null || targetGroupNames.isBlank() || groupId == null || groupId.isBlank()) return false;
+        String clean = targetGroupNames.trim()
+                .replaceFirst("^GROUP_ONLY_ANON:", "")
+                .replaceFirst("^GROUP_ONLY:", "");
+        for (String part : clean.split(",")) {
+            if (groupId.equals(part.trim())) return true;
+        }
+        return false;
+    }
+
+    private static SocialAccount resolveAccountFromMap(String targetFanpageId, Map<Long, SocialAccount> byId) {
+        if (targetFanpageId == null || targetFanpageId.isBlank()) return null;
+        String[] parts = targetFanpageId.split(":", -1);
+        if (parts.length >= 3 && !parts[2].isBlank()) {
+            try {
+                SocialAccount acc = byId.get(Long.valueOf(parts[2].trim()));
+                if (acc != null) return acc;
+            } catch (NumberFormatException ignored) {}
+        }
+        String pid = parts[0].trim();
+        for (SocialAccount a : byId.values()) {
+            if (pid.equals(a.getPlatformAccountId())) return a;
+        }
+        return null;
+    }
+
+    /** Báo cáo trạng thái thời gian thực của bộ Auto-Pilot Điều Tiết Giao Thông cho giao diện Web. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getTrafficAutopilotStatus(Long userId) {
+        LocalDateTime now = LocalDateTime.now();
+        long nowMs = System.currentTimeMillis();
+
+        boolean enabled = postingWindowService == null || postingWindowService.trafficAutopilotEnabled();
+        boolean adaptivePacing = postingWindowService == null || postingWindowService.adaptivePacingEnabled();
+        int softCap = postingWindowService != null ? postingWindowService.safeHourlySoftCap() : 22;
+        int hardCap = postingWindowService != null ? postingWindowService.maxPostsPerHourPerNick() : 35;
+
+        List<SocialAccount> allAccounts = (userId != null)
+                ? socialAccountRepository.findByUserId(userId)
+                : socialAccountRepository.findAll();
+        Map<Long, SocialAccount> byId = new HashMap<>();
+        for (SocialAccount a : allAccounts) {
+            if (a.getId() != null) byId.put(a.getId(), a);
+        }
+
+        // Đếm số bài PENDING theo nickKey
+        Map<String, Integer> pendingByNick = new HashMap<>();
+        for (PostQueue p : postQueueRepository.findByStatusOrderByIdAsc("PENDING")) {
+            SocialAccount acc = resolveAccountFromMap(p.getTargetFanpageId(), byId);
+            if (acc != null) {
+                pendingByNick.merge(com.autopost.saas.service.NickThrottleService.nickKey(acc), 1, Integer::sum);
+            }
+        }
+
+        // Gom thông tin từng Via
+        Map<String, Map<String, Object>> viaInfoMap = new LinkedHashMap<>();
+        Map<String, Integer> pageCountByNick = new HashMap<>();
+        for (SocialAccount acc : allAccounts) {
+            if ("FACEBOOK_GROUP".equalsIgnoreCase(acc.getPlatform())) continue;
+            if (acc.getAccessToken() == null || !acc.getAccessToken().contains("c_user=")) continue;
+            String nk = com.autopost.saas.service.NickThrottleService.nickKey(acc);
+            if ("FACEBOOK_PAGE".equalsIgnoreCase(acc.getPlatform())) {
+                pageCountByNick.merge(nk, 1, Integer::sum);
+            }
+            boolean isPersonal = "FACEBOOK_PROFILE".equalsIgnoreCase(acc.getPlatform())
+                    || "FACEBOOK_PERSONAL".equalsIgnoreCase(acc.getPlatform())
+                    || "PERSONAL_PROFILE_COOKIE".equalsIgnoreCase(acc.getAccountType());
+            if (!viaInfoMap.containsKey(nk) || isPersonal) {
+                Map<String, Object> m = viaInfoMap.computeIfAbsent(nk, k -> new LinkedHashMap<>());
+                if (isPersonal || !m.containsKey("name")) {
+                    m.put("viaId", acc.getId());
+                    m.put("name", acc.getPageName() != null ? acc.getPageName() : ("Via #" + acc.getId()));
+                    m.put("tokenStatus", acc.getTokenStatus() != null ? acc.getTokenStatus() : "OK");
+                    m.put("paused", Boolean.TRUE.equals(acc.getPaused()));
+                }
+            }
+        }
+
+        int warmThreshold = Math.max(6, (int) Math.round(softCap * 0.65));
+        List<Map<String, Object>> vias = new ArrayList<>();
+        for (Map.Entry<String, Map<String, Object>> e : viaInfoMap.entrySet()) {
+            String nk = e.getKey();
+            Map<String, Object> info = e.getValue();
+            int starts = nickThrottleService.startsInLastHour(nk, nowMs);
+            LocalDateTime rlUntil = nickThrottleService.rateLimitedUntil(nk, now);
+            String tokenSt = String.valueOf(info.getOrDefault("tokenStatus", "OK"));
+            boolean paused = Boolean.TRUE.equals(info.get("paused"));
+
+            String heat;
+            if ("EXPIRED".equalsIgnoreCase(tokenSt) || "CHECKPOINT".equalsIgnoreCase(tokenSt)) {
+                heat = "EXPIRED";
+            } else if (paused) {
+                heat = "PAUSED";
+            } else if (rlUntil != null) {
+                heat = "RATE_LIMITED";
+            } else if (starts >= softCap) {
+                heat = "HOT";
+            } else if (starts >= warmThreshold) {
+                heat = "WARM";
+            } else {
+                heat = "COOL";
+            }
+
+            info.put("nickKey", nk);
+            info.put("postsLastHour", starts);
+            info.put("pendingCount", pendingByNick.getOrDefault(nk, 0));
+            info.put("pagesCount", pageCountByNick.getOrDefault(nk, 0));
+            info.put("heatLevel", heat);
+            info.put("rateLimitedUntil", rlUntil != null ? rlUntil.toLocalTime().withSecond(0).withNano(0).toString() : null);
+            info.put("effectiveGapSeconds", effectiveNickGapMs(nk, nowMs) / 1000L);
+            vias.add(info);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("enabled", enabled);
+        out.put("adaptivePacing", adaptivePacing);
+        out.put("safeHourlySoftCap", softCap);
+        out.put("hardHourlyCap", hardCap);
+        out.put("vias", vias);
+        out.put("lastRunAt", lastAutopilotRunAt != null ? lastAutopilotRunAt.withNano(0).toString() : null);
+        out.put("lastSyncedConnections", lastAutopilotSyncedConns);
+        out.put("lastRescuedPosts", lastAutopilotRescuedPosts);
+        out.put("lastBalancedPosts", lastAutopilotBalancedPosts);
+        return out;
     }
 }

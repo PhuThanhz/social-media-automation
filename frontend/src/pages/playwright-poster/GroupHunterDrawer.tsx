@@ -195,6 +195,9 @@ function GroupHunterDrawer({
   setGroupHunterScrapeAccountId,
 }: GroupHunterDrawerProps) {
   const { message } = App.useApp();
+  // Chỉ đếm bài đang chọn VÀ đang hiển thị — đây cũng là số bài thực sự được import/duyệt
+  const visibleSelectedCount = filteredGroupHunterPosts.reduce((n, it) => n + (groupHunterSelectedIds.has(it.id) ? 1 : 0), 0);
+  const hiddenByFilterCount = groupHunterResults.length - filteredGroupHunterPosts.length;
   return (
     <Drawer
       rootClassName="group-hunter-drawer"
@@ -231,28 +234,31 @@ function GroupHunterDrawer({
           <div className="group-hunter-footer-action">
             <div className="group-hunter-selection-count">
               <span>Đã chọn</span>
-              <strong>{groupHunterSelectedIds.size}</strong>
-              <small>/ {groupHunterResults.length} bài</small>
+              <strong>{visibleSelectedCount}</strong>
+              <small>/ {filteredGroupHunterPosts.length} bài</small>
+              {hiddenByFilterCount > 0 && (
+                <small className="group-hunter-hidden-note">(quét được {groupHunterResults.length}, ẩn {hiddenByFilterCount} do bộ lọc)</small>
+              )}
             </div>
             <Button
               size="large"
-              disabled={groupHunterSelectedIds.size === 0}
+              disabled={visibleSelectedCount === 0}
               onClick={handleImportAndSwipeGroupHunterPosts}
               icon={<ThunderboltOutlined />}
               className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold border-none shadow-lg shadow-emerald-950/40 rounded-xl"
             >
-              Duyệt {groupHunterSelectedIds.size} bài
+              Duyệt {visibleSelectedCount} bài
             </Button>
             <Button
               type="primary"
               size="large"
-              disabled={groupHunterSelectedIds.size === 0}
+              disabled={visibleSelectedCount === 0}
               onClick={handleImportGroupHunterPosts}
               icon={<RocketOutlined />}
               className="group-hunter-import"
             >
-              {groupHunterSelectedIds.size > 0
-                ? `Đưa ${groupHunterSelectedIds.size} bài vào lịch đăng`
+              {visibleSelectedCount > 0
+                ? `Đưa ${visibleSelectedCount} bài vào lịch đăng`
                 : 'Chọn bài để đưa vào lịch'}
             </Button>
           </div>
@@ -688,14 +694,17 @@ function GroupHunterDrawer({
             <div className="flex items-center justify-between flex-wrap gap-2 pb-2 border-b border-slate-800">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold text-slate-200">
-                  Tìm thấy <span className="text-blue-400 font-mono font-bold">{filteredGroupHunterPosts.length}</span> bài viết từ nhóm <span className="text-blue-400 font-semibold font-mono">{groupHunterGroupName || 'Facebook Group'}</span>:
+                  Tìm thấy <span className="text-blue-400 font-mono font-bold">{filteredGroupHunterPosts.length}</span> bài viết từ nhóm <span className="text-blue-400 font-semibold font-mono">{groupHunterGroupName || 'Facebook Group'}</span>
+                  {hiddenByFilterCount > 0 && (
+                    <span className="text-slate-400 font-normal"> (quét được {groupHunterResults.length}, ẩn {hiddenByFilterCount} bài không khớp bộ lọc)</span>
+                  )}:
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 <Button
                   size="small"
                   onClick={() => {
-                    if (groupHunterSelectedIds.size === filteredGroupHunterPosts.length) {
+                    if (filteredGroupHunterPosts.length > 0 && visibleSelectedCount === filteredGroupHunterPosts.length) {
                       setGroupHunterSelectedIds(new Set());
                     } else {
                       setGroupHunterSelectedIds(new Set(filteredGroupHunterPosts.map((it) => it.id)));
@@ -703,7 +712,7 @@ function GroupHunterDrawer({
                   }}
                   className="text-xs font-semibold rounded-lg bg-slate-800 border-slate-700 text-slate-300"
                 >
-                  {groupHunterSelectedIds.size === filteredGroupHunterPosts.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+                  {filteredGroupHunterPosts.length > 0 && visibleSelectedCount === filteredGroupHunterPosts.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
                 </Button>
               </div>
             </div>

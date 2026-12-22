@@ -510,6 +510,114 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.runtime.onStartup.addListener(() => { autoSyncFacebookCookie().catch(() => {}); });
 
 // Đồng bộ Cookie Facebook của profile Chrome hiện tại vào ToolZutter (nút bấm tay — được phép tạo Via mới)
+/**
+ * Tên thật của nick đang đăng nhập, đọc từ 1 tab Facebook đang mở: mục đầu cột trái / link trang cá nhân
+ * có chứa UID. Không có tab hoặc không đọc được → null (backend tự hỏi worker như trước).
+ */
+async function readFacebookProfileName(uid) {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({ url: ['*://*.facebook.com/*'] }); } catch (_) { return null; }
+  for (const tab of tabs.slice(0, 5)) {
+    try {
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        args: [String(uid)],
+        func: (id) => {
+          const SYS = /^(facebook|meta ai|bạn bè|friends|trang chủ|home|thông báo|notifications|tin nhắn|messages|menu|xem thêm|see more)$/i;
+          const clean = (t) => (t || '').trim().split('\n')[0].trim();
+          const ok = (t) => t && t.length >= 2 && t.length <= 60 && !SYS.test(t) && !/người theo dõi|followers|bạn chung|mutual/i.test(t);
+          const links = Array.from(document.querySelectorAll('a[href]'));
+          // 1) Link trang cá nhân có đúng UID (profile.php?id=UID hoặc /UID)
+          for (const a of links) {
+            const h = a.getAttribute('href') || '';
+            if (!(h.includes('id=' + id) || new RegExp('/' + id + '(/|\\?|$)').test(h))) continue;
+            const t = clean(a.innerText) || clean(a.getAttribute('aria-label'));
+            if (ok(t)) return t;
+          }
+          // 2) Mục đầu cột trái (bảng tin): luôn là trang cá nhân của nick đang đăng nhập (kể cả link dạng /username)
+          const first = Array.from(document.querySelectorAll('[role="navigation"] a[href]')).find((a) => clean(a.innerText));
+          if (first) {
+            const h = first.getAttribute('href') || '';
+            const t = clean(first.innerText);
+            if (ok(t) && !/l\.facebook\.com|\/friends|\/groups|\/watch|\/marketplace|bookmark/i.test(h)) return t;
+          }
+          return null;
+        },
+      });
+      if (res && res.result) return res.result;
+    } catch (_) { /* tab chưa tải xong / không chèn được script */ }
+  }
+  return null;
+}
+
+/**
+ * Quét các Trang mà nick Facebook đang đăng nhập quản lý rồi thêm/cập nhật thành kết nối trong PhuSocial.
+ * Backend nhờ worker mở Facebook bằng cookie của nick (chỉ đọc, không đăng gì) — mất ~1 phút.
+ * Kết quả lưu storage fbPageScan để popup đóng/mở lại vẫn thấy.
+ */
+async function scanFacebookPages() {
+  const cookieData = await getFacebookCookies();
+  if (!cookieData.success || !cookieData.hasAuth) return { success: false, message: 'Chrome này chưa đăng nhập Facebook.' };
+  const uid = String(cookieData.userId);
+  const config = await getConfig();
+  const headers = { 'Content-Type': 'application/json', ...(config.authToken ? { Authorization: `Bearer ${config.authToken}` } : {}) };
+  const save = (st) => chrome.storage.local.set({ fbPageScan: { uid, at: Date.now(), ...st } });
+  await save({ running: true });
+  try {
+    // 1. Tìm Via của nick này trong app (chưa có thì đồng bộ để tạo trước)
+    const loadConnections = async () => {
+      const list = await fetch(`${config.backendUrl}/api/connections`, { headers }).then((r) => r.json()).catch(() => []);
+      return Array.isArray(list) ? list : [];
+    };
+    const findVia = (list) => list.find((a) => String(a.platformAccountId) === uid
+      && (a.platform === 'FACEBOOK_PROFILE' || a.accountType === 'PERSONAL_PROFILE_COOKIE'));
+    let via = findVia(await loadConnections());
+    if (!via) {
+      const sync = await syncFacebookCookie();
+      if (!sync.success) throw new Error(sync.message || 'Không thêm được nick vào PhuSocial');
+      via = (sync.account && sync.account.id) ? sync.account : findVia(await loadConnections());
+    }
+    if (!via || !via.id) throw new Error('Không tìm thấy nick trong PhuSocial');
+    // 2. Quét Trang (worker mở Facebook)
+    const scanRes = await fetch(`${config.backendUrl}/api/connections/${via.id}/scan-managed-pages`, {
+      method: 'POST', headers, body: JSON.stringify({ verifyEachPage: true }),
+    });
+    const scan = await scanRes.json().catch(() => ({}));
+    if (!scanRes.ok || scan.success === false) throw new Error(scan.message || `Quét lỗi (HTTP ${scanRes.status})`);
+    const pages = (Array.isArray(scan.pages) ? scan.pages : [])
+      .filter((p) => p && p.pageId && ['VERIFIED', 'DISCOVERED'].includes(p.verificationStatus));
+    // 3. CHỈ thêm Trang chưa có kết nối nào trong app. Trang đã có (dù của Via này hay Via khác) để nguyên:
+    // API import sẽ chuyển kết nối có sẵn sang nick vừa quét và đổi tên theo tên worker đọc (hay sai) —
+    // sự cố 19/12: Làm Phước Bảy của Huỳnh Thạnh Phú bị chuyển sang Hồng Thu, đổi tên "Quản lý trang".
+    const conns = await loadConnections();
+    const existingPageIds = new Set(conns.filter((a) => a.platform === 'FACEBOOK_PAGE').map((a) => String(a.platformAccountId)));
+    const fresh = pages.filter((p) => !existingPageIds.has(String(p.pageId)));
+    const already = pages.filter((p) => existingPageIds.has(String(p.pageId)));
+    const nameOf = (p) => {
+      const c = conns.find((a) => a.platform === 'FACEBOOK_PAGE' && String(a.platformAccountId) === String(p.pageId));
+      return (c && c.pageName) || p.pageName || String(p.pageId);
+    };
+    let added = 0;
+    if (fresh.length) {
+      const imp = await fetch(`${config.backendUrl}/api/connections/${via.id}/import-managed-pages`, {
+        method: 'POST', headers, body: JSON.stringify({ pageIds: fresh.map((p) => String(p.pageId)) }),
+      }).then((r) => r.json()).catch(() => ({}));
+      added = imp.addedCount || 0;
+    }
+    const updated = 0;
+    const result = { success: true, running: false, viaName: via.pageName || '', found: pages.length, added, updated,
+      pages: fresh.map((p) => ({ id: String(p.pageId), name: p.pageName || '', isNew: true }))
+        .concat(already.map((p) => ({ id: String(p.pageId), name: nameOf(p), isNew: false }))),
+      alreadyCount: already.length };
+    await save(result);
+    return result;
+  } catch (err) {
+    const result = { success: false, running: false, message: err.message || String(err) };
+    await save(result);
+    return result;
+  }
+}
+
 async function syncFacebookCookie() {
   const cookieData = await getFacebookCookies();
   if (!cookieData.success || !cookieData.hasAuth) {
@@ -522,9 +630,11 @@ async function syncFacebookCookie() {
     headers['Authorization'] = `Bearer ${config.authToken}`;
   }
 
+  const profileName = await readFacebookProfileName(cookieData.userId);
   const bodyData = JSON.stringify({
     cookieString: cookieData.cookieString,
-    cUser: cookieData.userId
+    cUser: cookieData.userId,
+    ...(profileName ? { name: profileName } : {}),
   });
 
   // 1. Thử gửi trực tiếp qua Backend endpoint /api/connections/sync-fb-cookie
@@ -536,7 +646,7 @@ async function syncFacebookCookie() {
     });
     const json = await res.json().catch(() => ({}));
     if (res.ok && json.success) {
-      return { success: true, cUser: cookieData.userId, ...json };
+      return { success: true, cUser: cookieData.userId, profileName, ...json };
     }
   } catch (_) {}
 
@@ -561,7 +671,7 @@ async function syncFacebookCookie() {
       body: JSON.stringify({
         platform: 'FACEBOOK_PROFILE',
         platformAccountId: cookieData.userId,
-        pageName: `Via Facebook #${cookieData.userId}`,
+        pageName: profileName || `Via Facebook #${cookieData.userId}`,
         accountType: 'PERSONAL_PROFILE_COOKIE',
         accessToken: cookieData.cookieString,
         tokenStatus: 'OK'
@@ -587,6 +697,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'GET_FB_COOKIE') {
     getFacebookCookies().then(sendResponse);
     return true; // Keep message channel open for async response
+  }
+
+  if (request.action === 'SCAN_FB_PAGES') {
+    scanFacebookPages().then(sendResponse);
+    return true;
   }
 
   if (request.action === 'SYNC_FB_COOKIE') {

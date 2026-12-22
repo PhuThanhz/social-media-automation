@@ -221,6 +221,12 @@ public class RssFeedService {
                 String real = firstGroup("[?&]url=([^&]+)", link);
                 if (real != null) link = java.net.URLDecoder.decode(real, StandardCharsets.UTF_8);
             }
+            // Một số phần mềm toà soạn báo tỉnh ghi link bài tương đối ("/ten-bai-123.html") → ghép với tên miền feed
+            if (!link.isBlank() && !link.startsWith("http")) {
+                try {
+                    link = java.net.URI.create(feedUrl).resolve(link.trim()).toString();
+                } catch (Exception ignored) { }
+            }
             String title = text(tag(item, "title"));
             if (link.isBlank() || !link.startsWith("http") || title.isBlank()) continue;
             String rawDesc = cdata(tag(item, "description"));
@@ -276,7 +282,8 @@ public class RssFeedService {
             String rawDate = clean(tag(item, "pubDate"));
             if (rawDate.isBlank()) rawDate = clean(tag(item, "published"));
             if (rawDate.isBlank()) rawDate = clean(tag(item, "updated"));
-            String posted = parseDate(rawDate);
+            if (rawDate.isBlank()) rawDate = clean(tag(item, "dc:date"));
+            String posted = postedAt(rawDate, feedUrl, java.time.LocalDateTime.now(VN));
             if (posted != null) it.put("postedAt", posted);
             it.put("reactions", 0);
             it.put("comments", 0);
@@ -409,15 +416,43 @@ public class RssFeedService {
 
     private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
+    /** Báo ghi giờ VN nhưng gắn nhãn UTC ("2026-12-22T17:24:00+00:00" lúc 17:24 giờ VN) → cộng thêm 7 tiếng là sai. */
+    private static final java.util.Set<String> VN_TIME_LABELED_UTC = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    static {
+        VN_TIME_LABELED_UTC.addAll(List.of("baothanhhoa.vn", "baophutho.vn", "baosonla.vn"));
+    }
+
+    /** Giờ đăng (giờ VN); null nếu không đọc được hoặc vô lý (ở tương lai) → giao diện dùng giờ tìm thấy. */
+    static String postedAt(String raw, String feedUrl, java.time.LocalDateTime now) {
+        String parsed = parseDate(raw);
+        if (parsed == null) return null;
+        java.time.LocalDateTime t = java.time.LocalDateTime.parse(parsed);
+        java.time.LocalDateTime limit = now.plusMinutes(10);
+        if (raw.trim().matches(".*(Z|GMT|UTC|\\+00:?00)$")) {
+            String host = ViralSourceScanService.hostOf(feedUrl);
+            if (t.isAfter(limit) && host.endsWith(".vn") && !t.minusHours(7).isAfter(limit)) VN_TIME_LABELED_UTC.add(host);
+            if (VN_TIME_LABELED_UTC.contains(host)) t = t.minusHours(7);
+        }
+        return t.isAfter(limit) ? null : t.toString();
+    }
+
     /** pubDate các báo mỗi nơi một kiểu: RFC 1123, "07 Dec 26", "12/7/2026 4:45:00 PM", "+07". */
     private static String parseDate(String raw) {
         if (raw == null || raw.isBlank()) return null;
         String s = raw.trim().replaceAll(" \\+07$", " +0700").replaceAll("GMT\\+7$", "+0700");
+        // SGGP, Tiền Phong, báo Hà Tĩnh…: "Tue, 22 Dec 2026 17:36:47 +07:00" → bỏ dấu ":" trong múi giờ
+        if (s.matches("^[A-Za-z]{3},.*")) s = s.replaceAll("([+-]\\d{2}):(\\d{2})$", "$1$2");
         List<DateTimeFormatter> fmts = List.of(
                 DateTimeFormatter.RFC_1123_DATE_TIME,
                 DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss Z", Locale.ENGLISH),
                 DateTimeFormatter.ofPattern("EEE, dd MMM yy HH:mm:ss Z", Locale.ENGLISH),
                 DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+        // Báo tỉnh (cùng 1 phần mềm toà soạn): "2026-12-12 18:12:45" (giờ VN, không múi giờ)
+        Matcher local = Pattern.compile("^(\\d{4})-(\\d{2})-(\\d{2})[ T](\\d{2}):(\\d{2})(?::(\\d{2}))?$").matcher(s);
+        if (local.find()) {
+            return java.time.LocalDateTime.of(Integer.parseInt(local.group(1)), Integer.parseInt(local.group(2)), Integer.parseInt(local.group(3)),
+                    Integer.parseInt(local.group(4)), Integer.parseInt(local.group(5)), local.group(6) != null ? Integer.parseInt(local.group(6)) : 0).toString();
+        }
         // Tuổi Trẻ, SKĐS: "12/7/2026 4:45:00 PM" (giờ VN)
         Matcher us = Pattern.compile("^(\\d{1,2})/(\\d{1,2})/(\\d{4}) (\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*([AaPp][Mm])?").matcher(s);
         if (us.find()) {

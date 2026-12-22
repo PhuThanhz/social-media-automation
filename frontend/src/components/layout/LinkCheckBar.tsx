@@ -41,6 +41,8 @@ const STATUS_LABEL: Record<string, string> = {
   PUBLISHED: 'Đã đăng',
   PENDING: 'Đang chờ',
   PROCESSING: 'Đang đăng',
+  META_SCHEDULING: 'Đang gửi lịch lên Facebook',
+  META_SCHEDULED: 'Facebook đã nhận lịch',
   PENDING_APPROVAL: 'Chờ duyệt',
   NEEDS_REVIEW: 'Cần xem lại',
   FAILED: 'Lỗi',
@@ -60,7 +62,7 @@ const looksLikeUrl = (s: string) => /^https?:\/\/\S+$/i.test(s.trim()) || /^(www
 function summaryText(r: CheckLinkResult): string {
   const count = (st: string[]) => r.items.filter((i) => st.includes(i.status)).length;
   const published = count(['PUBLISHED']);
-  const queued = r.items.filter((i) => ['PENDING', 'PROCESSING', 'PENDING_APPROVAL', 'NEEDS_REVIEW'].includes(i.status));
+  const queued = r.items.filter((i) => ['PENDING', 'PROCESSING', 'PENDING_APPROVAL', 'NEEDS_REVIEW', 'META_SCHEDULING', 'META_SCHEDULED'].includes(i.status));
   switch (r.summary) {
     case 'PUBLISHED':
       return `Đã đăng ${published} lần${queued.length ? ` · còn ${queued.length} bài đang chờ` : ''}`;

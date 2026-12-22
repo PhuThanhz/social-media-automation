@@ -13,6 +13,17 @@ export interface BackgroundPreset {
 // Ảnh nền tải từ Unsplash (Unsplash License), lưu ở public/backgrounds.
 export const BACKGROUNDS: BackgroundPreset[] = [
   { id: 'default', label: 'Mặc định' },
+  // Tranh trừu tượng kiểu macOS, tự vẽ (không dùng ảnh của Apple)
+  { id: 'mac-blue', label: 'Sóng xanh', url: '/backgrounds/mac-blue.jpg', thumb: '/backgrounds/mac-blue-thumb.jpg' },
+  { id: 'mac-sunrise', label: 'Bình minh', url: '/backgrounds/mac-sunrise.jpg', thumb: '/backgrounds/mac-sunrise-thumb.jpg' },
+  { id: 'mac-dunes', label: 'Đồi cát', url: '/backgrounds/mac-dunes.jpg', thumb: '/backgrounds/mac-dunes-thumb.jpg' },
+  { id: 'mac-mint', label: 'Bạc hà', url: '/backgrounds/mac-mint.jpg', thumb: '/backgrounds/mac-mint-thumb.jpg' },
+  { id: 'mac-orbit', label: 'Quỹ đạo tím', url: '/backgrounds/mac-orbit.jpg', thumb: '/backgrounds/mac-orbit-thumb.jpg' },
+  { id: 'mac-ocean-arc', label: 'Vòng biển', url: '/backgrounds/mac-ocean-arc.jpg', thumb: '/backgrounds/mac-ocean-arc-thumb.jpg' },
+  { id: 'mac-bloom', label: 'Hoa nở', url: '/backgrounds/mac-bloom.jpg', thumb: '/backgrounds/mac-bloom-thumb.jpg' },
+  { id: 'mac-iris', label: 'Diên vĩ', url: '/backgrounds/mac-iris.jpg', thumb: '/backgrounds/mac-iris-thumb.jpg' },
+  { id: 'mac-silk', label: 'Lụa màu', url: '/backgrounds/mac-silk.jpg', thumb: '/backgrounds/mac-silk-thumb.jpg' },
+  { id: 'mac-graphite', label: 'Lụa xám', url: '/backgrounds/mac-graphite.jpg', thumb: '/backgrounds/mac-graphite-thumb.jpg' },
   { id: 'ocean', label: 'Bờ biển', url: '/backgrounds/ocean.jpg', thumb: '/backgrounds/ocean-thumb.jpg' },
   { id: 'mountain', label: 'Núi rừng', url: '/backgrounds/mountain.jpg', thumb: '/backgrounds/mountain-thumb.jpg' },
   { id: 'sky', label: 'Biển mây', url: '/backgrounds/sky.jpg', thumb: '/backgrounds/sky-thumb.jpg' },
@@ -32,9 +43,9 @@ export const BACKGROUNDS: BackgroundPreset[] = [
 
 export const CUSTOM_BACKGROUND_ID = 'custom';
 
-// Sleek obsidian dark gradient for pro dashboard
+// Nền mặc định xanh đêm sáng, hai vùng sáng xanh và tím
 const DEFAULT_BACKGROUND =
-  'radial-gradient(circle at 50% 0%, rgba(30, 58, 110, 0.25) 0%, transparent 60%), linear-gradient(180deg, #07090e 0%, #0a0e17 100%)';
+  'radial-gradient(75% 65% at 88% 0%, rgba(112, 164, 255, 0.75) 0%, transparent 70%), radial-gradient(70% 65% at 0% 100%, rgba(142, 116, 240, 0.6) 0%, transparent 70%), linear-gradient(180deg, #2c3a62 0%, #232c4c 100%)';
 
 interface BackgroundState {
   backgroundId: string;
@@ -46,12 +57,20 @@ interface BackgroundState {
 export const useBackgroundStore = create<BackgroundState>()(
   persist(
     (set) => ({
-      backgroundId: 'mountain',
+      backgroundId: 'default',
       customImage: null,
       setBackground: (backgroundId) => set({ backgroundId }),
       setCustomImage: (customImage) => set({ customImage, backgroundId: CUSTOM_BACKGROUND_ID }),
     }),
-    { name: 'app-background' }
+    {
+      name: 'app-background',
+      version: 1,
+      // Bản cũ lấy ảnh núi làm mặc định: chuyển sang nền mới, lựa chọn khác giữ nguyên
+      migrate: (saved) => {
+        const st = saved as BackgroundState;
+        return st?.backgroundId === 'mountain' ? { ...st, backgroundId: 'default' } : st;
+      },
+    }
   )
 );
 

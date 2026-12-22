@@ -11,6 +11,9 @@ class TelegramTextTest {
         TelegramText.Command c = TelegramText.parseCommand("/start@ToolZutterBot  123456 ");
         assertThat(c.name()).isEqualTo("start");
         assertThat(c.arg()).isEqualTo("123456");
+        TelegramText.Command newline = TelegramText.parseCommand("/tai\nhttps://www.threads.com/@abc/post/X1");
+        assertThat(newline.name()).isEqualTo("tai");
+        assertThat(newline.arg()).isEqualTo("https://www.threads.com/@abc/post/X1");
         assertThat(TelegramText.parseCommand("/LICH").name()).isEqualTo("lich");
         assertThat(TelegramText.parseCommand("xem lịch")).isNull();
         assertThat(TelegramText.parseCommand("/")).isNull();
@@ -34,8 +37,8 @@ class TelegramTextTest {
 
     @Test
     void connectionIdComesFromThirdSegment() {
-        assertThat(TelegramText.connectionIdOf("61584834510803:PERSONAL_COOKIE:7")).isEqualTo(7L);
-        assertThat(TelegramText.connectionIdOf("61584834510803:PERSONAL_COOKIE")).isNull();
+        assertThat(TelegramText.connectionIdOf("99900000000030:PERSONAL_COOKIE:7")).isEqualTo(7L);
+        assertThat(TelegramText.connectionIdOf("99900000000030:PERSONAL_COOKIE")).isNull();
         assertThat(TelegramText.connectionIdOf(null)).isNull();
     }
 
@@ -60,5 +63,11 @@ class TelegramTextTest {
         assertThat(TelegramText.isOnlyUrls("Mua tại đây https://shopee.vn/x")).isFalse();
         assertThat(TelegramText.isOnlyUrls("caption không link")).isFalse();
         assertThat(TelegramText.isOnlyUrls("")).isFalse();
+    }
+
+    @Test
+    void khoBatchLabelFromBatchId() {
+        assertThat(TelegramBotService.batchLabel("1216143012a3")).isEqualTo("14:30 16/12");
+        assertThat(TelegramBotService.batchLabel("abc")).isEqualTo("abc");
     }
 }

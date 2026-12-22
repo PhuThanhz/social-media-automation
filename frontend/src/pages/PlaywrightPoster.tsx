@@ -47,7 +47,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs, { Dayjs } from 'dayjs';
 import api from '../config/axios';
-import { DEFAULT_FANPAGE_PLATFORM_ACCOUNT_ID } from '../config/constants';
 import { cleanSocialUrl } from '../components/common/PasteLinkInput';
 import NewsCardModal, { type NewsCardSource } from '../components/modals/NewsCardModal';
 import TextCardModal from '../components/modals/TextCardModal';
@@ -59,11 +58,10 @@ import ScheduleChoice from '../components/common/ScheduleChoice';
 import HistoryPanel from './playwright-poster/HistoryPanel';
 import ComposeAdvancedOptions from './playwright-poster/ComposeAdvancedOptions';
 import ComposeContentSection from './playwright-poster/ComposeContentSection';
-import FacebookScheduleButton from './playwright-poster/FacebookScheduleButton';
 import ComposeTargetSection from './playwright-poster/ComposeTargetSection';
 import { DEFAULT_SAVED_COMMENT, STORAGE_KEY_COMMENT, stripEmojiPrefix, resolveItemGroupTargets, detectPostMedia, queueDisplayTime, QUEUE_STATUS_LABEL, type PostMediaType } from './playwright-poster/shared';
 import { useStableActions } from './playwright-poster/useStableActions';
-import type { DiagnosticEvidence, DiagnosticLogPayload, GroupStatItem, ItemPreview, PendingPageBreakdownItem, PostLinkItem, PostMode, PostQueue, SocialAccount } from './playwright-poster/types';
+import type { DiagnosticEvidence, DiagnosticLogPayload, GroupPublishMode, GroupStatItem, ItemPreview, PendingPageBreakdownItem, PostLinkItem, PostMode, PostQueue, SocialAccount } from './playwright-poster/types';
 import { useOpenedOnce } from './playwright-poster/useOpenedOnce';
 import { usePresetHub } from './playwright-poster/usePresetHub';
 import { useGroupMembership } from './playwright-poster/useGroupMembership';
@@ -348,6 +346,8 @@ const PlaywrightPoster = () => {
   const [progressStatusMsg, setProgressStatusMsg] = useState<string>('');
   const [isPosting, setIsPosting] = useState(false);
   const [postMode, setPostMode] = useState<PostMode>('FANPAGE_ONLY');
+  // Giữ cách cũ làm mặc định; chế độ chia sẻ Reel gốc là thử nghiệm và phải được chọn rõ ràng.
+  const [groupPublishMode, setGroupPublishMode] = useState<GroupPublishMode>('DIRECT_POST');
   const [forceRefresh, setForceRefresh] = useState(false);
   // Khoảng cách thời gian giãn cách giữa các bài khi đăng cuốn chiếu (mặc định 20 phút để an toàn cho Group)
   const [groupStaggerInterval, setGroupStaggerInterval] = useState<number>(20);
@@ -714,6 +714,11 @@ const PlaywrightPoster = () => {
               watermarkRemoved: Boolean(res.data.item.watermarkRemoved || existing?.watermarkRemoved),
               isPlaceholderVideoThumb: gotMedia ? false : existing?.isPlaceholderVideoThumb,
               posterUrl: existing?.posterUrl,
+              reactions: res.data.item.reactions,
+              comments: res.data.item.comments,
+              shares: res.data.item.shares,
+              postedAt: res.data.item.postedAt,
+              statsAt: res.data.item.statsAt,
             },
           };
         });
@@ -1068,12 +1073,6 @@ const PlaywrightPoster = () => {
       }
     } catch {}
   }, []);
-  const openHistoryWithFilter = (status: string) => {
-    setHistoryStatusFilter(status);
-    setHistoryOpen(true);
-    switchWorkspaceTab('history');
-  };
-
 
   // Nút "Mở trong PhuSocial" của extension mở /dashboard/playwright#paste=<link mỗi dòng>: bật ô Dán link cào bài
   // với sẵn các link. Dùng hash (không gửi lên server); nghe cả hashchange vì extension dùng lại tab app đang mở.
@@ -1096,6 +1095,12 @@ const PlaywrightPoster = () => {
     return () => window.removeEventListener('hashchange', takePasteHash);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const openHistoryWithFilter = (status: string) => {
+    setHistoryStatusFilter(status);
+    setHistoryOpen(true);
+    switchWorkspaceTab('history');
+  };
+
   // Modal cập nhật cookie nhanh
   const [quickCookieModalOpen, setQuickCookieModalOpen] = useState(false);
   const [quickCookieTargetId, setQuickCookieTargetId] = useState<number | undefined>(undefined);
@@ -1322,7 +1327,20 @@ const PlaywrightPoster = () => {
     (socialAccounts || [])
       .filter((a) => a.platform === 'FACEBOOK_PAGE' && (a.accountType === 'PERSONAL_COOKIE' || !a.accountType))
       .reduce((latestByPage, account) => {
-        const normKey = (account.pageName || account.platformAccountId).trim().toLowerCase();
+        // Một Page có thể được nhiều Via cùng quản trị. Không gộp chỉ theo tên Page vì sẽ
+        // làm mất các kết nối Via khác (và cả các Page khác nhau nhưng trùng tên).
+        // Chỉ gộp những lần import trùng đúng Page + đúng Via; nếu chưa có liên kết Via thì
+        // dùng c_user của cookie để vẫn phân biệt được các phiên quản trị khác nhau.
+        const cUser = account.accessToken?.match(/(?:^|;\s*)c_user=([^;\s]+)/i)?.[1];
+        const pageKey = account.platformAccountId?.trim()
+          || (account.pageName || '').trim().toLowerCase()
+          || `connection-${account.id}`;
+        const viaKey = account.postingIdentityAccountId != null
+          ? `via-${account.postingIdentityAccountId}`
+          : cUser
+            ? `c-user-${cUser}`
+            : `unlinked-${account.id}`;
+        const normKey = `${pageKey}::${viaKey}`;
         const current = latestByPage.get(normKey);
         // Ưu tiên tài khoản còn hạn cookie (OK), hoặc ID mới hơn
         if (!current) {
@@ -1803,16 +1821,18 @@ const PlaywrightPoster = () => {
   }, [activeSelectedFanpageIds, selectedCoAdminPageNames, playwrightAccounts, form, message]);
 
   const handleResetToSingleTarget = useCallback(() => {
-    const defaultTarget = twoMainVias[0] || postingIdentities[0];
-    if (defaultTarget) {
-      const val = accountTargetValue(defaultTarget);
-      form.setFieldValue('targetFanpageId', [val]);
-      setIsMultiDistributeActive(false);
-      setMultiSelectedTargets([val]);
+    // Giữ trang đầu tiên người dùng đang chọn; chưa chọn gì thì nhắc chọn, không tự lấy trang khác.
+    const val = activeSelectedFanpageIds[0];
+    if (!val) {
+      message.info('Hãy chọn 1 Trang hoặc nick để đăng.');
+      return;
     }
+    form.setFieldValue('targetFanpageId', [val]);
+    setIsMultiDistributeActive(false);
+    setMultiSelectedTargets([val]);
     setGroupDistributionMode('PAGE_PER_GROUP');
     message.info('Đã chuyển về chế độ đăng bằng 1 tài khoản.');
-  }, [twoMainVias, postingIdentities, form, message]);
+  }, [activeSelectedFanpageIds, form, message]);
 
   const {
     savePresetModalOpen, managePresetsModalOpen, savedPresets, selectedPresetId, setSelectedPresetId,
@@ -1985,35 +2005,18 @@ const PlaywrightPoster = () => {
   }, [linkItems, postMode, isMultiDistributeActive, activeSelectedGroupIds, activeSelectedFanpageIds, groupDistributionMode, distributionStrategy]);
 
 
+  // Chỉ bỏ kết nối không còn tồn tại. KHÔNG tự tick trang mặc định: trang tick sẵn cộng với trang
+  // người dùng tick thêm làm bài bị chia sang trang họ không chọn (lô VSBG 22/12 ra Làm Sen).
   useEffect(() => {
     if (postingIdentities.length === 0) return;
     const validValues = new Set(postingIdentities.map((account) => accountTargetValue(account)));
-    const selectedValue = form.getFieldValue('targetFanpageId');
-
-    const defaultAccount = [...playwrightAccounts]
-      .sort((a, b) => b.id - a.id)
-      .find((account) => account.platformAccountId === DEFAULT_FANPAGE_PLATFORM_ACCOUNT_ID) || postingIdentities[0];
-    const defaultVal = accountTargetValue(defaultAccount);
-
-    if (Array.isArray(selectedValue)) {
-      if (selectedValue.length === 0) {
-        form.setFieldValue('targetFanpageId', [defaultVal]);
-      } else {
-        const validSelected = selectedValue.filter((val) => validValues.has(val));
-        if (validSelected.length !== selectedValue.length) {
-          form.setFieldValue(
-            'targetFanpageId',
-            validSelected.length > 0 ? validSelected : [defaultVal]
-          );
-        }
-      }
-    } else if (typeof selectedValue === 'string' && selectedValue) {
-      const isVal = validValues.has(selectedValue) ? selectedValue : defaultVal;
-      form.setFieldValue('targetFanpageId', [isVal]);
-    } else {
-      form.setFieldValue('targetFanpageId', [defaultVal]);
+    const raw = form.getFieldValue('targetFanpageId');
+    const current: string[] = Array.isArray(raw) ? raw : raw ? [String(raw)] : [];
+    const valid = current.filter((val) => validValues.has(val));
+    if (!Array.isArray(raw) || valid.length !== current.length) {
+      form.setFieldValue('targetFanpageId', valid);
     }
-  }, [form, postingIdentities, playwrightAccounts, postMode]);
+  }, [form, postingIdentities, accountTargetValue, postMode]);
 
   // Khởi tạo bình luận: Mặc định ĐỂ TRỐNG (TẮT), chỉ điền nếu người dùng từng chủ động lưu mẫu riêng của mình
   useEffect(() => {
@@ -2759,7 +2762,7 @@ const PlaywrightPoster = () => {
       processing: all.filter((p) => p.status === 'PROCESSING').length,
       pending: all.filter((p) => p.status === 'PENDING').length,
       published: all.filter((p) => p.status === 'PUBLISHED').length,
-      failed: all.filter((p) => p.status === 'FAILED' || p.status === 'CANCELLED').length,
+      failed: all.filter((p) => p.status === 'FAILED').length,
     };
   }, [queueCounts, posts]);
 
@@ -2779,7 +2782,7 @@ const PlaywrightPoster = () => {
         if (historyStatusFilter === 'PROCESSING' && post.status !== 'PROCESSING') return false;
         if (historyStatusFilter === 'PENDING' && post.status !== 'PENDING') return false;
         if (historyStatusFilter === 'PUBLISHED' && post.status !== 'PUBLISHED') return false;
-        if (historyStatusFilter === 'FAILED' && post.status !== 'FAILED' && post.status !== 'CANCELLED') return false;
+        if (historyStatusFilter === 'FAILED' && post.status !== 'FAILED') return false;
       }
 
       // 3. Lọc theo Từ khóa tìm kiếm
@@ -2889,7 +2892,7 @@ const PlaywrightPoster = () => {
           const cur = stat.pendingByPage.get(posterName) || { count: 0, isAnon };
           cur.count += 1;
           stat.pendingByPage.set(posterName, cur);
-        } else if (post.status === 'FAILED' || post.status === 'CANCELLED') {
+        } else if (post.status === 'FAILED') {
           stat.failedCount += 1;
         }
       });
@@ -2980,7 +2983,7 @@ const PlaywrightPoster = () => {
         if (!Number.isNaN(publishedMs) && publishedMs >= dayStartMs && publishedMs <= dayEndMs) {
           cur.publishedToday += 1;
         }
-      } else if (post.status === 'FAILED' || post.status === 'CANCELLED') {
+      } else if (post.status === 'FAILED') {
         cur.failedCount += 1;
       }
       allMap.set(posterName, cur);
@@ -3911,7 +3914,25 @@ const PlaywrightPoster = () => {
               });
             };
 
-            if (itemTarget) {
+            if (groupPublishMode === 'SHARE_ORIGINAL_REEL') {
+              if (resolvedGroups.length === 0) {
+                throw new Error('Chế độ Chia sẻ Reel gốc cần chọn ít nhất 1 nhóm.');
+              }
+              if (resolvedGroups.length > 9) {
+                throw new Error(`Facebook chỉ cho chia sẻ một Reel lên tối đa 9 nhóm. Hiện đang chọn ${resolvedGroups.length} nhóm.`);
+              }
+
+              // Một task = một Reel gốc trên Page + toàn bộ nhóm nhận lượt chia sẻ. Không nhân bản
+              // một queue cho từng Group như cách cũ, vì làm vậy sẽ tạo nhiều Reel trùng trên Page.
+              const combinedGroups = resolvedGroups.join(',');
+              if (itemTarget) {
+                pushFanpageGroupTask(combinedGroups, itemTarget);
+              } else if (groupDistributionMode === 'CROSS_ALL') {
+                fanpagesToLoop.forEach((fId) => pushFanpageGroupTask(combinedGroups, fId));
+              } else {
+                pushFanpageGroupTask(combinedGroups, fanpagesToLoop[itemIdx % fanpagesToLoop.length]);
+              }
+            } else if (itemTarget) {
               resolvedGroups.forEach((gId) => pushFanpageGroupTask(gId, itemTarget));
             } else if (groupDistributionMode === 'PAGE_PER_GROUP') {
               resolvedGroups.forEach((gId, gIdx) => {
@@ -3963,6 +3984,7 @@ const PlaywrightPoster = () => {
             targetFanpageId: expandedTargetFanpageIdsList[0] || selectedFanpageIds[0] || values.targetFanpageId,
             targetFanpageIds: expandedTargetFanpageIdsList,
             targetGroupNamesList: expandedTargetGroupNamesList,
+            groupPublishMode,
             affiliateLink: effectiveDefaultComment,
             affiliateLinks: expandedAffiliateLinks,
             includeCredits: expandedIncludeCredits,
@@ -4028,6 +4050,7 @@ const PlaywrightPoster = () => {
           customCaptions: ex(customCaptions),
           customMediaUrls: ex(customMediaUrls),
           groupNames: effectiveGroupNames,
+          groupPublishMode,
           ...(targetGroupNamesList ? { targetGroupNamesList: ex(targetGroupNamesList) } : {}),
           isAnonymous,
           forceRefresh,
@@ -4404,6 +4427,17 @@ const PlaywrightPoster = () => {
     const inner = msg.match(/"error"\s*:\s*"([^"]{3,})/)?.[1];
     return (inner || msg.replace(/^Lỗi Playwright Worker:\s*/i, '')).replace(/\\n[\s\S]*$/, '').slice(0, 200);
   };
+  // Các lỗi cũ chỉ lưu câu chung chung, nhưng targetFanpageId vẫn xác định được chính xác Page.
+  // Gắn tên danh tính ngay trên dòng lỗi để người dùng biết Page nào cần gia nhập/được duyệt vào Nhóm.
+  const qrIdentityError = (msg: string, identityName?: string | null) => {
+    const lower = msg.toLowerCase();
+    const isMembershipError = lower.includes('chưa gia nhập')
+      || lower.includes('không tìm thấy ô đăng')
+      || lower.includes('not member')
+      || lower.includes('chưa được duyệt thành viên');
+    if (!isMembershipError || !identityName || lower.includes(identityName.toLowerCase())) return msg;
+    return `Lỗi danh tính Page "${identityName}": chưa tham gia hoặc chưa được duyệt trong Nhóm này.`;
+  };
   const qrRepost = (record: PostQueue) => {
     // Backend gắn cờ [NO_AUTO_RETRY] khi bài treo PROCESSING quá lâu mà không thấy bằng chứng đã đăng:
     // có thể Facebook đã đăng thật, bấm Đăng lại có rủi ro trùng 2 lần nên phải xác nhận rõ.
@@ -4485,6 +4519,12 @@ const PlaywrightPoster = () => {
         const mediaActive = historyMediaTypeFilter === mediaInfo.type;
         const posterName = resolvePosterIdentityName(record);
         const posterActive = !!posterName && historyPageFilter === posterName;
+        // Via (nick) thật sự sẽ đăng bài: kết nối nằm ở cuối targetFanpageId "pageId:TYPE:connId".
+        const postConnId = Number((record.targetFanpageId || '').split(':')[2]);
+        const postConn = Number.isFinite(postConnId) && postConnId > 0 ? accountByIdMap.get(postConnId) : undefined;
+        const postViaName = postConn && !isAnon ? viaNameOf(postConn) : undefined;
+        const postViaPaused = !!(postConn as (SocialAccount & { paused?: boolean }) | undefined)?.paused;
+        const displayedError = record.errorMessage ? qrIdentityError(record.errorMessage, posterName) : undefined;
         // Luôn ghi rõ nơi đăng: page/nick nào, có vào nhóm không
         const targetText = isGroupOnly
           ? (isAnon
@@ -4511,7 +4551,7 @@ const PlaywrightPoster = () => {
           groupUrls.forEach((url, idx) => links.push({ url, label: groupUrls.length > 1 ? `Nhóm ${idx + 1}` : 'Bài trong nhóm' }));
           const execSec = record.executionDurationSeconds;
           const durationStr = execSec && execSec > 0 ? (execSec < 60 ? `${execSec}s` : `${Math.floor(execSec / 60)}m ${execSec % 60}s`) : '';
-          const errLower = (record.errorMessage || '').toLowerCase();
+          const errLower = (displayedError || '').toLowerCase();
           const isCommentError = errLower.includes('bình luận');
           const isGroupError = errLower.includes('group') || errLower.includes('nhóm');
           const activeRetryProgress = retryingGroupsId === record.id ? groupRetryProgress : null;
@@ -4524,8 +4564,8 @@ const PlaywrightPoster = () => {
               ))}
               {durationStr && <span>chạy {durationStr}</span>}
               {commentOn && !isCommentError && <span>đã bình luận</span>}
-              {record.errorMessage && (
-                <Tooltip title={record.errorMessage}>
+              {displayedError && (
+                <Tooltip title={displayedError}>
                   <span className="is-warn">{isCommentError ? 'lỗi bình luận' : isGroupError ? 'lỗi ở nhóm' : 'có cảnh báo'}</span>
                 </Tooltip>
               )}
@@ -4536,10 +4576,10 @@ const PlaywrightPoster = () => {
               )}
             </div>
           );
-        } else if (record.status !== 'PENDING' && record.errorMessage) {
+        } else if (record.status !== 'PENDING' && displayedError) {
           statusLine = (
-            <Tooltip title={record.errorMessage} placement="topLeft">
-              <div className={`qt-line ${record.status === 'NEEDS_REVIEW' ? 'is-warn' : 'is-error'}`}>{qrErrorSummary(record.errorMessage)}</div>
+            <Tooltip title={displayedError} placement="topLeft">
+              <div className={`qt-line ${record.status === 'NEEDS_REVIEW' ? 'is-warn' : 'is-error'}`}>{qrErrorSummary(displayedError)}</div>
             </Tooltip>
           );
         }
@@ -4581,6 +4621,13 @@ const PlaywrightPoster = () => {
                   </button>
                 </Tooltip>
               )}
+              {postViaName && (
+                <Tooltip title={`Đăng qua nick ${postViaName} (kết nối #${postConnId})${postViaPaused ? ' — kết nối này đang tạm dừng' : ''}${postConn?.tokenStatus === 'EXPIRED' ? ' — cookie đã hết hạn' : ''}`}>
+                  <span className={`qr-meta-text qr-via${postViaPaused || postConn?.tokenStatus === 'EXPIRED' ? ' is-warn' : ''}`}>
+                    Via {postViaName}
+                  </span>
+                </Tooltip>
+              )}
               {targetText && (
                 <Tooltip title={groupCount > 1 ? resolvedGroupNames.join(', ') : undefined}>
                   <span className="qr-meta-text">{targetText}</span>
@@ -4611,7 +4658,7 @@ const PlaywrightPoster = () => {
         const isPublishedGroupError = record.status === 'PUBLISHED'
           && !!record.errorMessage
           && (record.errorMessage.toLowerCase().includes('group') || record.errorMessage.toLowerCase().includes('nhóm'));
-        const isFailed = record.status === 'FAILED' || record.status === 'CANCELLED';
+        const isFailed = record.status === 'FAILED';
         const repostDisabled = record.status === 'PROCESSING' || repostingId !== null || retryingGroupsId !== null;
 
         let primary: React.ReactNode = null;
@@ -4793,7 +4840,6 @@ const PlaywrightPoster = () => {
           ]}
         />
 
-        <FacebookScheduleButton accounts={socialAccounts || []} />
         {/* Tab Hàng đợi đã có hàng tab trạng thái riêng (vừa đếm vừa lọc) nên chỉ hiện dải này ở tab Soạn bài */}
         {workspaceTab !== 'history' && (
         <div className="poster-status-chips" aria-label="Trạng thái hàng đợi">
@@ -4953,6 +4999,65 @@ const PlaywrightPoster = () => {
               );
             })}
           </div>
+
+          {postMode === 'FANPAGE_AND_GROUP' && (
+            <div className="mb-6 rounded-2xl border border-purple-200 bg-purple-50/70 p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-extrabold text-slate-900">Cách đưa bài vào Nhóm</div>
+                  <div className="text-xs text-slate-600">Có thể đổi qua lại để so sánh hiệu quả; các lịch cũ không bị thay đổi.</div>
+                </div>
+                {groupPublishMode === 'SHARE_ORIGINAL_REEL' && (
+                  <Tag color="purple">Thử nghiệm</Tag>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2" role="radiogroup" aria-label="Cách đưa bài vào nhóm">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={groupPublishMode === 'DIRECT_POST'}
+                  onClick={() => setGroupPublishMode('DIRECT_POST')}
+                  className={`rounded-xl border p-3 text-left transition ${groupPublishMode === 'DIRECT_POST'
+                    ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200'
+                    : 'border-slate-200 bg-white hover:border-slate-300'}`}
+                >
+                  <div className="flex items-center gap-2 font-bold text-slate-900">
+                    <DeploymentUnitOutlined className="text-blue-600" />
+                    Cách cũ · Đăng lại trực tiếp
+                  </div>
+                  <div className="mt-1 text-xs leading-5 text-slate-600">Đăng bài trên Page, sau đó tạo bài Group riêng với cùng caption và media. Dùng được cho ảnh, chữ và video.</div>
+                </button>
+
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={groupPublishMode === 'SHARE_ORIGINAL_REEL'}
+                  onClick={() => setGroupPublishMode('SHARE_ORIGINAL_REEL')}
+                  className={`rounded-xl border p-3 text-left transition ${groupPublishMode === 'SHARE_ORIGINAL_REEL'
+                    ? 'border-purple-500 bg-purple-50 ring-2 ring-purple-200'
+                    : 'border-slate-200 bg-white hover:border-purple-300'}`}
+                >
+                  <div className="flex items-center gap-2 font-bold text-slate-900">
+                    <RocketOutlined className="text-purple-600" />
+                    Cách mới · Chia sẻ Reel gốc
+                  </div>
+                  <div className="mt-1 text-xs leading-5 text-slate-600">Tạo một Reel công khai trên Page rồi đi qua Tiếp → Tiếp → Chia sẻ lên nhóm. Chỉ dùng đúng 1 video và tối đa 9 nhóm.</div>
+                </button>
+              </div>
+
+              {groupPublishMode === 'SHARE_ORIGINAL_REEL' && (
+                <div className={`mt-3 rounded-lg border px-3 py-2 text-xs ${activeSelectedGroupIds.length > 9
+                  ? 'border-red-300 bg-red-50 text-red-700'
+                  : 'border-purple-200 bg-white text-purple-800'}`}
+                >
+                  {activeSelectedGroupIds.length > 9
+                    ? `Đang chọn ${activeSelectedGroupIds.length} nhóm — cần giảm còn tối đa 9 nhóm.`
+                    : 'Nếu Facebook không mở được màn Chia sẻ lên nhóm, bài sẽ báo lỗi để bạn kiểm tra; hệ thống không tự chuyển sang cách cũ.'}
+                </div>
+              )}
+            </div>
+          )}
 
           <Form
             form={form}

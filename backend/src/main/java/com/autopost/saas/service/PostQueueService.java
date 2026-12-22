@@ -49,6 +49,9 @@ public class PostQueueService {
     private final NickThrottleService nickThrottleService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PostingWindowService postingWindowService;
+    /** Chỉ cho đổi sang Via có bằng chứng quyền thật trên Trang (quét thật / đã đăng thành công). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PageAccessProofService pageAccessProofService;
     private final SocialAccountService socialAccountService;
     private final com.autopost.saas.repository.PostExecutionAttemptRepository postExecutionAttemptRepository;
     private final com.autopost.saas.publishing.service.PublishingPreflightService publishingPreflightService;
@@ -178,7 +181,7 @@ public class PostQueueService {
                 processing += count;
             } else if ("PUBLISHED".equalsIgnoreCase(status)) {
                 published += count;
-            } else if ("FAILED".equalsIgnoreCase(status) || "CANCELLED".equalsIgnoreCase(status)) {
+            } else if ("FAILED".equalsIgnoreCase(status)) {
                 failed += count;
             }
         }
@@ -251,6 +254,150 @@ public class PostQueueService {
         return inFlightPosts.containsKey(postId);
     }
 
+    /**
+     * Lỗi nào cần NGƯỜI DÙNG ra tay (code không tự gỡ được) → mã loại để báo Telegram; lỗi khác → null.
+     * Chặt hơn isCredentialFailure: lỗi mở hộp đăng bài thường không phải cookie hỏng, không báo nhầm.
+     */
+    static String classifyActionNeeded(String message) {
+        if (message == null || message.isBlank()) return null;
+        String m = message.toLowerCase();
+        if (m.contains("xác nhận danh tính") || m.contains("confirm your identity") || m.contains("verify your identity")) {
+            return "IDENTITY_VERIFY";
+        }
+        if (m.contains("checkpoint") || m.contains("tài khoản của bạn đã bị khóa") || m.contains("tài khoản đã bị khóa")
+                || m.contains("account has been locked") || m.contains("bị vô hiệu hóa")) {
+            return "CHECKPOINT";
+        }
+        if ((m.contains("cookie") && (m.contains("hết hạn") || m.contains("không hợp lệ")))
+                || m.contains("đăng nhập lại") || m.contains("phiên đăng nhập")) {
+            return "COOKIE_EXPIRED";
+        }
+        if (m.contains("chưa gia nhập nhóm") || m.contains("chưa gia nhập hoặc chưa được duyệt")
+                || m.contains("chưa tham gia hoặc chưa được duyệt")) {
+            return "NOT_IN_GROUP";
+        }
+        if (isRateLimited(message)) return "FB_RATE_LIMIT";
+        return null;
+    }
+
+    /** Via (kết nối) không dùng được Trang trong 1 Nhóm → không giao bài Nhóm đó cho Via này trong 24h. */
+    private final Map<String, Long> viaGroupBlockedUntil = new ConcurrentHashMap<>();
+    private static final long VIA_GROUP_BLOCK_MS = 24L * 3600_000L;
+
+    private static String viaGroupKey(Long connId, String groups) {
+        return connId + "|" + groups;
+    }
+
+    void markViaBlockedForGroup(Long connId, String groups) {
+        if (connId == null || groups == null) return;
+        viaGroupBlockedUntil.put(viaGroupKey(connId, groups), System.currentTimeMillis() + VIA_GROUP_BLOCK_MS);
+    }
+
+    /**
+     * Via này có dùng được Trang trong Nhóm (GROUP_ONLY:...) không. Nhớ trong RAM 24h sau khi lỗi; sau khi
+     * khởi động lại thì đọc kết quả gần nhất của Via với Nhóm đó trong post_queue.
+     * 19/12: Làm Phước Sáu/Bảy đăng factsknowledgehub được qua Via Thành An nhưng Via Phu Thanh bị Facebook
+     * đẩy ra (forced_account_switch) — Trang vẫn trong Nhóm, chỉ là Via đó không dùng được.
+     */
+    public boolean isViaBlockedForGroup(SocialAccount acc, String groups) {
+        if (acc == null || acc.getId() == null || groups == null || !groups.startsWith("GROUP_ONLY:")) return false;
+        Long until = viaGroupBlockedUntil.get(viaGroupKey(acc.getId(), groups));
+        if (until != null) {
+            if (until > System.currentTimeMillis()) return true;
+            viaGroupBlockedUntil.remove(viaGroupKey(acc.getId(), groups));
+            return false;
+        }
+        Object[] last = latestGroupOutcome(acc.getId(), groups);
+        return last != null && "FAILED".equals(String.valueOf(last[0]))
+                && "NOT_IN_GROUP".equals(classifyActionNeeded(last[1] == null ? null : String.valueOf(last[1])));
+    }
+
+    private boolean isViaKnownGoodForGroup(SocialAccount acc, String groups) {
+        Object[] last = latestGroupOutcome(acc.getId(), groups);
+        return last != null && "PUBLISHED".equals(String.valueOf(last[0]));
+    }
+
+    private Object[] latestGroupOutcome(Long connId, String groups) {
+        try {
+            List<Object[]> rows = postQueueRepository.latestGroupOutcomeForConnection(String.valueOf(connId), groups);
+            return rows == null || rows.isEmpty() ? null : rows.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    record ViaGroupReroute(SocialAccount alt, String newTarget, int moved, int held) {}
+
+    /**
+     * Bài GROUP_ONLY lỗi vì Via hiện tại không dùng được Trang trong Nhóm. Đánh dấu Via đó, rồi:
+     * - có Via khác của cùng Trang còn dùng được → chuyển bài chờ của Via cũ (cùng Nhóm) sang Via đó
+     *   (ưu tiên Via đã từng đăng thành công vào Nhóm này);
+     * - không còn Via nào → giữ lại (chờ duyệt) mọi bài chờ của Trang vào Nhóm đó.
+     */
+    ViaGroupReroute rerouteIfViaBlockedFromGroup(PostQueue post, String rawError, SocialAccount current, Long userId) {
+        if (post == null || current == null || !"NOT_IN_GROUP".equals(classifyActionNeeded(rawError))) return null;
+        String groups = post.getTargetGroupNames();
+        String target = post.getTargetFanpageId();
+        if (groups == null || !groups.startsWith("GROUP_ONLY:") || target == null || !target.contains(":")) return null;
+        String pageId = target.substring(0, target.indexOf(':'));
+        if (pageId.isBlank() || pageId.startsWith("PERSONAL")) return null;
+        markViaBlockedForGroup(current.getId(), groups);
+
+        SocialAccount alt = null;
+        try {
+            List<SocialAccount> cands = findCandidatePostingAccountsForPage(userId, pageId, null).stream()
+                    .filter(c -> c.getId() != null && !c.getId().equals(current.getId()))
+                    .filter(c -> !"EXPIRED".equalsIgnoreCase(c.getTokenStatus()) && !Boolean.TRUE.equals(c.getPaused()))
+                    .filter(c -> !isViaBlockedForGroup(c, groups))
+                    .toList();
+            alt = cands.stream().filter(c -> isViaKnownGoodForGroup(c, groups)).findFirst()
+                    .orElse(cands.isEmpty() ? null : cands.get(0));
+        } catch (Exception e) {
+            log.warn("Không tìm được Via thay thế cho Post ID {}: {}", post.getId(), e.getMessage());
+        }
+
+        if (alt != null) {
+            String newTarget = buildTargetFanpageId(alt);
+            int moved = 0;
+            try {
+                moved = postQueueRepository.moveGroupPostsToVia(post.getId(), target, groups, newTarget);
+            } catch (Exception e) {
+                log.warn("Không chuyển được bài chờ sang Via {}: {}", alt.getPageName(), e.getMessage());
+            }
+            log.warn("🔀 Via #{} không dùng được Trang {} trong {} — chuyển Post ID {} + {} bài chờ sang Via #{} ({}).",
+                    current.getId(), pageId, groups, post.getId(), moved, alt.getId(), viaLabel(alt));
+            return new ViaGroupReroute(alt, newTarget, moved, 0);
+        }
+        int held = 0;
+        try {
+            held = postQueueRepository.holdPendingForPageGroup(post.getId(), groups, pageId + ":",
+                    "Tạm giữ: không Via nào dùng được Trang này trong Nhóm (bài #" + post.getId()
+                            + " vừa lỗi). Kiểm tra quyền Trang/Nhóm rồi bấm Duyệt để đăng tiếp.");
+        } catch (Exception e) {
+            log.warn("Không tạm giữ được các bài cùng Trang/Nhóm của Post ID {}: {}", post.getId(), e.getMessage());
+        }
+        if (held > 0) {
+            log.warn("⏸️ Không còn Via nào dùng được Trang {} trong {} — tạm giữ {} bài.", pageId, groups, held);
+        }
+        return new ViaGroupReroute(null, null, 0, held);
+    }
+
+    private String viaLabel(SocialAccount acc) {
+        if (acc.getPostingIdentityAccountId() != null && socialAccountRepository != null) {
+            try {
+                return socialAccountRepository.findById(acc.getPostingIdentityAccountId())
+                        .map(SocialAccount::getPageName).orElse(acc.getPageName());
+            } catch (Exception ignored) {}
+        }
+        return acc.getPageName();
+    }
+
+    private void alertIfActionNeeded(SocialAccount acc, PostQueue post, String message) {
+        String kind = classifyActionNeeded(message);
+        if (kind == null || acc == null) return;
+        socialAccountService.publishAccountAlert(acc, kind, message, post == null ? null : post.getId());
+    }
+
     static boolean isRateLimited(String message) {
         if (message == null) return false;
         String m = message.toLowerCase();
@@ -267,8 +414,58 @@ public class PostQueueService {
      * (giữ nguyên khoảng cách giữa các bài), và báo NickThrottleService để scheduler không giao bài mới cho nick.
      */
     void applyRateLimitCooldown(SocialAccount account, PostQueue post) {
-        LocalDateTime resumeAt = LocalDateTime.now().plusHours(RATE_LIMIT_COOLDOWN_HOURS);
-        int connections = cooldownWholeNick(account, post.getId(), resumeAt);
+        applyRateLimitCooldown(account, post, null);
+    }
+
+    /**
+     * Bản dùng trong luồng publish nhận sẵn ownerUserId đã đọc khi Campaign còn được fetch join.
+     * Không dereference account.user / post.campaign ở thread nền sau khi Hibernate session đóng —
+     * trước đây chính chỗ này ném LazyInitializationException, làm bài rate-limit kẹt PROCESSING.
+     */
+    void applyRateLimitCooldown(SocialAccount account, PostQueue post, Long knownOwnerUserId) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime resumeAt = now.plusHours(RATE_LIMIT_COOLDOWN_HOURS);
+        String blockedNickKey = NickThrottleService.nickKey(account);
+        // Khoá ngay nick bị chặn để các luồng tìm Via dự phòng bên dưới tự động loại nick này ra.
+        nickThrottleService.markRateLimited(blockedNickKey, resumeAt);
+
+        boolean autopilotOn = postingWindowService == null || postingWindowService.trafficAutopilotEnabled();
+        Long ownerUserId = knownOwnerUserId;
+        if (ownerUserId == null) {
+            try {
+                ownerUserId = account.getUser() != null ? account.getUser().getId()
+                        : (post.getCampaign() != null && post.getCampaign().getUser() != null
+                        ? post.getCampaign().getUser().getId() : null);
+            } catch (org.hibernate.LazyInitializationException lazy) {
+                log.warn("Không đọc được ownerUserId từ proxy đã đóng session khi cooldown Post ID {}; vẫn áp dụng cooldown theo nick hiện tại.", post.getId());
+            }
+        }
+        if (autopilotOn) {
+            try {
+                syncCoAdminConnections(ownerUserId);
+            } catch (Exception syncEx) {
+                log.debug("Không thể tự đồng bộ kết nối đồng quản trị khi failover: {}", syncEx.getMessage());
+            }
+        }
+
+        int connections = cooldownWholeNick(account, post.getId(), resumeAt, autopilotOn, ownerUserId);
+
+        SocialAccount rescueAccount = autopilotOn
+                ? findBestHealthyCoAdminForPost(post, blockedNickKey, ownerUserId, now)
+                : null;
+        if (rescueAccount != null) {
+            String newTarget = buildTargetFanpageId(rescueAccount);
+            post.setTargetFanpageId(newTarget);
+            post.setStatus("PENDING");
+            post.setScheduledAt(now.plusSeconds(20));
+            post.setWindowDeferred(null);
+            post.setErrorMessage(null);
+            postQueueRepository.save(post);
+            log.info("🚦➡️🟢 [Auto-Failover] Via của '{}' bị Facebook giới hạn tần suất → tự động cứu Post ID {} sang Via đồng quản trị khỏe (conn #{}) để đăng lại sau 20s!",
+                    account.getPageName(), post.getId(), rescueAccount.getId());
+            return;
+        }
+
         post.setStatus("PENDING");
         post.setScheduledAt(resumeAt);
         post.setErrorMessage(RATE_LIMIT_MESSAGE_PREFIX + " \"" + account.getPageName() + "\" (giới hạn tần suất/Rate limit) — hệ thống tự cho cả nick ("
@@ -277,15 +474,46 @@ public class PostQueueService {
         postQueueRepository.save(post);
     }
 
-    /** Dời bài PENDING (trừ excludePostId) của mọi kết nối cùng nick ra sau resumeAt và chặn scheduler giao bài tới mốc đó. Trả về số kết nối. */
+    /** Giữ tương thích ngược cho các unit test gọi trực tiếp 3 tham số. */
     int cooldownWholeNick(SocialAccount account, Long excludePostId, LocalDateTime resumeAt) {
+        boolean autopilotOn = postingWindowService != null && postingWindowService.trafficAutopilotEnabled();
+        Long ownerUserId = account != null && account.getUser() != null ? account.getUser().getId() : null;
+        return cooldownWholeNick(account, excludePostId, resumeAt, autopilotOn, ownerUserId);
+    }
+
+    /**
+     * Dời bài PENDING (trừ excludePostId) của mọi kết nối cùng nick ra sau resumeAt và chặn scheduler giao bài tới mốc đó.
+     * Khi Auto-Pilot BẬT: bài nào thuộc Fanpage có Via đồng quản trị đang khỏe sẽ được tự động bẻ lái sang Via khỏe đó
+     * và giữ nhịp đăng trong ngày thay vì bị phạt dời +6 giờ theo Via bị chặn.
+     */
+    int cooldownWholeNick(SocialAccount account, Long excludePostId, LocalDateTime resumeAt, boolean autopilotFailover, Long ownerUserId) {
         LocalDateTime now = LocalDateTime.now();
+        String blockedNickKey = NickThrottleService.nickKey(account);
+        nickThrottleService.markRateLimited(blockedNickKey, resumeAt);
+
         List<SocialAccount> sameNick = findConnectionsOfSameNick(account);
         int moved = 0;
+        int rescued = 0;
+        LocalDateTime rescueCursor = now.plusSeconds(45);
         for (SocialAccount connection : sameNick) {
             for (PostQueue other : postQueueRepository.findByStatusAndTargetFanpageIdEndingWith("PENDING", ":" + connection.getId())) {
                 if (Objects.equals(other.getId(), excludePostId)) continue;
                 if (other.getScheduledAt() == null || other.getScheduledAt().isBefore(resumeAt)) {
+                    if (autopilotFailover) {
+                        SocialAccount alt = findBestHealthyCoAdminForPost(other, blockedNickKey, ownerUserId, now);
+                        if (alt != null) {
+                            other.setTargetFanpageId(buildTargetFanpageId(alt));
+                            if (other.getScheduledAt() == null || !other.getScheduledAt().isAfter(now)) {
+                                other.setScheduledAt(rescueCursor);
+                                rescueCursor = rescueCursor.plusSeconds(65);
+                            }
+                            other.setWindowDeferred(null);
+                            other.setErrorMessage(null);
+                            postQueueRepository.save(other);
+                            rescued++;
+                            continue;
+                        }
+                    }
                     LocalDateTime base = other.getScheduledAt() == null || other.getScheduledAt().isBefore(now) ? now : other.getScheduledAt();
                     other.setScheduledAt(base.plusHours(RATE_LIMIT_COOLDOWN_HOURS));
                     postQueueRepository.save(other);
@@ -293,10 +521,148 @@ public class PostQueueService {
                 }
             }
         }
-        nickThrottleService.markRateLimited(NickThrottleService.nickKey(account), resumeAt);
-        log.warn("🚦 Nick của {} (ID {}) bị Facebook giới hạn tần suất — cho {} kết nối cùng nick nghỉ tới {}, dời thêm {} bài PENDING.",
-                account.getPageName(), account.getId(), sameNick.size(), resumeAt.withNano(0), moved);
+        log.warn("🚦 Nick của {} (ID {}) bị Facebook giới hạn tần suất — cho {} kết nối cùng nick nghỉ tới {}, đã tự cứu {} bài sang Via đồng quản trị khỏe, dời {} bài không có Via dự phòng.",
+                account.getPageName(), account.getId(), sameNick.size(), resumeAt.withNano(0), rescued, moved);
         return sameNick.size();
+    }
+
+    /**
+     * Tìm Via đồng quản trị đang khỏe và mát máy nhất (ít bài trong 60 phút qua nhất) cho 1 bài viết,
+     * loại trừ Via đang bị chặn (excludedNickKey), hết hạn cookie, tạm dừng hoặc quá trần giờ.
+     */
+    public SocialAccount findBestHealthyCoAdminForPost(PostQueue post, String excludedNickKey, Long fallbackUserId, LocalDateTime now) {
+        if (post == null || post.getTargetFanpageId() == null || post.getTargetFanpageId().isBlank()) return null;
+        if (post.getTargetGroupNames() != null && post.getTargetGroupNames().startsWith("GROUP_ONLY_ANON")) return null;
+        String target = post.getTargetFanpageId().trim();
+        if (target.startsWith("PERSONAL_PROFILE")) return null;
+
+        String[] parts = target.split(":", -1);
+        String pageId = parts[0].trim();
+        if (pageId.isEmpty()) return null;
+        Long connId = null;
+        if (parts.length >= 3 && !parts[2].isBlank()) {
+            try { connId = Long.valueOf(parts[2].trim()); } catch (NumberFormatException ignored) {}
+        }
+        Long userId = fallbackUserId;
+        if (userId == null) {
+            try {
+                userId = (post.getCampaign() != null && post.getCampaign().getUser() != null)
+                        ? post.getCampaign().getUser().getId() : null;
+            } catch (org.hibernate.LazyInitializationException lazy) {
+                // Background scheduler may hold a detached PostQueue. A null userId intentionally
+                // means search across the already-scoped local account list; never abort cooldown.
+                log.debug("Bỏ qua Campaign proxy đã đóng session khi tìm Via cứu Post ID {}.", post.getId());
+            }
+        }
+
+        List<SocialAccount> candidates = findCandidatePostingAccountsForPage(userId, pageId, connId);
+        long nowMs = System.currentTimeMillis();
+        SocialAccount best = null;
+        int bestStarts = Integer.MAX_VALUE;
+        for (SocialAccount cand : candidates) {
+            if ("EXPIRED".equalsIgnoreCase(cand.getTokenStatus()) || Boolean.TRUE.equals(cand.getPaused())) continue;
+            if (isViaBlockedForGroup(cand, post.getTargetGroupNames())) continue;
+            String candKey = NickThrottleService.nickKey(cand);
+            if (excludedNickKey != null && excludedNickKey.equals(candKey)) continue;
+            if (nickThrottleService.rateLimitedUntil(candKey, now) != null) continue;
+            if (nickThrottleService.isOverHourlyCap(candKey, nowMs)) continue;
+            int starts = nickThrottleService.startsInLastHour(candKey, nowMs);
+            if (starts < bestStarts) {
+                bestStarts = starts;
+                best = cand;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Tự động đồng bộ kết nối đồng quản trị từ bảng facebook_page_accesses sang social_accounts
+     * CHỈ cho các Fanpage đang thực sự được người dùng kết nối đăng bài (tránh tạo rác từ hàng trăm Page vệ tinh buff like).
+     */
+    @Transactional
+    public int syncCoAdminConnections(Long userId) {
+        if (facebookPageAccessRepository == null || socialAccountRepository == null) return 0;
+        List<SocialAccount> allAccounts = (userId != null)
+                ? socialAccountRepository.findByUserId(userId)
+                : socialAccountRepository.findAll();
+        if (allAccounts == null || allAccounts.isEmpty()) return 0;
+
+        // 1. Tập hợp các Via cá nhân đang sống (có cookie c_user, chưa EXPIRED)
+        Map<String, SocialAccount> liveViaProfileByCUser = new LinkedHashMap<>();
+        for (SocialAccount acc : allAccounts) {
+            boolean isPersonal = "FACEBOOK_PROFILE".equalsIgnoreCase(acc.getPlatform())
+                    || "FACEBOOK_PERSONAL".equalsIgnoreCase(acc.getPlatform())
+                    || "PERSONAL_PROFILE_COOKIE".equalsIgnoreCase(acc.getAccountType());
+            if (!isPersonal) continue;
+            if ("EXPIRED".equalsIgnoreCase(acc.getTokenStatus()) || "CHECKPOINT".equalsIgnoreCase(acc.getTokenStatus())) continue;
+            String cUser = extractCUserFromAccount(acc);
+            if (cUser != null && !cUser.isBlank() && acc.getAccessToken() != null && !acc.getAccessToken().isBlank()) {
+                liveViaProfileByCUser.putIfAbsent(cUser, acc);
+            }
+        }
+        if (liveViaProfileByCUser.size() < 2) return 0;
+
+        // 2. Tập hợp các Fanpage đang được kết nối đăng bài & các cặp (pageId, cUser) đã có sẵn
+        Map<String, SocialAccount> templatePageByPlatformId = new LinkedHashMap<>();
+        Set<String> existingPageViaPairs = new HashSet<>();
+        for (SocialAccount acc : allAccounts) {
+            if (!"FACEBOOK_PAGE".equalsIgnoreCase(acc.getPlatform())) continue;
+            if (acc.getAccountType() != null && !"PERSONAL_COOKIE".equalsIgnoreCase(acc.getAccountType())) continue;
+            String pageId = acc.getPlatformAccountId();
+            if (pageId == null || pageId.isBlank()) continue;
+            templatePageByPlatformId.putIfAbsent(pageId.trim(), acc);
+            String cUser = extractCUserFromAccount(acc);
+            if (cUser != null && !cUser.isBlank()) {
+                existingPageViaPairs.add(pageId.trim() + "|" + cUser);
+            }
+        }
+        if (templatePageByPlatformId.isEmpty()) return 0;
+
+        // 3. Đối chiếu bảng facebook_page_accesses để tự sinh kết nối đồng quản trị còn thiếu
+        int created = 0;
+        for (Map.Entry<String, SocialAccount> entry : templatePageByPlatformId.entrySet()) {
+            String pageId = entry.getKey();
+            SocialAccount template = entry.getValue();
+            Long ownerId = template.getUser() != null ? template.getUser().getId() : userId;
+            List<FacebookPageAccess> accesses = (ownerId != null)
+                    ? facebookPageAccessRepository.findByUserIdAndPageIdAndActiveTrue(ownerId, pageId)
+                    : facebookPageAccessRepository.findByPageIdAndActiveTrue(pageId);
+            if (accesses == null) continue;
+
+            for (FacebookPageAccess access : accesses) {
+                if (!"VERIFIED".equalsIgnoreCase(access.getVerificationStatus())) continue;
+                // Dòng "tự khai báo" (ghi khi lưu kết nối) không chứng minh Via quản lý Trang: tự sinh kết nối từ nó
+                // đã tạo ra hàng loạt kết nối rác (vd. Huỳnh Thạnh Phú ↔ Huỳnh Mỹ Duyên #192). Chỉ dùng kết quả quét thật.
+                if (!PageAccessProofService.isScanConfirmed(access)) continue;
+                String viaCUser = access.getPersonalProfileId();
+                if (viaCUser == null || viaCUser.isBlank()) continue;
+                String pairKey = pageId + "|" + viaCUser.trim();
+                if (existingPageViaPairs.contains(pairKey)) continue;
+
+                SocialAccount viaProfile = liveViaProfileByCUser.get(viaCUser.trim());
+                if (viaProfile == null || template.getUser() == null) continue;
+
+                SocialAccount coAdminConn = SocialAccount.builder()
+                        .user(template.getUser())
+                        .platform("FACEBOOK_PAGE")
+                        .platformAccountId(pageId)
+                        .accessToken(viaProfile.getAccessToken())
+                        .pageName(template.getPageName() != null ? template.getPageName() : access.getPageName())
+                        .accountType("PERSONAL_COOKIE")
+                        .tokenStatus("OK")
+                        .tokenCheckedAt(LocalDateTime.now())
+                        .postingIdentityAccountId(viaProfile.getId())
+                        .proxyUrl(viaProfile.getProxyUrl())
+                        .userAgent(viaProfile.getUserAgent())
+                        .build();
+                socialAccountRepository.save(coAdminConn);
+                existingPageViaPairs.add(pairKey);
+                created++;
+                log.info("🔗 [Auto-Pilot] Tự động tạo kết nối đồng quản trị cho Page '{}' ({}) trên Via '{}' (Via ID #{})",
+                        coAdminConn.getPageName(), pageId, viaProfile.getPageName(), viaProfile.getId());
+            }
+        }
+        return created;
     }
 
     /** Mọi kết nối dùng cùng c_user với account (gồm chính nó); cookie không có c_user thì chỉ có chính nó. */
@@ -353,6 +719,10 @@ public class PostQueueService {
                 postQueueRepository.save(post);
                 return false;
             }
+        }
+        if (holdIfRepostInGroup(post)) {
+            postQueueRepository.releaseLease(postId, lockToken);
+            return false;
         }
 
         post.setStatus("PROCESSING");
@@ -517,6 +887,9 @@ public class PostQueueService {
                 post.setStatus("PENDING");
                 post.setScheduledAt(nextDayOpening(LocalDateTime.now()));
                 postQueueRepository.save(post);
+                // Bài không còn được xử lý ở lượt này. Nhả lease ngay để thao tác đổi Via /
+                // "Đăng ngay" sau đó không phải chờ lease 5 phút tự hết hạn.
+                postQueueRepository.releaseLease(postId, lockToken);
                 return false;
             }
         }
@@ -631,11 +1004,25 @@ public class PostQueueService {
                         String targetGroupId = post.getTargetGroupNames().replace("GROUP_ONLY_ANON:", "").replace("GROUP_ONLY:", "").trim();
                         publishWarning = publishToFacebookGroup(currentAccount, content, post.getMediaUrls(), post.getOriginalUrl(), targetGroupId, post.getAffiliateLink(), post, isAnon);
                     } else {
-                        if (shouldUseReelGroupSharePopup(currentAccount, post, mediaUrls)) {
+                        // Page đã bật "đăng tường page qua Graph API": tường page đi token (không mở trình duyệt),
+                        // nhóm vẫn đi cookie như cũ. Không có token còn hạn thì chạy cookie bình thường.
+                        SocialAccount graphAcc = Boolean.TRUE.equals(currentAccount.getGraphPosting())
+                                ? socialAccountService.findUsableGraphSibling(currentAccount) : null;
+                        if (graphAcc != null) {
+                            String pageWarning = publishPageLegViaGraph(graphAcc, currentAccount, post, content, mediaUrls);
+                            publishWarning = joinWarnings(publishWarning, pageWarning);
+                            if (post.getTargetGroupNames() != null && !post.getTargetGroupNames().trim().isEmpty()) {
+                                String groupWarning = publishToSelectedGroupsViaWorker(currentAccount, post, content, mediaUrls);
+                                publishWarning = joinWarnings(publishWarning, groupWarning);
+                            }
+                        } else if (shouldUseReelGroupSharePopup(currentAccount, post, mediaUrls)) {
                             try {
                                 log.info("🎥 Đang đăng Reel + chia sẻ nhóm qua màn hình Reel cho Post ID {}...", postId);
                                 publishReelWithGroupsViaWorker(currentAccount, post, content, mediaUrls.get(0));
                             } catch (Exception reelError) {
+                                if ("SHARE_ORIGINAL_REEL".equalsIgnoreCase(post.getGroupPublishMode())) {
+                                    throw reelError;
+                                }
                                 log.warn("⚠️ Popup Reel chia sẻ nhóm thất bại ({}), chuyển sang luồng Fallback...", reelError.getMessage());
                                 String pageWarning = publishViaPlaywrightWorker(currentAccount, post, content);
                                 publishWarning = joinWarnings(publishWarning, pageWarning);
@@ -667,6 +1054,7 @@ public class PostQueueService {
                 }
                 post.setErrorMessage(publishWarning);
                 postQueueRepository.save(post);
+                alertIfActionNeeded(currentAccount, post, publishWarning);
                 postQueueRepository.releaseLease(postId, lockToken);
                 if (postExecutionAttemptRepository != null) {
                     executionAttempt.setStatus("SUCCESS");
@@ -677,6 +1065,7 @@ public class PostQueueService {
                 return true;
             } catch (GraphApiException e) {
                 log.error("❌ Lỗi Graph API khi đăng bài Post ID {}: [{}] {}", postId, e.getCode(), e.getMessage());
+                alertIfActionNeeded(currentAccount, post, e.getMessage());
                 if (e.isInvalidToken()) {
                     currentAccount.setTokenStatus("EXPIRED");
                     socialAccountRepository.save(currentAccount);
@@ -701,8 +1090,9 @@ public class PostQueueService {
                 return false;
             } catch (Exception e) {
                 log.error("❌ Lỗi khi đăng bài Post ID {} (lần thử {}/5): {}", postId, attempt + 1, e.getMessage());
+                alertIfActionNeeded(currentAccount, post, e.getMessage());
                 if (isRateLimited(e.getMessage())) {
-                    applyRateLimitCooldown(currentAccount, post);
+                    applyRateLimitCooldown(currentAccount, post, userId);
                     return false;
                 }
                 if (isCredentialFailure(e.getMessage())) {
@@ -767,8 +1157,23 @@ public class PostQueueService {
                     postQueueRepository.releaseLease(postId, lockToken);
                     return true;
                 }
-                post.setStatus("FAILED");
-                post.setErrorMessage(formatFriendlyErrorMessage(e.getMessage()));
+                String friendlyError = formatFriendlyErrorMessage(e.getMessage());
+                ViaGroupReroute reroute = rerouteIfViaBlockedFromGroup(post, e.getMessage(), currentAccount, userId);
+                if (reroute != null && reroute.alt() != null) {
+                    // Lỗi xảy ra TRƯỚC khi bấm Đăng (Facebook đẩy Via ra khỏi Nhóm) → đưa bài sang Via
+                    // dùng được và đăng lại sau ít phút, không rủi ro đăng trùng.
+                    post.setTargetFanpageId(reroute.newTarget());
+                    post.setStatus("PENDING");
+                    post.setScheduledAt(LocalDateTime.now().plusSeconds(90));
+                    post.setErrorMessage("Via \"" + viaLabel(currentAccount) + "\" không dùng được Trang trong Nhóm này — đã tự chuyển sang Via \""
+                            + viaLabel(reroute.alt()) + "\"" + (reroute.moved() > 0 ? " (kèm " + reroute.moved() + " bài chờ)" : "") + ".");
+                } else {
+                    post.setStatus("FAILED");
+                    if (reroute != null && reroute.held() > 0) {
+                        friendlyError += " Đã tạm giữ " + reroute.held() + " bài khác của Trang này vào Nhóm này (chờ duyệt).";
+                    }
+                    post.setErrorMessage(friendlyError);
+                }
                 postQueueRepository.save(post);
                 postQueueRepository.releaseLease(postId, lockToken);
                 if (postExecutionAttemptRepository != null) {
@@ -1081,6 +1486,13 @@ public class PostQueueService {
             }
         }
 
+        // Không bao giờ tự đổi sang Via chưa có bằng chứng quyền trên Trang này. Kết nối người dùng chỉ định
+        // đích danh (preferredConnectionId) vẫn giữ — đó là lựa chọn của họ.
+        if (pageAccessProofService != null && !candidates.isEmpty()) {
+            candidates.removeIf(acc -> !(preferredConnectionId != null && preferredConnectionId.equals(acc.getId()))
+                    && !pageAccessProofService.hasProvenAccess(acc));
+        }
+
         // Ưu tiên đưa các kết nối thuộc Via Huỳnh Thạnh Phú (UID: 100009194846268) lên hàng đầu,
         // nhưng nếu người dùng đã chỉ định đích danh preferredConnectionId thì giữ nguyên ở vị trí đầu.
         if (candidates.size() > 1) {
@@ -1135,6 +1547,25 @@ public class PostQueueService {
      * PAGE_TOKEN dùng Graph API (giữ nguyên fallback "pending" giống endpoint /post-story cũ để
      * tránh đăng trùng khi Meta còn đang mã hoá video), PERSONAL_COOKIE dùng thẳng Playwright Worker.
      */
+    /** OK / PENDING (Meta còn mã hoá video — không đăng lại kẻo trùng) / FAILED. */
+    static String storyGraphOutcome(Map<String, Object> result) {
+        if (result == null) return "FAILED";
+        if (Boolean.TRUE.equals(result.get("pending"))) return "PENDING";
+        boolean ok = result.containsKey("post_id") || result.containsKey("id") || result.containsKey("photo_id")
+                || result.containsKey("video_id") || Boolean.TRUE.equals(result.get("success"));
+        return ok && result.get("error") == null ? "OK" : "FAILED";
+    }
+
+    /** Lỗi Graph do token (EXPIRED) hoặc thiếu quyền (PERMISSION) → báo Telegram; lỗi khác → null. */
+    static String storyTokenProblem(String error) {
+        if (error == null) return null;
+        String e = error.toLowerCase();
+        if (e.contains("#190") || e.contains("code 190") || e.contains("access token") || e.contains("session has expired")
+                || e.contains("error validating")) return "EXPIRED";
+        if (e.contains("#10)") || e.contains("#200") || e.contains("permission")) return "PERMISSION";
+        return null;
+    }
+
     private boolean publishStoryPost(SocialAccount account, PostQueue post, List<String> mediaUrls) {
         if (mediaUrls.isEmpty()) {
             post.setStatus("FAILED");
@@ -1144,7 +1575,33 @@ public class PostQueueService {
         }
         String mediaUrl = mediaUrls.get(0);
         try {
-            if ("PERSONAL_COOKIE".equals(account.getAccountType())) {
+            SocialAccount graphAcc = "PERSONAL_COOKIE".equals(account.getAccountType()) && socialAccountService != null
+                    ? socialAccountService.findUnambiguousGraphSibling(account) : null;
+            if (graphAcc != null) {
+                // Page cookie có token Graph → Story qua Graph (không mở trình duyệt); token hỏng → về cookie.
+                String gid = graphAcc.getPlatformAccountId();
+                Map<String, Object> result = isVideoUrl(mediaUrl)
+                        ? facebookGraphApiService.publishVideoStory(gid, graphAcc.getAccessToken(), mediaUrl)
+                        : facebookGraphApiService.publishPhotoStory(gid, graphAcc.getAccessToken(), mediaUrl);
+                String outcome = storyGraphOutcome(result);
+                if ("PENDING".equals(outcome)) {
+                    post.setStatus("FAILED");
+                    post.setErrorMessage("Story đang chờ Meta xử lý, kiểm tra trên page trước khi thử lại: " + result.get("error"));
+                    postQueueRepository.save(post);
+                    return false;
+                }
+                if (!"OK".equals(outcome)) {
+                    String err = result != null && result.get("error") != null ? String.valueOf(result.get("error")) : "Graph API không trả kết quả";
+                    String kind = storyTokenProblem(err);
+                    if (kind != null) socialAccountService.reportGraphTokenProblem(graphAcc, kind, err);
+                    log.warn("⚠️ Story qua Graph API (page {}) thất bại ({}), chuyển sang cookie...", gid, err);
+                    publishStoryViaWorker(account, mediaUrl, post.getOriginalUrl(), post.getAffiliateLink());
+                } else {
+                    Object pid = result.getOrDefault("post_id", result.get("id"));
+                    if (pid != null) post.setFbPostId(String.valueOf(pid));
+                    log.info("📡 [Graph API] Story Post ID {} lên page {} bằng token (kết nối #{})", post.getId(), gid, graphAcc.getId());
+                }
+            } else if ("PERSONAL_COOKIE".equals(account.getAccountType())) {
                 publishStoryViaWorker(account, mediaUrl, post.getOriginalUrl(), post.getAffiliateLink());
             } else {
                 Map<String, Object> result = isVideoUrl(mediaUrl)
@@ -1167,6 +1624,10 @@ public class PostQueueService {
                     }
                     log.warn("⚠️ Story qua Graph API thất bại ({}), chuyển sang Playwright Worker...", errorMsg);
                     publishStoryViaWorker(account, mediaUrl, post.getOriginalUrl(), post.getAffiliateLink());
+                } else {
+                    // Dòng token: lưu mã story để bảng "Story gần đây" mở được story
+                    Object pid = result.containsKey("post_id") ? result.get("post_id") : result.get("id");
+                    if (pid != null) post.setFbPostId(String.valueOf(pid));
                 }
             }
             log.info("✅ Đăng Story thành công cho Post ID: {}", post.getId());
@@ -1206,30 +1667,25 @@ public class PostQueueService {
         if ((!explicitVideoUrls.isEmpty() && !explicitPhotoUrls.isEmpty()) || explicitVideoUrls.size() > 1) {
             log.info("📦 Media hỗn hợp/nhiều video: tách thành {} bài video và {} album ảnh để đăng đủ.",
                     explicitVideoUrls.size(), explicitPhotoUrls.isEmpty() ? 0 : 1);
-            String combinedWarning = null;
+            List<java.util.function.Supplier<String>> parts = new ArrayList<>();
             for (String videoUrl : explicitVideoUrls) {
-                combinedWarning = joinWarnings(combinedWarning,
-                        publishViaGraphApi(account, post, content, List.of(videoUrl), originalUrl));
+                parts.add(() -> publishViaGraphApi(account, post, content, List.of(videoUrl), originalUrl));
             }
             if (!explicitPhotoUrls.isEmpty()) {
-                combinedWarning = joinWarnings(combinedWarning,
-                        publishViaGraphApi(account, post, content, explicitPhotoUrls, null));
+                parts.add(() -> publishViaGraphApi(account, post, content, explicitPhotoUrls, null));
             }
-            return combinedWarning;
+            return publishMediaParts(post, parts);
         }
 
         String mediaUrl = mediaUrls.get(0);
         // Nếu mediaUrl là file ảnh .jpg nhưng thuộc dạng video (từ Threads / Facebook Group / clip mèo), tự động giải mã lấy link .mp4 video thực tế
         if (!isVideoUrl(mediaUrl) && originalUrl != null && !originalUrl.trim().isEmpty()) {
-            try {
-                log.info("🔍 Kiểm tra xem bài viết gốc {} có chứa Video .MP4 ngầm không...", originalUrl);
-                Map<String, String> req = Map.of("url", originalUrl);
-                Map<?, ?> resp = WorkerRetryHelper.postWithConnectionRetry(restTemplate, workerRouterService.getPostingWorkerUrl("/api/extract-video"), req, Map.class);
-                if (resp != null && Boolean.TRUE.equals(resp.get("success")) && resp.get("videoUrl") != null) {
-                    mediaUrl = resp.get("videoUrl").toString();
-                    log.info("🎬 Đã tìm thấy link MP4 video thực tế: {}", mediaUrl);
-                }
-            } catch (Exception e) {}
+            log.info("🔍 Kiểm tra xem bài viết gốc {} có chứa Video .MP4 ngầm không...", originalUrl);
+            String found = extractVideoFromOriginal(originalUrl);
+            if (found != null) {
+                mediaUrl = found;
+                log.info("🎬 Đã tìm thấy link MP4 video thực tế: {}", mediaUrl);
+            }
         }
 
         String targetId = (post != null && post.getTargetFanpageId() != null) ? post.getTargetFanpageId().split(":")[0].trim() : pageId;
@@ -1239,7 +1695,9 @@ public class PostQueueService {
             if (mediaUrls.isEmpty()) {
                 facebookGraphApiService.publishTextToGroup(targetId, pageAccessToken, content);
             } else if (isVideoUrl(mediaUrl)) {
-                facebookGraphApiService.publishVideoToGroup(targetId, pageAccessToken, content, mediaUrl);
+                final String gid = targetId;
+                withFreshVideoOnDownloadFail(mediaUrl, originalUrl,
+                        url -> facebookGraphApiService.publishVideoToGroup(gid, pageAccessToken, content, url));
             } else if (mediaUrls.size() > 1) {
                 List<String> photoIds = new ArrayList<>();
                 for (String url : mediaUrls) {
@@ -1256,13 +1714,14 @@ public class PostQueueService {
 
         if (isVideoUrl(mediaUrl)) {
             log.info("🎬 Thực hiện xuất bản VIDEO MP4 chuẩn lên Fanpage (ID: {})...", pageId);
-            Map<String, Object> videoResp = facebookGraphApiService.publishVideo(pageId, pageAccessToken, content, mediaUrl, scheduledPublishTime);
+            Map<String, Object> videoResp = withFreshVideoOnDownloadFail(mediaUrl, originalUrl,
+                    url -> facebookGraphApiService.publishVideo(pageId, pageAccessToken, content, url, scheduledPublishTime));
             String videoWarning = (videoResp != null && Boolean.TRUE.equals(videoResp.get("pending")))
                     ? String.valueOf(videoResp.get("warning"))
                     : null;
 
             // Tự động enable Crossposting cho video vừa đăng (cho phép đăng sang các Fanpage phụ không cần re-upload)
-            if (videoResp != null && videoResp.containsKey("id")) {
+            if (videoResp != null && videoResp.containsKey("id") && !FacebookGraphApiService.isAppRateLimited()) {
                 String publishedVideoId = videoResp.get("id").toString();
                 log.info("🌐 Video ID {}: Tự động bật quyền BM Crossposting...", publishedVideoId);
                 try {
@@ -1293,6 +1752,14 @@ public class PostQueueService {
         }
 
         List<String> photoUrls = mediaUrls.stream().filter(url -> !isVideoUrl(url)).toList();
+        String photoSource = post != null ? post.getOriginalUrl() : null;
+        return withFreshPhotosOnFail(post == null ? null : post.getId(), photoUrls,
+                () -> extractPhotosFromOriginal(photoSource),
+                urls -> publishPhotosToPage(pageId, pageAccessToken, content, urls, scheduledPublishTime, post));
+    }
+
+    private String publishPhotosToPage(String pageId, String pageAccessToken, String content, List<String> photoUrls,
+                                       Long scheduledPublishTime, PostQueue post) {
         if (photoUrls.size() == 1) {
             Map<String, Object> photoResp = facebookGraphApiService.publishPhoto(pageId, pageAccessToken, content, photoUrls.get(0), scheduledPublishTime);
             // Đồng thời xuất bản Ảnh lên Facebook Page Story 24h qua Graph API
@@ -1311,12 +1778,113 @@ public class PostQueueService {
                     photoIds.add(photoId);
                 }
             }
+            // Không có ảnh nào lên được mà vẫn gọi /feed sẽ tạo bài chỉ có chữ → coi như lỗi ảnh để còn lấy link mới.
+            if (photoIds.isEmpty()) {
+                throw new GraphApiException("Missing or invalid image file (không upload được ảnh nào cho album)", -1, -1, null);
+            }
             Map<String, Object> albumResp = facebookGraphApiService.publishAlbum(pageId, pageAccessToken, content, photoIds);
             return commentAffiliateLinkIfAny(pageAccessToken, albumResp, post);
         }
     }
 
-    private String joinWarnings(String a, String b) {
+    /** Ảnh lỗi do Facebook không tải được link (CDN Threads/Instagram hết hạn sau vài ngày). */
+    static boolean isInvalidImageError(Throwable e) {
+        String msg = e == null ? null : e.getMessage();
+        if (msg == null) return false;
+        String m = msg.toLowerCase(java.util.Locale.ROOT);
+        return m.contains("invalid image") || m.contains("image file") || m.contains("không upload được ảnh");
+    }
+
+    /**
+     * Đăng ảnh; nếu Facebook báo ảnh hỏng/không tải được thì lấy link ảnh mới từ bài gốc và thử lại đúng 1 lần.
+     * Lỗi ở bước này xảy ra trước khi bài ảnh được tạo nên đăng lại không gây trùng.
+     */
+    static String withFreshPhotosOnFail(Long postId, List<String> photoUrls,
+                                        java.util.function.Supplier<List<String>> freshPhotos,
+                                        java.util.function.Function<List<String>, String> publish) {
+        try {
+            return publish.apply(photoUrls);
+        } catch (RuntimeException e) {
+            if (!isInvalidImageError(e)) throw e;
+            List<String> fresh = freshPhotos.get();
+            if (fresh == null || fresh.isEmpty() || fresh.equals(photoUrls)) {
+                throw new GraphApiException(e.getMessage() + " (link ảnh có thể đã hết hạn, không lấy lại được từ bài gốc)", -1, -1, e);
+            }
+            log.info("🔄 Post ID {}: link ảnh cũ lỗi ({}) → dùng {} link ảnh mới lấy từ bài gốc", postId, e.getMessage(), fresh.size());
+            return publish.apply(fresh);
+        }
+    }
+
+    /** Cào lại bài gốc, chỉ lấy các link ẢNH (bỏ video) để thay link CDN đã hết hạn. */
+    private List<String> extractPhotosFromOriginal(String originalUrl) {
+        if (originalUrl == null || originalUrl.isBlank()) return List.of();
+        try {
+            Map<?, ?> resp = WorkerRetryHelper.postWithConnectionRetry(restTemplate,
+                    workerRouterService.getPostingWorkerUrl("/api/extract-video"), Map.of("url", originalUrl.trim()), Map.class);
+            if (resp != null && Boolean.TRUE.equals(resp.get("success")) && resp.get("mediaUrls") instanceof List<?> list) {
+                Object videoUrl = resp.get("videoUrl");
+                return list.stream()
+                        .filter(java.util.Objects::nonNull)
+                        .map(Object::toString)
+                        .filter(u -> u.startsWith("http"))
+                        .filter(u -> !isVideoUrl(u) && !u.equals(videoUrl) && !isVideoCoverFrameUrl(u))
+                        .distinct()
+                        .toList();
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ Không lấy được link ảnh từ bài gốc {}: {}", originalUrl, e.getMessage());
+        }
+        return List.of();
+    }
+
+    /** Ảnh bìa của video (Threads/IG trả kèm cạnh MP4) — không phải ảnh thật của bài. Giống worker/facebook-group-media.js. */
+    static boolean isVideoCoverFrameUrl(String rawUrl) {
+        try {
+            String query = java.net.URI.create(rawUrl).getRawQuery();
+            if (query == null) return false;
+            for (String kv : query.split("&")) {
+                if (!kv.startsWith("efg=")) continue;
+                String efg = java.net.URLDecoder.decode(kv.substring(4), java.nio.charset.StandardCharsets.UTF_8)
+                        .replace('-', '+').replace('_', '/');
+                String decoded = new String(java.util.Base64.getMimeDecoder().decode(efg), java.nio.charset.StandardCharsets.UTF_8);
+                return decoded.matches("(?is).*(video.*cover[_-]?frame|cover[_-]?frame.*video|best_image_urlgen).*");
+            }
+        } catch (Exception ignored) {
+            // URL lạ → coi như ảnh thường
+        }
+        return false;
+    }
+
+    /**
+     * Đăng lần lượt các phần (video, album ảnh) của cùng 1 bài. Phần đầu lỗi → ném ra như thường vì chưa có gì
+     * lên Trang. Đã có phần lên rồi thì lỗi của phần sau chỉ là cảnh báo: ném ra sẽ khiến vòng thử lại / đường
+     * lùi về cookie đăng lại từ đầu → trùng bài trên Trang.
+     */
+    static String publishMediaParts(PostQueue post, List<java.util.function.Supplier<String>> parts) {
+        String warning = null;
+        String firstPostId = null;
+        String firstPostUrl = null;
+        for (int i = 0; i < parts.size(); i++) {
+            try {
+                warning = joinWarnings(warning, parts.get(i).get());
+            } catch (RuntimeException e) {
+                if (i == 0) throw e;
+                log.warn("⚠️ Post ID {}: phần {}/{} lỗi sau khi phần trước đã lên Trang, không đăng lại: {}",
+                        post == null ? null : post.getId(), i + 1, parts.size(), e.getMessage());
+                warning = joinWarnings(warning, "Bài đã lên Trang nhưng thiếu phần " + (i + 1) + "/" + parts.size()
+                        + " (video/ảnh): " + e.getMessage());
+            }
+            if (i == 0 && post != null) {
+                firstPostId = post.getFbPostId();
+                firstPostUrl = post.getPublishedPostUrl();
+            }
+        }
+        if (post != null && firstPostId != null) post.setFbPostId(firstPostId);
+        if (post != null && firstPostUrl != null) post.setPublishedPostUrl(firstPostUrl);
+        return warning;
+    }
+
+    private static String joinWarnings(String a, String b) {
         if (a == null || a.trim().isEmpty()) return b;
         if (b == null || b.trim().isEmpty()) return a;
         return a + " | " + b;
@@ -1327,11 +1895,103 @@ public class PostQueueService {
      * Thất bại khi comment không ảnh hưởng tới việc bài đăng chính đã thành công, nhưng lỗi được
      * trả về dưới dạng warning để hiển thị lên UI thay vì chỉ nằm im trong log server.
      */
+    /**
+     * Đăng tường page qua Graph API thay cho kết nối cookie. Token hỏng (190) hoặc thiếu quyền (10/200) là lỗi
+     * xảy ra TRƯỚC khi bài được tạo → đánh dấu token và đăng lại bằng cookie, không sợ trùng bài.
+     * Lỗi khác ném ra để vòng thử lại xử lý như mọi lỗi đăng bài.
+     */
+    /** Hỏi worker link MP4 hiện tại của bài gốc (Threads/Instagram/Facebook…); null nếu không lấy được. */
+    private String extractVideoFromOriginal(String originalUrl) {
+        if (originalUrl == null || originalUrl.isBlank()) return null;
+        try {
+            Map<?, ?> resp = WorkerRetryHelper.postWithConnectionRetry(restTemplate,
+                    workerRouterService.getPostingWorkerUrl("/api/extract-video"), Map.of("url", originalUrl.trim()), Map.class);
+            if (resp != null && Boolean.TRUE.equals(resp.get("success")) && resp.get("videoUrl") != null) {
+                return resp.get("videoUrl").toString();
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ Không lấy được link video từ bài gốc {}: {}", originalUrl, e.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * Đăng video qua Graph; nếu máy mình không tải được video (link CDN Instagram/Threads/Facebook hết hạn sau
+     * vài ngày) thì lấy link mới từ bài gốc và thử lại đúng 1 lần.
+     */
+    private Map<String, Object> withFreshVideoOnDownloadFail(String videoUrl, String originalUrl,
+                                                             java.util.function.Function<String, Map<String, Object>> publish) {
+        try {
+            return publish.apply(videoUrl);
+        } catch (GraphApiException ge) {
+            String msg = ge.getMessage();
+            if (msg == null || !msg.startsWith(FacebookGraphApiService.VIDEO_DOWNLOAD_FAILED)) throw ge;
+            String fresh = extractVideoFromOriginal(originalUrl);
+            if (fresh == null || fresh.equals(videoUrl)) {
+                throw new GraphApiException(msg + " (link video có thể đã hết hạn, không lấy lại được từ bài gốc)", -1, -1, ge);
+            }
+            log.info("🔄 Link video cũ không tải được → dùng link mới lấy từ bài gốc {}", originalUrl);
+            return publish.apply(fresh);
+        }
+    }
+
+    private String publishPageLegViaGraph(SocialAccount graphAcc, SocialAccount cookieAcc, PostQueue post,
+                                          String content, List<String> mediaUrls) {
+        // publishViaGraphApi đọc đích từ post.targetFanpageId; ID profile (6159…) khác ID Graph sẽ bị hiểu nhầm
+        // là Group → tạm trỏ đích sang kết nối token trong lúc gọi, xong trả lại như cũ.
+        String originalTarget = post.getTargetFanpageId();
+        post.setTargetFanpageId(graphAcc.getPlatformAccountId() + ":PAGE_TOKEN:" + graphAcc.getId());
+        try {
+            String warning;
+            try {
+                warning = publishViaGraphApi(graphAcc, post, content, mediaUrls, post.getOriginalUrl());
+            } finally {
+                post.setTargetFanpageId(originalTarget);
+            }
+            if (post.getFbPostId() != null && (post.getPublishedPostUrl() == null || post.getPublishedPostUrl().isBlank())) {
+                post.setPublishedPostUrl("https://www.facebook.com/" + post.getFbPostId());
+            }
+            log.info("📡 [Graph API] Post ID {} đăng tường page {} bằng token (kết nối #{})",
+                    post.getId(), graphAcc.getPlatformAccountId(), graphAcc.getId());
+            return warning;
+        } catch (GraphApiException ge) {
+            if (ge.getCode() == FacebookGraphApiService.APP_RATE_LIMIT_CODE) {
+                // Hạn mức app Meta: lệnh bị chặn trước khi tạo bài → đăng bằng cookie, token vẫn tốt nên không báo lỗi token.
+                log.warn("⏸️ [Graph API] App Meta đang hết hạn mức — Post ID {} đăng bằng cookie thay thế", post.getId());
+                String cookieWarning = publishViaPlaywrightWorker(cookieAcc, post, content);
+                return joinWarnings("Graph API tạm hết hạn mức — đã đăng bằng cookie", cookieWarning);
+            }
+            // 368 = Facebook bắt người quản trị xác nhận danh tính trước khi đăng dưới tên Trang qua token —
+            // bị chặn trước khi tạo bài nên đăng lại bằng cookie không sợ trùng.
+            boolean prePublish = ge.isInvalidToken() || ge.getCode() == 10 || ge.getCode() == 200 || ge.getCode() == 368;
+            if (!prePublish) throw ge;
+            if (ge.getCode() == 368) alertIfActionNeeded(cookieAcc, post, ge.getMessage());
+            socialAccountService.reportGraphTokenProblem(graphAcc, ge.isInvalidToken() ? "EXPIRED" : "PERMISSION", ge.getMessage());
+            log.warn("🔁 [Graph API] Token page {} lỗi [{}] {} — Post ID {} đăng lại bằng cookie",
+                    graphAcc.getPlatformAccountId(), ge.getCode(), ge.getMessage(), post.getId());
+            String cookieWarning = publishViaPlaywrightWorker(cookieAcc, post, content);
+            return joinWarnings("Graph API lỗi (" + ge.getMessage() + ") — đã đăng bằng cookie", cookieWarning);
+        }
+    }
+
     private String commentAffiliateLinkIfAny(String pageAccessToken, Map<String, Object> publishResp, PostQueue post) {
-        if (publishResp != null && publishResp.get("id") != null && post != null) {
+        Object publishedObjectId = publishResp == null ? null
+                : (publishResp.get("post_id") != null ? publishResp.get("post_id") : publishResp.get("id"));
+        if (publishedObjectId != null && post != null) {
             // Lưu lại ID bài viết thật trên Facebook để sau này có thể tra insights (reach/like/comment)
             // qua Graph API — trước đây ID này chỉ dùng tạm để comment affiliate rồi bị bỏ đi.
-            post.setFbPostId(publishResp.get("id").toString());
+            String objectId = publishedObjectId.toString();
+            post.setFbPostId(objectId);
+            if (post.getPublishedPostUrl() == null || post.getPublishedPostUrl().isBlank()) {
+                Object returnedPermalink = publishResp.get("permalink_url");
+                String permalink = returnedPermalink == null ? null : returnedPermalink.toString();
+                if (permalink == null || permalink.isBlank()) {
+                    permalink = facebookGraphApiService.getPublishedPermalink(objectId, pageAccessToken);
+                }
+                // Phương án cuối: vẫn mở object đã đăng, tuyệt đối không trỏ về originalUrl.
+                post.setPublishedPostUrl(permalink != null && !permalink.isBlank()
+                        ? permalink : "https://www.facebook.com/" + objectId);
+            }
         }
         boolean autoCommentEnabled = false;
         if (!autoCommentEnabled) return null;
@@ -1556,15 +2216,29 @@ public class PostQueueService {
      *    popup Facebook không hiển thị Group ID để phân biệt -> bắt buộc dùng fallback đăng trực tiếp vào từng Group ID).
      */
     private boolean shouldUseReelGroupSharePopup(SocialAccount pageAccount, PostQueue post, List<String> mediaUrls) {
+        boolean forceShareOriginal = post != null
+                && "SHARE_ORIGINAL_REEL".equalsIgnoreCase(post.getGroupPublishMode());
+        if (post != null && "DIRECT_POST".equalsIgnoreCase(post.getGroupPublishMode())) {
+            return false;
+        }
         if (post == null || post.getTargetGroupNames() == null || post.getTargetGroupNames().trim().isEmpty()) {
+            if (forceShareOriginal) {
+                throw new IllegalStateException("Chế độ Chia sẻ Reel gốc cần chọn ít nhất 1 Group.");
+            }
             return false;
         }
         if (post.getTargetGroupNames().startsWith("GROUP_ONLY:")) {
+            if (forceShareOriginal) {
+                throw new IllegalStateException("Chế độ Chia sẻ Reel gốc chỉ dùng với Fanpage + Nhóm, không dùng cho Chỉ đăng Nhóm.");
+            }
             return false;
         }
 
         // 1. Phải có đúng 1 video Reel
         if (mediaUrls.size() != 1 || !isVideoUrl(mediaUrls.get(0))) {
+            if (forceShareOriginal) {
+                throw new IllegalStateException("Chế độ Chia sẻ Reel gốc chỉ nhận đúng 1 video. Hệ thống sẽ không âm thầm đăng lại thành bài Group riêng.");
+            }
             log.info("ℹ️ [ReelGroupCheck] Post ID {} không phải 1 video Reel duy nhất ({} media) -> Dùng luồng Fallback.", post.getId(), mediaUrls.size());
             return false;
         }
@@ -1576,11 +2250,17 @@ public class PostQueueService {
                 .toList();
 
         if (requestedTargets.isEmpty()) {
+            if (forceShareOriginal) {
+                throw new IllegalStateException("Chế độ Chia sẻ Reel gốc cần chọn ít nhất 1 Group.");
+            }
             return false;
         }
 
         // 2. Không quá 9 nhóm
         if (requestedTargets.size() > 9) {
+            if (forceShareOriginal) {
+                throw new IllegalStateException("Facebook chỉ cho Chia sẻ Reel lên tối đa 9 Group trong một lần. Hiện đang chọn " + requestedTargets.size() + " Group.");
+            }
             log.info("ℹ️ [ReelGroupCheck] Post ID {} chọn {} nhóm (> 9 nhóm) -> Dùng luồng Fallback.", post.getId(), requestedTargets.size());
             return false;
         }
@@ -1617,6 +2297,11 @@ public class PostQueueService {
             if (sameNameGroups.size() >= 2) {
                 long selectedCount = sameNameGroups.stream().filter(g -> selectedGroupIds.contains(g.getPlatformAccountId())).count();
                 if (selectedCount > 0 && selectedCount < sameNameGroups.size()) {
+                    if (forceShareOriginal) {
+                        throw new IllegalStateException("Không thể thử nghiệm Chia sẻ Reel gốc vì có nhiều Group trùng tên '"
+                                + sameNameGroups.get(0).getPageName()
+                                + "' nhưng chỉ chọn một Group. Popup Facebook không hiển thị ID để phân biệt.");
+                    }
                     log.info("ℹ️ [ReelGroupCheck] Post ID {} chọn {}/{} nhóm cùng tên '{}' -> Popup FB không phân biệt được Group ID -> Dùng luồng Fallback.",
                             post.getId(), selectedCount, sameNameGroups.size(), entry.getKey());
                     return false;
@@ -1638,11 +2323,7 @@ public class PostQueueService {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
 
-        List<String> groupNames = Arrays.stream(post.getTargetGroupNames().split(","))
-                .map(String::trim)
-                .map(s -> s.startsWith("GROUP_ONLY:") ? s.substring("GROUP_ONLY:".length()).trim() : s)
-                .filter(s -> !s.isEmpty())
-                .toList();
+        List<String> groupNames = resolveReelShareGroupNames(account, post);
 
         Map<String, Object> requestBody = new HashMap<>();
         requestBody.put("cookieString", account.getAccessToken());
@@ -1655,6 +2336,33 @@ public class PostQueueService {
 
         HttpEntity<Map<String, Object>> request = new HttpEntity<>(requestBody, headers);
         WorkerRetryHelper.postWithConnectionRetry(restTemplate, playwrightUrl, request, String.class);
+    }
+
+    /** Facebook chỉ hiển thị tên Group trong popup chia sẻ Reel, còn hàng đợi mới lưu Group ID. */
+    private List<String> resolveReelShareGroupNames(SocialAccount account, PostQueue post) {
+        Long userId = (post != null && post.getCampaign() != null && post.getCampaign().getUser() != null)
+                ? post.getCampaign().getUser().getId()
+                : (account != null && account.getUser() != null ? account.getUser().getId() : null);
+        List<SocialAccount> configuredGroups = (userId != null
+                ? socialAccountRepository.findByUserId(userId)
+                : socialAccountRepository.findAll()).stream()
+                .filter(candidate -> "FACEBOOK_GROUP".equals(candidate.getPlatform()))
+                .toList();
+        Map<String, String> namesById = configuredGroups.stream()
+                .filter(group -> group.getPlatformAccountId() != null && group.getPageName() != null)
+                .collect(java.util.stream.Collectors.toMap(
+                        group -> group.getPlatformAccountId().trim(),
+                        SocialAccount::getPageName,
+                        (first, ignored) -> first,
+                        LinkedHashMap::new));
+
+        return Arrays.stream(post.getTargetGroupNames().split(","))
+                .map(String::trim)
+                .map(s -> s.startsWith("GROUP_ONLY:") ? s.substring("GROUP_ONLY:".length()).trim() : s)
+                .filter(s -> !s.isEmpty())
+                .map(value -> namesById.getOrDefault(value, value))
+                .distinct()
+                .toList();
     }
 
     /**
@@ -1997,7 +2705,7 @@ public class PostQueueService {
         requestBody.put("cookieString", cookieString);
         requestBody.put("targetGroupId", targetGroupId);
         requestBody.put("isAnonymous", isAnonymous);
-        requestBody.put("allowPersonalFallback", true);
+        applyGroupIdentitySafety(requestBody);
         requestBody.put("autoJoin", true);
         // Status nền đỏ: Group không có mẹo 3 chấm như Fanpage nên RED_PHOTO_TRICK cũng đăng thẳng dạng nền đỏ thuần chữ.
         String groupPostType = post != null ? post.getPostType() : null;
@@ -2060,6 +2768,12 @@ public class PostQueueService {
         } catch (Exception e) {
             throw new RuntimeException("Lỗi Playwright Worker: " + e.getMessage(), e);
         }
+    }
+
+    static void applyGroupIdentitySafety(Map<String, Object> requestBody) {
+        // Khi người dùng chọn đăng bằng Page, tuyệt đối không âm thầm rơi về nick cá nhân nếu
+        // Facebook không cho chuyển danh tính trong Group. Thất bại an toàn để tránh bài mang tên Via.
+        requestBody.put("allowPersonalFallback", false);
     }
 
     // Lỗi kết nối (ResourceAccessException/Connection refused) xảy ra khi request còn chưa tới được
@@ -2139,8 +2853,18 @@ public class PostQueueService {
         if (lower.contains("spam") || lower.contains("giới hạn tần suất") || lower.contains("để bảo vệ cộng đồng")) {
             return "Facebook đang tạm chặn đăng bài do giới hạn tần suất (Spam Limit): \"Để bảo vệ cộng đồng khỏi spam, chúng tôi giới hạn tần suất bạn đăng bài...\". Hệ thống đã tự dời lịch đăng lại sau.";
         }
+        if (lower.contains("xác nhận danh tính") || lower.contains("confirm your identity") || lower.contains("verify your identity")) {
+            return "Lỗi danh tính Facebook: cần xác nhận danh tính trước khi có thể đăng dưới tên Page này.";
+        }
         if (lower.contains("chưa gia nhập") || lower.contains("không tìm thấy ô đăng") || lower.contains("not member") || lower.contains("thành viên")) {
-            return "Không tìm thấy ô đăng bài trong Nhóm — Danh tính cá nhân hoặc Fanpage chưa gia nhập hoặc chưa được duyệt thành viên trong Nhóm này.";
+            String normalized = raw.replace("\\\"", "\"");
+            Matcher identityMatcher = Pattern.compile(
+                    "(?iu)(?:Trang|Tài khoản|Fanpage)\\s+\"([^\"]+)\"").matcher(normalized);
+            if (identityMatcher.find()) {
+                return "Lỗi danh tính Page \"" + identityMatcher.group(1).trim()
+                        + "\": chưa tham gia hoặc chưa được duyệt trong Nhóm này.";
+            }
+            return "Lỗi danh tính: Page hoặc nick cá nhân chưa tham gia hoặc chưa được duyệt trong Nhóm này.";
         }
         if (lower.contains("không thể tải file") || lower.contains("cdn") || lower.contains("hỏng media") || lower.contains("0/")) {
             return "Không thể tải file Video/Ảnh từ CDN lưu trữ. Đường dẫn media gốc có thể bị lỗi hoặc hỏng.";
@@ -2217,6 +2941,67 @@ public class PostQueueService {
         return lower.contains(".mp4") || lower.contains(".mov") || lower.contains(".webm")
                 || lower.contains("/video/") || lower.contains("/v/t16/") || lower.contains("video")
                 || lower.contains("/m84/") || lower.contains("/m86/") || lower.contains("/o1/v/");
+    }
+
+    static final String REPOST_HOLD_PREFIX = "Tạm giữ: trùng nội dung";
+    private static final int REPOST_LOOKBACK_DAYS = 30;
+
+    /**
+     * Cùng bài gốc nhưng link khác dạng (share/p/… và posts/pfbid…) lọt qua kiểm tra trùng link ở trên: so ảnh/video và
+     * caption với bài đã đăng trong nhóm. Chỉ GIỮ LẠI chờ duyệt; người dùng bấm Duyệt (ghi chú vẫn còn) thì lần sau cho đăng.
+     */
+    boolean holdIfRepostInGroup(PostQueue post) {
+        String groups = post.getTargetGroupNames();
+        if (groups == null || groups.isBlank()
+                || com.autopost.saas.util.FacebookPostIds.isDuplicateExemptGroup(groups)
+                || (post.getErrorMessage() != null && post.getErrorMessage().startsWith(REPOST_HOLD_PREFIX))) {
+            return false;
+        }
+        for (Object[] row : postQueueRepository.findRecentContentInGroup(groups, post.getId(),
+                LocalDateTime.now().minusDays(REPOST_LOOKBACK_DAYS))) {
+            if (!com.autopost.saas.util.RepostDetector.isSamePost(post.getContent(), post.getMediaUrls(), (String) row[1], (String) row[2])) continue;
+            String when = row[3] instanceof LocalDateTime t
+                    ? "đã đăng " + t.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM")) : "đang đăng";
+            post.setStatus("PENDING_APPROVAL");
+            post.setErrorMessage(REPOST_HOLD_PREFIX + " với bài #" + row[0] + " " + when
+                    + " trong cùng nhóm (khác link). Bấm Duyệt nếu vẫn muốn đăng lại.");
+            postQueueRepository.save(post);
+            log.warn("⏸️ Post ID {} trùng nội dung với bài #{} ({}) trong {} — tạm giữ chờ duyệt.", post.getId(), row[0], when, groups);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Duyệt 1 bài đang chờ duyệt (PENDING_APPROVAL) → PENDING để scheduler đăng theo giờ đã định.
+     * Giờ hẹn đã qua (người duyệt xử lý muộn) thì dời lên 1 phút tới, vì scheduler chỉ xét bài tới hạn.
+     * Ghi approvedAt để bài không bị hỏi duyệt lại khi thử lại / dời giờ.
+     */
+    @Transactional
+    public PostQueue approvePending(Long id) {
+        PostQueue post = postQueueRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy bài #" + id));
+        if (!"PENDING_APPROVAL".equals(post.getStatus())) {
+            throw new IllegalStateException("Bài #" + id + " không ở trạng thái chờ duyệt (đang " + post.getStatus() + ")");
+        }
+        if (post.getScheduledAt() == null || post.getScheduledAt().isBefore(LocalDateTime.now())) {
+            post.setScheduledAt(LocalDateTime.now().plusMinutes(1));
+        }
+        post.setStatus("PENDING");
+        post.setApprovedAt(LocalDateTime.now());
+        return postQueueRepository.save(post);
+    }
+
+    /** Từ chối 1 bài đang chờ duyệt — chuyển sang CANCELLED, không đăng. */
+    @Transactional
+    public PostQueue rejectPending(Long id) {
+        PostQueue post = postQueueRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy bài #" + id));
+        if (!"PENDING_APPROVAL".equals(post.getStatus())) {
+            throw new IllegalStateException("Bài #" + id + " không ở trạng thái chờ duyệt (đang " + post.getStatus() + ")");
+        }
+        post.setStatus("CANCELLED");
+        return postQueueRepository.save(post);
     }
 
     /**

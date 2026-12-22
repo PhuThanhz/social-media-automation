@@ -2,6 +2,7 @@ import React, { useMemo, useState, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Button,
+  Dropdown,
   Form,
   Select,
   Tag,
@@ -39,6 +40,7 @@ import {
   DeploymentUnitOutlined,
   BarChartOutlined,
   AimOutlined,
+  DownOutlined,
 } from '@ant-design/icons';
 import type { FormInstance } from 'antd';
 import type { SocialAccount, PostMode } from './types';
@@ -660,7 +662,6 @@ export default function ComposeTargetSection({
 
           {/* Chọn nhanh: một hàng chip cùng kiểu, chữ ngắn */}
           {(() => {
-            const chip = (on: boolean) => `poster-quickpick-btn${on ? ' is-active' : ''}`;
             const hasCoAdminPages = playwrightAccounts.some((a) => {
               const norm = (a.pageName || a.platformAccountId).trim().toLowerCase();
               return (coAdminViasByPageName.get(norm) || []).length > 1 && a.tokenStatus !== 'EXPIRED';
@@ -685,67 +686,21 @@ export default function ComposeTargetSection({
               message.success('Đã bật chia bài cho các Page có nhiều Via đồng quản trị');
             };
             return (
-              <div className="poster-quickpick">
-                <span className="poster-quickpick-label">Chọn nhanh</span>
-                <button
-                  type="button"
-                  onClick={handleResetToSingleTarget}
-                  className={chip(activeSelectedFanpageIds.length === 1 && !isTwoViaActive)}
-                  title="Đăng bằng 1 tài khoản"
-                >
-                  1 tài khoản
-                </button>
-                {playwrightAccounts.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleQuickSelectAllPages}
-                    className={chip(false)}
-                    title={`Chia đều bài cho ${playwrightAccounts.length} Fanpage`}
-                  >
-                    Tất cả Page ({playwrightAccounts.length})
-                  </button>
-                )}
-                {validPersonalVias.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleQuickSelectAllVias}
-                    className={chip(false)}
-                    title={`Chia đều bài cho ${validPersonalVias.length} Nick Via`}
-                  >
-                    Tất cả Via ({validPersonalVias.length})
-                  </button>
-                )}
-                {validPersonalVias.length >= 2 && (
-                  <button
-                    type="button"
-                    onClick={handleQuickSelectTwoVias}
-                    className={chip(isTwoViaActive)}
-                    title="2 Nick Via chạy song song, chống spam"
-                  >
-                    2 Via song song
-                  </button>
-                )}
-                {canBalancePagesAcrossVias && (
-                  <button
-                    type="button"
-                    onClick={handleBalancePagesAcrossVias}
-                    className={chip(selectedViaBreakdown.length >= 2 && activeSelectedFanpageIds.length >= 2 && !isTwoViaActive)}
-                    title="Chọn Page chia đều luân phiên giữa các Via để không bị dồn hết vào 1 Via"
-                  >
-                    Cân bằng Page các Via
-                  </button>
-                )}
-                {hasCoAdminPages && (
-                  <button
-                    type="button"
-                    onClick={selectCoAdminPages}
-                    className={chip(false)}
-                    title="Chọn các Page có nhiều Via cùng quản trị để chia bài song song"
-                  >
-                    Co-Admin
-                  </button>
-                )}
-              </div>
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: [
+                    { key: 'one', label: 'Một tài khoản', onClick: handleResetToSingleTarget },
+                    playwrightAccounts.length > 0 ? { key: 'pages', label: `Tất cả ${playwrightAccounts.length} page`, onClick: handleQuickSelectAllPages } : null,
+                    validPersonalVias.length > 0 ? { key: 'vias', label: `Tất cả ${validPersonalVias.length} nick Via`, onClick: handleQuickSelectAllVias } : null,
+                    validPersonalVias.length >= 2 ? { key: 'two', label: 'Hai Via chạy song song', onClick: handleQuickSelectTwoVias } : null,
+                    canBalancePagesAcrossVias ? { key: 'balance', label: 'Chia đều page giữa các Via', onClick: handleBalancePagesAcrossVias } : null,
+                    hasCoAdminPages ? { key: 'shared', label: 'Page có nhiều Via quản lý', onClick: selectCoAdminPages } : null,
+                  ],
+                }}
+              >
+                <Button size="small" className="poster-quickmenu">Chọn nhanh <DownOutlined /></Button>
+              </Dropdown>
             );
           })()}
 
@@ -763,6 +718,7 @@ export default function ComposeTargetSection({
                 viaNameOf={viaNameOf}
                 coAdminViasByPageName={coAdminViasByPageName}
                 quotaByValue={accountQuotaByValue}
+                splitsPosts={postMode === 'FANPAGE_ONLY' ? distributionStrategy !== 'ALL_PAGES' : groupDistributionMode !== 'CROSS_ALL'}
                 onSelectionChange={(list) => {
                   setIsMultiDistributeActive(list.length > 1);
                   setMultiSelectedTargets(list);

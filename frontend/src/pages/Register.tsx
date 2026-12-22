@@ -71,7 +71,7 @@ const Register = () => {
         </Form.Item>
 
         <Row gutter={[12, 12]} className="auth-simple-pair">
-          <Col xs={24} sm={12}>
+          <Col xs={24}>
             <Form.Item
               label={<span className="auth-simple-label">Mật khẩu</span>}
               name="password"
@@ -89,7 +89,7 @@ const Register = () => {
               />
             </Form.Item>
           </Col>
-          <Col xs={24} sm={12}>
+          <Col xs={24}>
             <Form.Item
               label={<span className="auth-simple-label">Xác nhận</span>}
               name="confirm"

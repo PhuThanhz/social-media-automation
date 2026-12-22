@@ -108,7 +108,7 @@ public class NewsRadarController {
         String apiKey = body.get("apiKey");
 
         try {
-            String rewritten = geminiService.rewriteRealEstateArticle(title, sapo, content, style, apiKey);
+            String rewritten = geminiService.rewriteRealEstateArticle(title, sapo, content, style, body.get("source"), apiKey);
             return ResponseEntity.ok(Map.of("success", true, "rewrittenContent", rewritten));
         } catch (Exception e) {
             log.error("[NewsRadar] Lỗi AI viết lại bài: {}", e.getMessage());

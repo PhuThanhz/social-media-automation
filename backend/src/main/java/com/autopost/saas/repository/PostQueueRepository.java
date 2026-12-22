@@ -46,8 +46,35 @@ public interface PostQueueRepository extends JpaRepository<PostQueue, Long> {
     }
 
     /**
+     * Bài Page-only quá hạn sớm nhất của từng target. Cần truy vấn riêng vì backlog GROUP_ONLY có thể
+     * lấp đầy trang 100 bài cũ nhất và cũng trở thành head chung của target, làm làn Graph API bị đói.
+     */
+    @Query("SELECT p FROM PostQueue p LEFT JOIN FETCH p.campaign c LEFT JOIN FETCH c.user u "
+            + "WHERE p.status = 'PENDING' AND p.scheduledAt < :time AND p.targetFanpageId IS NOT NULL "
+            + "AND (p.targetGroupNames IS NULL OR TRIM(p.targetGroupNames) = '') "
+            + "AND p.id = (SELECT MIN(p2.id) FROM PostQueue p2 WHERE p2.status = 'PENDING' "
+            + "  AND p2.targetFanpageId = p.targetFanpageId "
+            + "  AND (p2.targetGroupNames IS NULL OR TRIM(p2.targetGroupNames) = '') "
+            + "  AND p2.scheduledAt = (SELECT MIN(p3.scheduledAt) FROM PostQueue p3 WHERE p3.status = 'PENDING' "
+            + "    AND p3.targetFanpageId = p.targetFanpageId "
+            + "    AND (p3.targetGroupNames IS NULL OR TRIM(p3.targetGroupNames) = '') "
+            + "    AND p3.scheduledAt < :time)) "
+            + "ORDER BY p.scheduledAt ASC, p.id ASC")
+    List<PostQueue> findOverduePendingPageOnlyHeadPerTarget(@org.springframework.data.repository.query.Param("time") LocalDateTime time, Pageable pageable);
+
+    default List<PostQueue> findOverduePendingPageOnlyHeadPerTarget(LocalDateTime time) {
+        return findOverduePendingPageOnlyHeadPerTarget(time, org.springframework.data.domain.PageRequest.of(0, 300));
+    }
+
+    /**
      * Giới hạn an toàn mặc định 100 bài mỗi nhịp tick scheduler (5 giây) để bảo vệ JVM Heap & MySQL I/O.
      */
+    /** Bài quá hạn có nhóm đích chứa chuỗi này (lọc lại đúng mã nhóm ở Java) — cho nhóm "đăng cả đêm". */
+    List<PostQueue> findByStatusAndTargetGroupNamesContainingAndScheduledAtBeforeOrderByScheduledAtAscIdAsc(String status, String groupFragment, LocalDateTime time, Pageable pageable);
+
+    /** Story quá hạn (ngoài khung giờ đăng chung scheduler chỉ xét Story). */
+    List<PostQueue> findByStatusAndPostTypeAndScheduledAtBeforeOrderByScheduledAtAscIdAsc(String status, String postType, LocalDateTime time, Pageable pageable);
+
     default List<PostQueue> findByStatusAndScheduledAtBeforeOrderByScheduledAtAscIdAsc(String status, LocalDateTime time) {
         return findByStatusAndScheduledAtBeforeOrderByScheduledAtAscIdAsc(status, time, org.springframework.data.domain.PageRequest.of(0, 100));
     }
@@ -88,6 +115,73 @@ public interface PostQueueRepository extends JpaRepository<PostQueue, Long> {
     /** Danh sách bài cào tự động hàng loạt đang chờ duyệt trước khi lên lịch đăng thật. */
     @Query("SELECT p FROM PostQueue p LEFT JOIN FETCH p.campaign c LEFT JOIN FETCH c.user u WHERE p.status = 'PENDING_APPROVAL' AND u.id = :userId ORDER BY p.id DESC")
     List<PostQueue> findPendingApprovalByUserId(Long userId);
+
+    /** Duyệt qua Telegram: bài PENDING chưa duyệt sắp tới giờ (tạo trước createdBefore để không tranh với bài vừa thêm). */
+    @Query("SELECT p FROM PostQueue p WHERE p.status = 'PENDING' AND p.approvedAt IS NULL AND p.scheduledAt <= :until "
+            + "AND p.createdAt < :createdBefore AND p.targetFanpageId IS NOT NULL ORDER BY p.scheduledAt ASC, p.id ASC")
+    List<PostQueue> findApprovalCandidates(@org.springframework.data.repository.query.Param("until") LocalDateTime until,
+                                           @org.springframework.data.repository.query.Param("createdBefore") LocalDateTime createdBefore,
+                                           Pageable pageable);
+
+    /** Giữ bài lại chờ duyệt — chỉ khi bài vẫn PENDING (scheduler chưa lấy đi đăng). */
+    @Modifying
+    @Transactional
+    @Query("UPDATE PostQueue p SET p.status = 'PENDING_APPROVAL', p.approvalSentAt = :now WHERE p.id = :id AND p.status = 'PENDING'")
+    int holdForApproval(@org.springframework.data.repository.query.Param("id") Long id,
+                        @org.springframework.data.repository.query.Param("now") LocalDateTime now);
+
+    /**
+     * Trang bị Facebook chặn khỏi 1 Nhóm: giữ lại (chờ duyệt) mọi bài PENDING khác của CÙNG Trang vào CÙNG
+     * Nhóm đó, để không đốt từng bài một. Người dùng duyệt lại Trang vào Nhóm rồi bấm Duyệt để đăng tiếp.
+     */
+    @Modifying
+    @Transactional
+    @Query("UPDATE PostQueue p SET p.status = 'PENDING_APPROVAL', p.errorMessage = :msg "
+            + "WHERE p.status = 'PENDING' AND p.id <> :excludeId AND p.targetGroupNames = :groups "
+            + "AND p.targetFanpageId LIKE CONCAT(:pagePrefix, '%')")
+    int holdPendingForPageGroup(@org.springframework.data.repository.query.Param("excludeId") Long excludeId,
+                                @org.springframework.data.repository.query.Param("groups") String groups,
+                                @org.springframework.data.repository.query.Param("pagePrefix") String pagePrefix,
+                                @org.springframework.data.repository.query.Param("msg") String msg);
+
+    /**
+     * Kết quả gần nhất (PUBLISHED/FAILED) của 1 kết nối (Via) khi đăng vào đúng 1 Nhóm GROUP_ONLY.
+     * '%:' + connId khớp đúng id ở cuối target ("pageId:TYPE:228"), không khớp nhầm ":1228".
+     */
+    @Query(value = "SELECT status, error_message FROM post_queue WHERE target_fanpage_id LIKE CONCAT('%:', :connId) "
+            + "AND target_group_names = :groups AND status IN ('PUBLISHED','FAILED') ORDER BY updated_at DESC LIMIT 1",
+            nativeQuery = true)
+    List<Object[]> latestGroupOutcomeForConnection(@org.springframework.data.repository.query.Param("connId") String connId,
+                                                   @org.springframework.data.repository.query.Param("groups") String groups);
+
+    /** Chuyển các bài chờ của 1 Via vào 1 Nhóm sang Via khác của cùng Trang (Via cũ không dùng được Trang trong Nhóm). */
+    @Modifying
+    @Transactional
+    @Query("UPDATE PostQueue p SET p.targetFanpageId = :newTarget, p.status = 'PENDING', p.errorMessage = NULL "
+            + "WHERE p.targetFanpageId = :oldTarget AND p.targetGroupNames = :groups AND p.id <> :excludeId "
+            + "AND (p.status = 'PENDING' OR (p.status = 'PENDING_APPROVAL' AND p.errorMessage LIKE 'Tạm giữ%'))")
+    int moveGroupPostsToVia(@org.springframework.data.repository.query.Param("excludeId") Long excludeId,
+                            @org.springframework.data.repository.query.Param("oldTarget") String oldTarget,
+                            @org.springframework.data.repository.query.Param("groups") String groups,
+                            @org.springframework.data.repository.query.Param("newTarget") String newTarget);
+
+    /** Bài đã được người dùng xem trước (tạo từ bot Telegram) → không hỏi duyệt lại. */
+    @Modifying
+    @Transactional
+    @Query("UPDATE PostQueue p SET p.approvedAt = :now WHERE p.id IN :ids AND p.approvedAt IS NULL")
+    int markApproved(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids,
+                     @org.springframework.data.repository.query.Param("now") LocalDateTime now);
+
+    /** Bài đã đăng (hoặc đang đăng) vào đúng nhóm này từ mốc since: [id, content, mediaUrls, publishedAt] — để nhận ra bài trùng nội dung khác link. */
+    @Query("SELECT p.id, p.content, p.mediaUrls, p.publishedAt FROM PostQueue p WHERE p.targetGroupNames = :groups AND p.id <> :excludeId "
+            + "AND ((p.status = 'PUBLISHED' AND p.publishedAt >= :since) OR p.status = 'PROCESSING') ORDER BY p.id DESC")
+    List<Object[]> findRecentContentInGroup(@org.springframework.data.repository.query.Param("groups") String groups,
+                                            @org.springframework.data.repository.query.Param("excludeId") Long excludeId,
+                                            @org.springframework.data.repository.query.Param("since") LocalDateTime since);
+
+    List<PostQueue> findByStatusOrderByScheduledAtAscIdAsc(String status, Pageable pageable);
+
+    long countByStatus(String status);
 
     /** Lấy bài trong khoảng thời gian [from, to) để hiển thị trên Lịch đăng bài. */
     List<PostQueue> findByScheduledAtBetween(LocalDateTime from, LocalDateTime to);

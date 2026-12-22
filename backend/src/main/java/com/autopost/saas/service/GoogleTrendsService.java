@@ -78,6 +78,8 @@ public class GoogleTrendsService {
                 a.put("source", unescape(tag(n.group(1), "ht:news_item_source")));
                 news.add(a);
             }
+            // Xổ số: tên từ khoá hoặc phần lớn bài báo đi kèm là xổ số → bỏ
+            if (LotteryFilter.isLotteryTrend(keyword, news.stream().map(a -> String.valueOf(a.get("title"))).toList())) continue;
             Map<String, Object> t = new LinkedHashMap<>();
             t.put("keyword", keyword);
             t.put("traffic", parseTraffic(trafficText));

@@ -18,6 +18,8 @@ import {
   Divider,
   Flex,
   Collapse,
+  Switch,
+  Alert,
 } from 'antd';
 import {
   PlusOutlined,
@@ -82,6 +84,8 @@ export interface SocialAccount {
   userAgent?: string;
   postingIdentityAccountId?: number;
   paused?: boolean | null;
+  graphPosting?: boolean | null;
+  graphPageId?: string | null;
 }
 
 export interface FacebookPageAccess {
@@ -222,7 +226,7 @@ const Connections = () => {
   const activeTab = tabParam === 'groups' || tabParam === 'telegram' ? tabParam : 'accounts';
 
   // 1. Fetch danh sách tài khoản
-  const { data: accounts, isLoading } = useQuery({
+  const { data: accounts, isLoading, isError, refetch: refetchAccounts } = useQuery({
     queryKey: ['socialAccounts'],
     queryFn: async () => {
       const response = await api.get('/connections');
@@ -473,6 +477,28 @@ const Connections = () => {
     },
   });
 
+  // Bật/tắt đăng tường page qua Graph API (token cùng page) cho kết nối cookie — nhóm vẫn đăng bằng cookie
+  const graphPostingMutation = useMutation({
+    mutationFn: async ({ id, enabled }: { id: number; enabled: boolean }) =>
+      (await api.put(`/connections/${id}/graph-posting`, { enabled })).data as { graphPosting: boolean },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
+      message.success(data.graphPosting ? 'Tường page sẽ đăng qua Graph API' : 'Tường page quay về đăng bằng cookie');
+    },
+    onError: (err: any) => {
+      message.error(err?.response?.data?.message || 'Không đổi được cách đăng');
+    },
+  });
+
+  // Page ID → kết nối PAGE_TOKEN còn dùng được (để hiện công tắc Graph API trên dòng cookie cùng page)
+  const graphTokenByPageId = useMemo(() => {
+    const m = new Map<string, SocialAccount>();
+    (accounts as SocialAccount[] | undefined)?.forEach((a) => {
+      if (a.accountType === 'PAGE_TOKEN' && a.tokenStatus !== 'EXPIRED') m.set(a.platformAccountId, a);
+    });
+    return m;
+  }, [accounts]);
+
   // Mutation kiểm tra trạng thái Cookie trực tiếp (Live Health Check)
   const checkHealthMutation = useMutation({
     mutationFn: async (accountId: number) => {
@@ -572,6 +598,21 @@ const Connections = () => {
     );
   }
 
+  if (isError) {
+    return (
+      <div className="app-page space-y-4">
+        {tabsBar}
+        <Alert
+          type="error"
+          showIcon
+          message="Không tải được danh sách kết nối"
+          description="Phiên đăng nhập có thể đã hết hạn hoặc backend chưa sẵn sàng. Dữ liệu kết nối không bị xóa."
+          action={<Button onClick={() => refetchAccounts()}>Thử lại</Button>}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="app-page space-y-4">
       {tabsBar}
@@ -634,6 +675,17 @@ const Connections = () => {
         const filtersActive =
           !!q || viaFilter !== 'ALL' || statusFilter !== 'ALL' || cfgFilter !== 'ALL' || sortBy !== 'ISSUE';
         const selectedVia = viaGroupedData.viaGroups.find((g) => g.cUser === viaFilter);
+        // Cookie thuộc về Via: báo một dòng cho mỗi Via, không lặp lại ở từng page
+        const expiredViaGroups = viaGroupedData.viaGroups.filter((g) => g.viaAccount.tokenStatus === 'EXPIRED');
+        const expiredCUsers = new Set(expiredViaGroups.map((g) => g.cUser));
+        const coveredByVia = (a: SocialAccount) =>
+          expiredCUsers.has(viaCUserOf(a) || '') || expiredViaGroups.some((g) => g.viaAccount.id === a.id);
+        const otherExpired = expiredAccounts.filter((a) => !coveredByVia(a)).length;
+        // Page còn đường đăng = còn một via khác sống. Via hết cookie mà page nào cũng còn đường khác thì khỏi báo.
+        const alivePages = new Set(publishableAccounts.filter((a) => a.tokenStatus === 'OK' && !a.paused).map((a) => a.platformAccountId));
+        const cookieAlerts = expiredViaGroups
+          .map((g) => ({ ...g, stuck: g.pages.filter((x) => !alivePages.has(x.platformAccountId)) }))
+          .filter((g) => g.stuck.length > 0);
         const openQuickCookie = (id: number) => {
           setQuickCookieTargetId(id);
           setQuickCookieModalOpen(true);
@@ -656,7 +708,7 @@ const Connections = () => {
         const statusCell = (acc: SocialAccount) => {
           const st = acc.tokenStatus || 'UNKNOWN';
           const label =
-            st === 'OK' ? 'Hoạt động' : st === 'EXPIRED' ? 'Cookie hết hạn' : st === 'EXPIRING_SOON' ? 'Sắp hết hạn' : 'Chưa kiểm tra';
+            st === 'OK' ? 'Hoạt động' : st === 'EXPIRED' ? 'Hết cookie' : st === 'EXPIRING_SOON' ? 'Sắp hết hạn' : 'Chưa kiểm tra';
           return (
             <div className="cb-status-cell">
               <span className={`cb-status cb-status-${st.toLowerCase()}`}>
@@ -664,7 +716,21 @@ const Connections = () => {
                 {label}
               </span>
               {acc.paused && <span className="cb-status cb-status-paused"><span className="cb-dot" />Tạm dừng</span>}
-              {st === 'EXPIRED' && isPersonalCookieType(acc.accountType) && (
+              {acc.accountType === 'PERSONAL_COOKIE' && acc.platform === 'FACEBOOK_PAGE'
+                && (graphTokenByPageId.has(acc.graphPageId || acc.platformAccountId) || acc.graphPosting) && (
+                <Tooltip title="Bật: bài lên tường page đi qua Graph API (không mở trình duyệt, token lỗi thì tự quay về cookie). Đăng nhóm vẫn bằng cookie.">
+                  <label className="cb-graph-toggle">
+                    <Switch
+                      size="small"
+                      checked={!!acc.graphPosting}
+                      loading={graphPostingMutation.isPending && graphPostingMutation.variables?.id === acc.id}
+                      onChange={(enabled) => graphPostingMutation.mutate({ id: acc.id, enabled })}
+                    />
+                    <span>Graph API</span>
+                  </label>
+                </Tooltip>
+              )}
+              {st === 'EXPIRED' && isPersonalCookieType(acc.accountType) && !coveredByVia(acc) && (
                 <Button type="link" size="small" onClick={() => openQuickCookie(followedViaById.get(acc.id)?.id ?? acc.id)}>
                   Đổi cookie
                 </Button>
@@ -771,18 +837,23 @@ const Connections = () => {
 
         return (
           <div className="cb-board">
-            {expiredAccounts.length > 0 && (
-              <div className="cb-alert">
-                <span className="cb-dot" />
-                <span className="cb-alert-text">
-                  <b>{expiredAccounts.length} kết nối có cookie hết hạn</b> — các Page này có thể bị dừng xuất bản.
-                </span>
-                <Button type="primary" danger onClick={() => openQuickCookie(expiredAccounts[0].id)}>
-                  Đổi cookie
-                </Button>
-                <Button onClick={() => setStatusFilter('EXPIRED')}>
-                  Xem danh sách
-                </Button>
+            {(cookieAlerts.length > 0 || otherExpired > 0) && (
+              <div className="cb-cookie">
+                {cookieAlerts.map((g) => (
+                    <div key={g.cUser} className="cb-cookie-row">
+                      <i />
+                      <span><b>{g.viaName}</b> hết cookie, {g.stuck.length === 1 ? `${g.stuck[0].pageName || '1 page'} chưa đăng được` : `${g.stuck.length} page chưa đăng được`}</span>
+                      <Button type="text" size="small" onClick={() => { setViaFilter(g.cUser); setTablePage(1); }}>Xem page</Button>
+                      <Button size="small" onClick={() => openQuickCookie(g.viaAccount.id)}>Cập nhật</Button>
+                    </div>
+                ))}
+                {otherExpired > 0 && (
+                  <div className="cb-cookie-row">
+                    <i />
+                    <span>{otherExpired} kết nối khác hết cookie</span>
+                    <Button size="small" onClick={() => { setStatusFilter('EXPIRED'); setTablePage(1); }}>Xem</Button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -942,7 +1013,7 @@ const Connections = () => {
                   <Button onClick={() => setFbLoginModal({ account: selectedVia.viaAccount, mode: 'audit' })}>
                     Kiểm kê Page
                   </Button>
-                  <Button type={selectedVia.viaAccount.tokenStatus === 'EXPIRED' ? 'primary' : 'default'} danger={selectedVia.viaAccount.tokenStatus === 'EXPIRED'} onClick={() => openQuickCookie(selectedVia.viaAccount.id)}>
+                  <Button type={selectedVia.viaAccount.tokenStatus === 'EXPIRED' ? 'primary' : 'default'} onClick={() => openQuickCookie(selectedVia.viaAccount.id)}>
                     Cập nhật cookie
                   </Button>
                   <Button disabled={pauseMutation.isPending && pauseMutation.variables?.id === selectedVia.viaAccount.id}

@@ -438,6 +438,7 @@ public class PublishingControlCenterService {
                 .targetFanpageId(p.getTargetFanpageId())
                 .postType(p.getPostType())
                 .targetGroupNames(p.getTargetGroupNames())
+                .groupPublishMode(p.getGroupPublishMode())
                 .publishedPostUrl(p.getPublishedPostUrl())
                 .errorMessage(p.getErrorMessage())
                 .scheduledAt(p.getScheduledAt())

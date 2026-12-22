@@ -22,6 +22,7 @@ export type PostingWindow = {
   end: string;
   minGapSeconds: number;
   maxPostsPerHourPerNick?: number;
+  nightGroups?: string[];
 };
 
 export type WindowSuggestion = { toTargetFanpageId: string; toName: string; postIds: number[] };

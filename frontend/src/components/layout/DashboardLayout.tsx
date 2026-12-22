@@ -1,19 +1,19 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Layout, Menu, Button, Avatar, Dropdown, Badge, Drawer, Grid, Tooltip,
+  Layout, Menu, Button, Avatar, Dropdown, Drawer, Grid,
   Progress, Popover, Input, Flex,
 } from 'antd';
 import {
   MenuOutlined, DashboardOutlined, UpOutlined,
-  ClockCircleOutlined, DownloadOutlined, BellOutlined,
-  UserOutlined, LogoutOutlined, ExclamationCircleOutlined,
+  BellOutlined, 
+  UserOutlined, LogoutOutlined, 
   TeamOutlined, VideoCameraOutlined, PlayCircleOutlined, PictureOutlined,
   FacebookFilled, QuestionCircleOutlined, CalendarOutlined, BankOutlined,
-  CodeOutlined, AimOutlined, LikeOutlined, FireOutlined, SearchOutlined, RadarChartOutlined,
-  RobotOutlined, BgColorsOutlined, CloseOutlined, SafetyCertificateOutlined,
-  DownOutlined, RightOutlined, SettingOutlined, DoubleLeftOutlined,
+  CodeOutlined, AimOutlined, LikeOutlined, FireOutlined, SearchOutlined, RadarChartOutlined, LineChartOutlined, HistoryOutlined,
+  RobotOutlined, BgColorsOutlined, SafetyCertificateOutlined,
+  DownOutlined, RightOutlined, SettingOutlined, ApiOutlined,
 } from '@ant-design/icons';
 import api from '../../config/axios';
 import dayjs from 'dayjs';
@@ -27,6 +27,7 @@ import LinkCheckBar from './LinkCheckBar';
 import SystemEngineBadge from './SystemEngineBadge';
 
 interface SocialAccountLite {
+  paused?: boolean;
   id: number;
   platform?: string;
   accountType?: string;
@@ -54,24 +55,26 @@ const { useBreakpoint } = Grid;
 
 const navigation = [
   {
-    type: 'group' as const, label: 'TỔNG QUAN', children: [
+    type: 'group' as const, label: 'Tổng quan', children: [
       { key: '/dashboard', icon: <DashboardOutlined />, label: 'Bảng điều khiển' },
     ]
   },
   {
-    type: 'group' as const, label: 'NỘI DUNG', children: [
+    type: 'group' as const, label: 'Nội dung', children: [
       { key: '/dashboard/news-studio', icon: <PictureOutlined />, label: 'Studio Ảnh Tin' },
       { key: '/dashboard/viral-hunter', icon: <FireOutlined className="app-nav-icon-amber" />, label: 'Săn bài Viral' },
       { key: '/dashboard/playwright', icon: <PlayCircleOutlined />, label: 'Đăng tự động' },
+      { key: '/dashboard/graph-api', icon: <ApiOutlined />, label: 'Graph API' },
     ]
   },
   {
-    type: 'group' as const, label: 'KÊNH & TÀI NGUYÊN', children: [
+    type: 'group' as const, label: 'Kênh', children: [
       { key: '/dashboard/connections', icon: <FacebookFilled />, label: 'Quản lý kết nối' },
+      { key: '/dashboard/page-monitor', icon: <LineChartOutlined />, label: 'Theo dõi Page' },
     ]
   },
   {
-    type: 'group' as const, label: 'HỆ THỐNG', children: [
+    type: 'group' as const, label: 'Hệ thống', children: [
       { key: '/dashboard/ai-settings', icon: <RobotOutlined className="app-nav-icon-cyan app-nav-icon-bold" />, label: 'Cấu hình AI' },
       // Trang quản trị key chỉ dành cho chủ phần mềm, ẩn khỏi bản Desktop giao khách
       ...(isTauri() ? [{ key: '/dashboard/users', icon: <TeamOutlined />, label: 'Người dùng' }] : []),
@@ -87,7 +90,10 @@ const pageMeta: Record<string, { title: string; description: string }> = {
   '/dashboard/viral-hunter': { title: 'Săn bài viral', description: '' },
   '/dashboard/queue': { title: 'Quản lý bài đăng', description: 'Lập lịch, kiểm tra trạng thái và xử lý bài đăng' },
   '/dashboard/playwright': { title: 'Đăng tự động', description: '' },
+  '/dashboard/graph-api': { title: 'Graph API', description: 'Đưa lịch trực tiếp lên Meta và quản lý các Fanpage có Page Token' },
   '/dashboard/connections': { title: 'Quản lý kết nối', description: '' },
+  '/dashboard/page-monitor': { title: 'Theo dõi Page', description: '' },
+  '/dashboard/post-story': { title: 'Đăng Story', description: '' },
   '/dashboard/license': { title: 'Quản lý bản quyền', description: 'Kiểm soát ai đang dùng phần mềm, tạo key và khóa tức thì từ xa (Kill-Switch)' },
   '/dashboard/users': { title: 'Người dùng', description: 'Tài khoản đăng nhập trên máy này và giới hạn gói bản quyền' },
   '/dashboard/ai-settings': { title: 'Cấu hình AI', description: 'Quản lý API key AI dùng cho viết tiêu đề, săn viral và Studio' },
@@ -95,6 +101,7 @@ const pageMeta: Record<string, { title: string; description: string }> = {
 };
 
 import { isTauri } from '../../services/license.service';
+import { syncKeepAwakeFromSettings } from '../../services/keepAwake';
 import { useAppVersion } from './AppVersion';
 import QuickUpdateCookieModal from '../modals/QuickUpdateCookieModal';
 
@@ -105,14 +112,18 @@ const DashboardLayout = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [quickCookieModalOpen, setQuickCookieModalOpen] = useState(false);
   const [quickCookieTargetId, setQuickCookieTargetId] = useState<number | undefined>(undefined);
-  const [dismissCookieBanner, setDismissCookieBanner] = useState(() => sessionStorage.getItem('dismiss_cookie_banner') === '1');
+  const [cookieListOpen, setCookieListOpen] = useState(false);
   const [kpiPanelOpen, setKpiPanelOpen] = useState(false);
   const [bgPickerOpen, setBgPickerOpen] = useState(false);
   const [systemCheckOpen, setSystemCheckOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const backgroundId = useBackgroundStore((s) => s.backgroundId);
   const customImage = useBackgroundStore((s) => s.customImage);
-  const shellStyle = { '--app-bg-image': resolveBackgroundImage(backgroundId, customImage) } as CSSProperties;
+  const shellStyle = {
+    '--app-bg-image': resolveBackgroundImage(backgroundId, customImage),
+    // Nền mặc định đã tối sẵn, chỉ ảnh mới cần phủ tối để đọc được chữ
+    ...(backgroundId === 'default' ? { '--app-bg-dim': 'transparent' } : {}),
+  } as CSSProperties;
   const [kpiSearchText, setKpiSearchText] = useState('');
   const logout = useAuthStore((state) => state.logout);
   const screens = useBreakpoint();
@@ -126,7 +137,7 @@ const DashboardLayout = () => {
   // Lọc các Fanpage bị hết hạn cookie: nếu 1 page được quản lý bởi nhiều Via, chỉ coi là hết hạn nếu TẤT CẢ các Via quản lý page đó đều hết hạn!
   const pageIdsWithActiveCookie = useMemo(() => new Set(
     connections
-      .filter((c) => c.platform !== 'FACEBOOK_GROUP' && c.tokenStatus === 'OK')
+      .filter((c) => c.platform !== 'FACEBOOK_GROUP' && c.tokenStatus === 'OK' && !c.paused)
       .map((c) => c.platformAccountId || c.pageName)
       .filter(Boolean)
   ), [connections]);
@@ -145,7 +156,6 @@ const DashboardLayout = () => {
     }
     return Array.from(map.values());
   }, [connections, pageIdsWithActiveCookie]);
-  const expiredCookieCount = expiredCookieAccounts.length;
   // Cookie thuộc về nick Via chứ không thuộc Page → gom Page hết hạn theo Via để báo "Via X hết hạn (N page)"
   const expiredVias = useMemo(() => {
     const isProfile = (a?: SocialAccountLite) => !!a && (a.platform === 'FACEBOOK_PROFILE' || a.accountType === 'PERSONAL_PROFILE_COOKIE');
@@ -246,6 +256,10 @@ const DashboardLayout = () => {
     enabled: isTauri(),
     staleTime: 60_000,
   });
+  // Bản Desktop: đang bật "Quét page/group mục tiêu" thì giữ máy không ngủ ngay khi mở app
+  useEffect(() => {
+    if (isTauri()) void syncKeepAwakeFromSettings();
+  }, []);
   const appVersion = useAppVersion();
   const roleLabel = isTauri() ? `Desktop · ${appVersion.label}` : 'Quản trị viên';
   const profileName = isTauri() ? desktopMe?.displayName || desktopMe?.login || '' : 'Phú Admin';
@@ -507,16 +521,6 @@ const DashboardLayout = () => {
         className={`app-sidebar-brand app-sidebar-brand-box ${collapsed && isDesktop ? '' : 'app-sidebar-brand-pad'}`}
       >
         <BrandLogo compact={collapsed && isDesktop} light to="/" />
-        {isDesktop && !collapsed && (
-          <button
-            type="button"
-            className="sidebar-collapse-btn"
-            aria-label="Thu gọn thanh bên"
-            onClick={() => setCollapsed(true)}
-          >
-            <DoubleLeftOutlined />
-          </button>
-        )}
       </Flex>
 
       <div className="app-sidebar-scroll">
@@ -551,7 +555,7 @@ const DashboardLayout = () => {
                 <span className="sidebar-account-who">
                   <span className="sidebar-account-name">{profileName}</span>
                   <span className="sidebar-account-role" title={appVersion.latest ? `Có bản ${appVersion.latest}, mở lại app để cập nhật` : undefined}>
-                    {isTauri() ? appVersion.label : `${roleLabel} · ${appVersion.label}`}
+                    {isTauri() ? appVersion.label : roleLabel}
                     {appVersion.latest && <span className="sidebar-account-update"> · có bản mới</span>}
                   </span>
                 </span>
@@ -595,62 +599,37 @@ const DashboardLayout = () => {
               <span className="topbar-status-sep" aria-hidden="true" />
               <QueueFinishBadge />
             </div>
-            <Tooltip title={expiredCookieCount > 0 ? `${expiredVias.length} Via hết hạn cookie (${expiredCookieCount} page) — bấm để cập nhật` : 'Không có cảnh báo'}>
-              <Badge count={expiredCookieCount} size="small" offset={[-2, 2]}>
+              <Popover
+                trigger="click"
+                placement="bottomRight"
+                arrow={false}
+                open={cookieListOpen}
+                onOpenChange={setCookieListOpen}
+                content={(
+                  <div className="cookie-list">
+                    <b>Thông báo</b>
+                    {expiredVias.length === 0 && <p>Không có gì cần xử lý.</p>}
+                    {expiredVias.map((v) => (
+                      <div key={v.firstId} className="cookie-list-row">
+                        <div>
+                          <span>{v.name}</span>
+                          <small title={v.pages.join(', ')}>Hết cookie, {v.pages.length === 1 ? v.pages[0] : `${v.pages.length} page`} chưa đăng được</small>
+                        </div>
+                        <Button size="small" onClick={() => { setCookieListOpen(false); setQuickCookieTargetId(v.firstId); setQuickCookieModalOpen(true); }}>Cập nhật</Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              >
                 <Button
                   type="text"
                   icon={<BellOutlined />}
-                  className={`topbar-icon-btn ${expiredCookieCount > 0 ? 'is-alert' : ''}`}
-                  onClick={() => {
-                    if (expiredCookieCount > 0) {
-                      setQuickCookieTargetId(expiredCookieAccounts[0]?.id);
-                      setQuickCookieModalOpen(true);
-                    } else {
-                      navigate('/dashboard/connections');
-                    }
-                  }}
-                  aria-label="Cảnh báo"
+                  className={`topbar-icon-btn topbar-bell${expiredVias.length > 0 ? ' has-news' : ''}`}
+                  aria-label={expiredVias.length > 0 ? `${expiredVias.length} thông báo` : 'Thông báo'}
                 />
-              </Badge>
-            </Tooltip>
+              </Popover>
           </Flex>
         </Header>
-
-        {/* Cảnh báo cookie hết hạn (duy nhất, mọi trang). Chỉ tính Fanpage, không tính Group */}
-        {expiredCookieCount > 0 && !dismissCookieBanner && (
-          <div className="cookie-alert" role="alert">
-            <ExclamationCircleOutlined className="cookie-alert-ic" />
-            <div className="cookie-alert-text">
-              <b>
-                {expiredVias.length === 1
-                  ? `Via ${expiredVias[0].name} hết hạn cookie`
-                  : `${expiredVias.length} Via hết hạn cookie: ${expiredVias.map((v) => v.name).join(', ')}`}
-              </b>
-              <span>{expiredCookieCount} page đang bị ảnh hưởng: {expiredCookieAccounts.map((a) => a.pageName || a.platformAccountId).join(', ')}</span>
-            </div>
-            <Button
-              type="primary"
-              danger
-              onClick={() => {
-                setQuickCookieTargetId(expiredCookieAccounts[0]?.id);
-                setQuickCookieModalOpen(true);
-              }}
-            >
-              Cập nhật Cookie
-            </Button>
-            <Button
-              type="text"
-              icon={<CloseOutlined />}
-              onClick={() => {
-                setDismissCookieBanner(true);
-                sessionStorage.setItem('dismiss_cookie_banner', '1');
-              }}
-              className="cookie-alert-close"
-              title="Ẩn cảnh báo trong phiên này"
-              aria-label="Ẩn cảnh báo"
-            />
-          </div>
-        )}
 
         <Content className="dashboard-content app-content-box">
           {!['/dashboard', '/dashboard/news-studio', '/dashboard/viral-hunter'].includes(location.pathname) && (

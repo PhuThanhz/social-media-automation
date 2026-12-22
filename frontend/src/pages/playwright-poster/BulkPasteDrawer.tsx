@@ -60,36 +60,38 @@ export interface BulkManualPostItem {
 }
 
 interface BulkPasteDrawerProps {
-  bulkDrawerPreviews: Record<string, { loading: boolean; error?: string; caption?: string; author?: string; mediaUrls?: string[]; mediaKinds?: ("video" | "image")[]; originalMediaUrls?: string[]; originalMediaKinds?: ("video" | "image")[]; videoCount?: number; imageCount?: number; affiliateComment?: string; skipComment?: boolean; includeCredit?: boolean; watermarkRemoved?: boolean; }>;
-  setBulkDrawerPreviews: React.Dispatch<React.SetStateAction<Record<string, { loading: boolean; error?: string; caption?: string; author?: string; mediaUrls?: string[]; mediaKinds?: ("video" | "image")[]; originalMediaUrls?: string[]; originalMediaKinds?: ("video" | "image")[]; videoCount?: number; imageCount?: number; affiliateComment?: string; skipComment?: boolean; includeCredit?: boolean; watermarkRemoved?: boolean; }>>>;
-  isMediaVideo: (url: string, kind?: string) => boolean;
+  bulkDrawerPreviews?: Record<string, { loading: boolean; error?: string; caption?: string; author?: string; mediaUrls?: string[]; mediaKinds?: ("video" | "image")[]; originalMediaUrls?: string[]; originalMediaKinds?: ("video" | "image")[]; videoCount?: number; imageCount?: number; affiliateComment?: string; skipComment?: boolean; includeCredit?: boolean; watermarkRemoved?: boolean; }>;
+  setBulkDrawerPreviews?: React.Dispatch<React.SetStateAction<Record<string, { loading: boolean; error?: string; caption?: string; author?: string; mediaUrls?: string[]; mediaKinds?: ("video" | "image")[]; originalMediaUrls?: string[]; originalMediaKinds?: ("video" | "image")[]; videoCount?: number; imageCount?: number; affiliateComment?: string; skipComment?: boolean; includeCredit?: boolean; watermarkRemoved?: boolean; }>>>;
+  isMediaVideo?: (url: string, kind?: string) => boolean;
   bulkModalVisible: boolean;
   setBulkModalVisible: React.Dispatch<React.SetStateAction<boolean>>;
-  bulkAutoDistributeTwoVias: boolean;
-  setBulkAutoDistributeTwoVias: React.Dispatch<React.SetStateAction<boolean>>;
+  bulkAutoDistributeTwoVias?: boolean;
+  setBulkAutoDistributeTwoVias?: React.Dispatch<React.SetStateAction<boolean>>;
+  /** Ẩn tùy chọn "Chia đều 2 Via" ở những trang không dùng Via (VD: Graph API) */
+  hideTwoViasOption?: boolean;
   setBulkText: React.Dispatch<React.SetStateAction<string>>;
   bulkText: string;
-  groupAccountsWithId: SocialAccount[];
-  twoMainViasDisplayNames: string;
-  posts: PostQueue[];
-  filterHistoryDuplicates: boolean;
-  setFilterHistoryDuplicates: React.Dispatch<React.SetStateAction<boolean>>;
+  groupAccountsWithId?: SocialAccount[];
+  twoMainViasDisplayNames?: string;
+  posts?: PostQueue[];
+  filterHistoryDuplicates?: boolean;
+  setFilterHistoryDuplicates?: React.Dispatch<React.SetStateAction<boolean>>;
   bulkPasteSummary: { detectedUrls: string[]; uniqueUrls: string[]; finalUrls: string[]; historyMatchedUrls: string[]; invalidLineCount: number; duplicateInInputCount: number; duplicateInHistoryCount: number; duplicateDetails?: Array<{ url: string; state: 'PUBLISHED' | 'QUEUED'; where: string; at: string; count: number }>; checkingCount?: number; };
-  currentKpiTarget: { socialAccountId: number; name: any; targetCount: number; actualCount: number; pendingCount: number; totalPending: number; totalPlanned: number; isFullyPublished: boolean; isFullyScheduled: boolean; remainingToSchedule: number; };
+  currentKpiTarget?: { socialAccountId: number; name: any; targetCount: number; actualCount: number; pendingCount: number; totalPending: number; totalPlanned: number; isFullyPublished: boolean; isFullyScheduled: boolean; remainingToSchedule: number; } | null;
   bulkScrapeStats: { total: number; completed: number; loading: number; error: number; isDone: boolean; percent: number; };
   bulkFailedLinks: Array<{ url: string; error: string }>;
   retryFailedLink: (url: string) => void;
-  fetchOneDrawerPreview: (url: string) => Promise<void>;
-  updateDrawerPreviewCaption: (url: string, caption: string) => void;
-  moveDrawerMedia: (url: string, fromIndex: number, toIndex: number) => void;
-  removeDrawerMedia: (url: string, index: number) => void;
-  resetDrawerMedia: (url: string) => void;
-  updateDrawerComment: (url: string, comment: string) => void;
-  toggleDrawerSkipComment: (url: string) => void;
-  toggleDrawerCredit: (url: string) => void;
-  removeUrlFromBulkText: (urlToRemove: string) => void;
-  fetchAllDrawerPreviews: () => void;
-  handleApplyBulkPaste: () => void;
+  fetchOneDrawerPreview?: (url: string) => Promise<void>;
+  updateDrawerPreviewCaption?: (url: string, caption: string) => void;
+  moveDrawerMedia?: (url: string, fromIndex: number, toIndex: number) => void;
+  removeDrawerMedia?: (url: string, index: number) => void;
+  resetDrawerMedia?: (url: string) => void;
+  updateDrawerComment?: (url: string, comment: string) => void;
+  toggleDrawerSkipComment?: (url: string) => void;
+  toggleDrawerCredit?: (url: string) => void;
+  removeUrlFromBulkText?: (urlToRemove: string) => void;
+  fetchAllDrawerPreviews?: () => void;
+  handleApplyBulkPaste?: () => void;
   handleApplyAndOpenSwipeReview: () => void;
   scheduleChoice: ScheduleValue;
   setScheduleChoice: (v: ScheduleValue) => void;
@@ -195,8 +197,9 @@ function BulkPasteDrawer({
   isMediaVideo,
   bulkModalVisible,
   setBulkModalVisible,
-  bulkAutoDistributeTwoVias,
+  bulkAutoDistributeTwoVias = false,
   setBulkAutoDistributeTwoVias,
+  hideTwoViasOption = false,
   setBulkText,
   bulkText,
   groupAccountsWithId,
@@ -796,13 +799,15 @@ function BulkPasteDrawer({
             <div className="bulk-paste-footer-primary flex-wrap gap-2">
               <span><b>{bulkPasteSummary.finalUrls.length}</b> bài hợp lệ</span>
               <div className="flex items-center gap-3 flex-wrap">
-                <Checkbox
-                  checked={bulkAutoDistributeTwoVias}
-                  onChange={(e) => setBulkAutoDistributeTwoVias(e.target.checked)}
-                  className="text-xs text-slate-300"
-                >
-                  Chia đều 2 Via
-                </Checkbox>
+                {!hideTwoViasOption && setBulkAutoDistributeTwoVias && (
+                  <Checkbox
+                    checked={bulkAutoDistributeTwoVias}
+                    onChange={(e) => setBulkAutoDistributeTwoVias(e.target.checked)}
+                    className="text-xs text-slate-300"
+                  >
+                    Chia đều 2 Via
+                  </Checkbox>
+                )}
                 <Button
                   type="primary"
                   size="large"
@@ -825,13 +830,15 @@ function BulkPasteDrawer({
                 <b className="text-sky-400 text-sm">{totalManualImages}</b> ảnh
               </span>
               <div className="flex items-center gap-2 flex-wrap">
-                <Checkbox
-                  checked={bulkAutoDistributeTwoVias}
-                  onChange={(e) => setBulkAutoDistributeTwoVias(e.target.checked)}
-                  className="text-xs text-slate-300"
-                >
-                  Chia đều 2 Via
-                </Checkbox>
+                {!hideTwoViasOption && setBulkAutoDistributeTwoVias && (
+                  <Checkbox
+                    checked={bulkAutoDistributeTwoVias}
+                    onChange={(e) => setBulkAutoDistributeTwoVias(e.target.checked)}
+                    className="text-xs text-slate-300"
+                  >
+                    Chia đều 2 Via
+                  </Checkbox>
+                )}
                 <Button
                   type="primary"
                   size="large"

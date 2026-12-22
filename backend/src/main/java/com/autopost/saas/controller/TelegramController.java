@@ -1,6 +1,7 @@
 package com.autopost.saas.controller;
 
 import com.autopost.saas.service.telegram.TelegramApi;
+import com.autopost.saas.service.telegram.TelegramApprovalService;
 import com.autopost.saas.service.telegram.TelegramBotService;
 import com.autopost.saas.service.telegram.TelegramConfigService;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,18 @@ public class TelegramController {
     private final TelegramConfigService config;
     private final TelegramApi api;
     private final TelegramBotService bot;
+    private final TelegramApprovalService approval;
+
+    /** Duyệt bài qua Telegram: chế độ duyệt hàng đợi (OFF/ALL/PAGES), số phút báo trước, gửi bài hot Hộp bài. */
+    @GetMapping("/approval")
+    public ResponseEntity<Map<String, Object>> getApproval() {
+        return ResponseEntity.ok(approval.settingsView());
+    }
+
+    @PutMapping("/approval")
+    public ResponseEntity<Map<String, Object>> saveApproval(@RequestBody Map<String, Object> body) {
+        return ResponseEntity.ok(approval.saveSettings(body));
+    }
 
     @GetMapping("/config")
     public ResponseEntity<Map<String, Object>> getConfig() {

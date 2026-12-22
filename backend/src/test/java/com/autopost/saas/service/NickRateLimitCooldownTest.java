@@ -15,12 +15,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class NickRateLimitCooldownTest {
 
-    private static final String THANH_AN = "100023403136194";
-    private static final String NICK_2 = "100009194846268";
+    private static final String THANH_AN = "999000000000029";
+    private static final String NICK_2 = "999000000000009";
 
     private final PostQueueRepository postQueueRepository = mock(PostQueueRepository.class);
     private final SocialAccountRepository socialAccountRepository = mock(SocialAccountRepository.class);
@@ -32,16 +34,16 @@ class NickRateLimitCooldownTest {
 
     @Test
     void rateLimitOnOnePageRestsEveryConnectionOfTheSameNick() {
-        SocialAccount lamSen = account(125L, "c_user=" + THANH_AN + "; xs=a; i_user=61584834510803");
+        SocialAccount lamSen = account(125L, "c_user=" + THANH_AN + "; xs=a; i_user=99900000000030");
         SocialAccount doanCongDang = account(103L, "xs=b; c_user=" + THANH_AN);
         SocialAccount nick2Page = account(110L, "c_user=" + NICK_2 + "; xs=c");
         when(socialAccountRepository.findAll()).thenReturn(List.of(lamSen, doanCongDang, nick2Page));
 
         LocalDateTime soon = LocalDateTime.now().plusMinutes(5);
-        PostQueue current = post(1L, "61584834510803:PERSONAL_COOKIE:125", LocalDateTime.now());
-        PostQueue samePageSoon = post(2L, "61584834510803:PERSONAL_COOKIE:125", soon);
-        PostQueue otherPageSoon = post(3L, "61594906257820:PERSONAL_COOKIE:103", soon);
-        PostQueue nick2Soon = post(4L, "61584834510803:PERSONAL_COOKIE:110", soon);
+        PostQueue current = post(1L, "99900000000030:PERSONAL_COOKIE:125", LocalDateTime.now());
+        PostQueue samePageSoon = post(2L, "99900000000030:PERSONAL_COOKIE:125", soon);
+        PostQueue otherPageSoon = post(3L, "99900000000031:PERSONAL_COOKIE:103", soon);
+        PostQueue nick2Soon = post(4L, "99900000000030:PERSONAL_COOKIE:110", soon);
         when(postQueueRepository.findByStatusAndTargetFanpageIdEndingWith(eq("PENDING"), anyString())).thenReturn(List.of());
         when(postQueueRepository.findByStatusAndTargetFanpageIdEndingWith("PENDING", ":125")).thenReturn(List.of(samePageSoon));
         when(postQueueRepository.findByStatusAndTargetFanpageIdEndingWith("PENDING", ":103")).thenReturn(List.of(otherPageSoon));
@@ -68,6 +70,40 @@ class NickRateLimitCooldownTest {
         assertThat(PostQueueService.isRateLimited("FB_RATE_LIMITED: Rate limit exceeded 1675004")).isTrue();
         assertThat(PostQueueService.isRateLimited("FB_MODAL_STUCK: Nhóm Chống Spam Lừa Đảo - không tìm thấy nút Đăng")).isFalse();
         assertThat(PostQueueService.isRateLimited(null)).isFalse();
+    }
+
+    @Test
+    void knownOwnerIdDoesNotDereferenceDetachedHibernateRelations() {
+        SocialAccount detachedAccount = mock(SocialAccount.class);
+        when(detachedAccount.getId()).thenReturn(180L);
+        when(detachedAccount.getPageName()).thenReturn("Làm Phước Năm");
+        when(detachedAccount.getAccountType()).thenReturn("PERSONAL_COOKIE");
+        when(detachedAccount.getAccessToken()).thenReturn("c_user=" + NICK_2 + "; xs=ok");
+        when(detachedAccount.getUser()).thenThrow(new org.hibernate.LazyInitializationException("no session"));
+        when(socialAccountRepository.findAll()).thenReturn(List.of(detachedAccount));
+        when(postQueueRepository.findByStatusAndTargetFanpageIdEndingWith(eq("PENDING"), anyString()))
+                .thenReturn(List.of());
+
+        PostQueue current = post(10L, "99900000000001:PERSONAL_COOKIE:180", LocalDateTime.now());
+        service.applyRateLimitCooldown(detachedAccount, current, 1L);
+
+        verify(detachedAccount, never()).getUser();
+        assertThat(current.getStatus()).isEqualTo("PENDING");
+        assertThat(current.getErrorMessage()).startsWith(PostQueueService.RATE_LIMIT_MESSAGE_PREFIX);
+    }
+
+    @Test
+    void coAdminLookupUsesKnownOwnerWithoutTouchingDetachedCampaign() {
+        PostQueue detachedPost = mock(PostQueue.class);
+        when(detachedPost.getId()).thenReturn(11L);
+        when(detachedPost.getTargetFanpageId()).thenReturn("99900000000001:PERSONAL_COOKIE:180");
+        when(detachedPost.getTargetGroupNames()).thenReturn("GROUP_ONLY:factsknowledgehub");
+        when(detachedPost.getCampaign()).thenThrow(new org.hibernate.LazyInitializationException("no session"));
+        when(socialAccountRepository.findByUserId(1L)).thenReturn(List.of());
+
+        assertThat(service.findBestHealthyCoAdminForPost(
+                detachedPost, "nick:blocked", 1L, LocalDateTime.now())).isNull();
+        verify(detachedPost, never()).getCampaign();
     }
 
     @Test

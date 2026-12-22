@@ -86,6 +86,18 @@ public class SocialAccount {
     @Column(name = "paused")
     private Boolean paused; // true = người dùng tạm dừng nick (scheduler không tự đăng bài của kết nối này; "Đăng ngay" vẫn chạy)
 
+    /**
+     * Chỉ dùng cho kết nối PERSONAL_COOKIE của Fanpage: true = phần đăng lên TƯỜNG page đi qua Graph API bằng
+     * kết nối PAGE_TOKEN cùng page (dòng riêng, cookie vẫn giữ nguyên); đăng Nhóm vẫn đi cookie/Playwright.
+     * Token hỏng thì tự quay về cookie. null/false = đăng cookie như cũ.
+     */
+    @Column(name = "graph_posting")
+    private Boolean graphPosting;
+
+    /** ID page kiểu cũ mà Graph API trả về (page "trải nghiệm mới" có ID profile 6159… khác ID Graph 12770…). null = trùng platformAccountId. */
+    @Column(name = "graph_page_id", length = 64)
+    private String graphPageId;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

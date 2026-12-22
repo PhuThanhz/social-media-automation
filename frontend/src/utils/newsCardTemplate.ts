@@ -98,6 +98,8 @@ export interface CardStyle {
   frameTextRight?: number; // % lề phải (mặc định 6)
   frameTextHeight?: number; // % chiều cao tối đa của hộp chữ (mặc định 24)
   frameTextAlign?: 'left' | 'center' | 'right'; // căn lề chữ (mặc định 'center')
+  frameAnchorBottom?: boolean; // khung vuông dùng cho 4:5: giữ đúng tỉ lệ, neo ở đáy, phần ảnh cao thêm lên trên (không kéo méo logo)
+  frameTextBalance?: boolean; // chia đều các dòng tiêu đề, không để rớt 1 chữ lẻ
   videoWatermark?: string;
   videoWatermarkPos?: Corner | 'center';
   videoWatermarkX?: number;
@@ -108,6 +110,24 @@ export interface CardStyle {
   frameDuration?: number; // số giây hiển thị khung cho video (0 = luôn hiện, 3, 5, 7s...)
   videoFullScreenOnFade?: boolean;
 }
+
+// Vị trí thật (% theo chiều cao ảnh xuất) của vùng ảnh và hộp chữ trong khung PNG. Khung neo đáy ở 4:5 vẫn cao 1440px
+// nằm sát đáy, nên các % khai theo khung vuông phải quy đổi sang chiều cao 1800px.
+export const frameGeometry = (s: CardStyle) => {
+  const H = cardHeight(s.ratio);
+  const anchored = !!s.frameAnchorBottom && H > CARD_SIZE;
+  const k = anchored ? CARD_SIZE / H : 1;
+  const extra = anchored ? 100 - k * 100 : 0;
+  const top = s.framePhotoTop ?? 0;
+  const height = s.framePhotoHeight ?? 68;
+  return {
+    anchored,
+    photoTop: top > 0 ? extra + top * k : 0,
+    photoHeight: top > 0 ? height * k : extra + height * k, // ảnh sát mép trên thì phủ luôn phần cao thêm
+    textBottom: (s.frameTextBottom ?? 4) * k,
+    textHeight: (s.frameTextHeight ?? 24) * k,
+  };
+};
 
 export interface InsetOptions {
   url: string;
@@ -426,10 +446,11 @@ export function buildNewsCardHtml(spec: CardSpec): string {
   const split = tpl === 'split';
   const isCustomFrame = !!(s.useCustomFrame && s.customFrameUrl);
   // Đệm trong hộp chữ của khung PNG để chữ không dính vào viền vẽ sẵn trên khung
+  const geo = frameGeometry(s);
   const FRAME_PAD_Y = 26;
   const FRAME_PAD_X = 44;
   const fitMaxH = isCustomFrame
-    ? `${Math.max(80, H * ((s.frameTextHeight ?? 24) / 100) - 2 * FRAME_PAD_Y)}`
+    ? `${Math.max(80, H * (geo.textHeight / 100) - 2 * FRAME_PAD_Y)}`
     : split
       ? `${H - 2 * 64 - (showFooter ? FOOTER_H : 0)}`
       : `${H} * ${s.bandMaxRatio} + ${padTop + padBottom - 96}`;
@@ -564,25 +585,25 @@ export function buildNewsCardHtml(spec: CardSpec): string {
   #card { display: block !important; position: relative !important; }
   #photos {
     position: absolute !important; left: 0 !important; right: 0 !important;
-    top: ${s.frameDuration && s.frameDuration > 0 ? 0 : (s.framePhotoTop ?? 0)}% !important;
-    height: ${s.frameDuration && s.frameDuration > 0 ? 100 : (s.framePhotoHeight ?? 68)}% !important;
+    top: ${s.frameDuration && s.frameDuration > 0 ? 0 : geo.photoTop}% !important;
+    height: ${s.frameDuration && s.frameDuration > 0 ? 100 : geo.photoHeight}% !important;
     min-height: unset !important; flex: unset !important; z-index: 1 !important;
   }
   #custom-frame {
-    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; z-index: 10; pointer-events: none;
+    position: absolute; ${geo.anchored ? `left: 0; bottom: 0; width: 100%; height: ${CARD_SIZE}px;` : 'inset: 0; width: 100%; height: 100%;'} object-fit: fill; z-index: 10; pointer-events: none;
   }
   #text {
     position: absolute !important; z-index: 15 !important;
     left: ${s.frameTextLeft ?? 6}% !important; right: ${s.frameTextRight ?? 6}% !important;
-    bottom: ${s.frameTextBottom ?? 4}% !important;
-    height: ${s.frameTextHeight ?? 24}% !important; overflow: hidden !important;
+    bottom: ${geo.textBottom}% !important;
+    height: ${geo.textHeight}% !important; overflow: hidden !important;
     display: flex !important; flex-direction: column !important; justify-content: center !important;
     align-items: ${s.frameTextAlign === 'left' ? 'flex-start' : s.frameTextAlign === 'right' ? 'flex-end' : 'center'} !important;
     text-align: ${s.frameTextAlign || 'center'} !important;
     padding: ${FRAME_PAD_Y}px ${FRAME_PAD_X}px !important; background: transparent !important;
     border: none !important; box-shadow: none !important; clip-path: none !important;
   }
-  #text::before { display: none !important; }
+  #text::before { display: none !important; }${s.frameTextBalance ? '\n  #headline { text-wrap: balance; }' : ''}
   #footer { display: none !important; }
   ` : ''}
   ${s.frameDuration && s.frameDuration > 0 && !spec.transparentPhoto ? `

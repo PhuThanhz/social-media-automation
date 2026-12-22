@@ -134,7 +134,82 @@ public class ScraperService {
                 .orElse(null);
     }
 
+    /** Cùng 1 link đang được cào (VD 1 link gửi cho nhiều nhóm đích) → các yêu cầu sau chờ chung kết quả. */
+    private final Map<String, java.util.concurrent.CompletableFuture<Map<String, Object>>> inFlightScrapes = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Kết quả cào thành công gần đây (3 phút) — "Đăng ngay" nhiều nhóm cùng link chỉ cào 1 lần. */
+    private final Map<String, Object[]> recentScrapes = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long RECENT_SCRAPE_TTL_MS = 3 * 60_000L;
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper COPY_MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** Bản sao sâu — mỗi bên gọi được kết quả riêng, sửa không ảnh hưởng nhau. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> deepCopy(Map<String, Object> m) {
+        return m == null ? null : COPY_MAPPER.convertValue(m, Map.class);
+    }
+
+    @SuppressWarnings("unchecked")
     public Map<String, Object> fetchScrapedResponse(String sourceUrl, String sourceType, int limit, Boolean includeCredit, boolean forceRefresh, String cookieString) {
+        // Link 1 bài X/Twitter: cào thẳng qua cổng nhúng công khai của X, không cần worker/cookie
+        if (XPostScraper.statusId(sourceUrl) != null) {
+            log.info("🐦 Cào bài X: {}", sourceUrl);
+            return XPostScraper.fetch(sourceUrl);
+        }
+        String key = sourceUrl + "|" + sourceType + "|" + limit + "|" + includeCredit + "|" + (cookieString == null ? "" : Integer.toHexString(cookieString.hashCode()));
+        long now = System.currentTimeMillis();
+        recentScrapes.values().removeIf(v -> now - (long) v[0] > RECENT_SCRAPE_TTL_MS);
+        if (!forceRefresh) {
+            Object[] hit = recentScrapes.get(key);
+            if (hit != null) {
+                log.info("♻️ Dùng lại kết quả cào {}s trước: {}", (now - (long) hit[0]) / 1000, sourceUrl);
+                return deepCopy((Map<String, Object>) hit[1]);
+            }
+        }
+        java.util.concurrent.CompletableFuture<Map<String, Object>> mine = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<Map<String, Object>> existing = inFlightScrapes.putIfAbsent(key, mine);
+        if (existing != null) {
+            try {
+                log.info("⏳ Link đang được cào bởi yêu cầu khác, chờ chung kết quả: {}", sourceUrl);
+                return deepCopy(existing.get(200, java.util.concurrent.TimeUnit.SECONDS));
+            } catch (java.util.concurrent.ExecutionException ee) {
+                Throwable c = ee.getCause();
+                if (c instanceof RuntimeException re) throw re;
+                throw new RuntimeException(c);
+            } catch (Exception e) {
+                throw new RuntimeException("Chờ cào chung thất bại: " + e.getMessage(), e);
+            }
+        }
+        try {
+            Map<String, Object> r = doFetchScrapedResponse(sourceUrl, sourceType, limit, includeCredit, forceRefresh, cookieString);
+            if (r != null && Boolean.TRUE.equals(r.get("success"))) recentScrapes.put(key, new Object[]{System.currentTimeMillis(), deepCopy(r)});
+            mine.complete(r == null ? null : deepCopy(r));
+            return r;
+        } catch (RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            inFlightScrapes.remove(key, mine);
+        }
+    }
+
+    /** Lỗi tạm (worker chưa sẵn sàng, mạng, timeout) mới đáng thử lại; lỗi do chính link (đã xoá, riêng tư…) thì không. */
+    static boolean isRetryableScrapeError(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof org.springframework.web.client.ResourceAccessException
+                    || t instanceof java.net.ConnectException || t instanceof java.net.SocketTimeoutException) return true;
+            if (t instanceof org.springframework.web.client.HttpStatusCodeException h) {
+                int code = h.getStatusCode().value();
+                if (code == 502 || code == 503 || code == 504 || code == 429) return true;
+                String body = h.getResponseBodyAsString();
+                String b = body == null ? "" : body.toLowerCase();
+                return b.contains("timeout") || b.contains("timed out") || b.contains("econnreset") || b.contains("target closed")
+                        || b.contains("browser has been closed") || b.contains("net::err");
+            }
+        }
+        return false;
+    }
+
+    private Map<String, Object> doFetchScrapedResponse(String sourceUrl, String sourceType, int limit, Boolean includeCredit, boolean forceRefresh, String cookieString) {
         if ((cookieString == null || cookieString.isBlank()) && sourceUrl != null
                 && (sourceUrl.contains("facebook.com") || sourceUrl.contains("fb.watch"))) {
             cookieString = resolveBestFacebookCookie(null);
@@ -165,8 +240,8 @@ public class ScraperService {
             try {
                 String scrapeUrl = workerRouterService.getScrapingWorkerUrl("/api/scrape-content");
                 return rt.postForObject(scrapeUrl, request, Map.class);
-            } catch (Exception ex) {
-                if (attempt >= retryDelaysMs.length) {
+            } catch (RuntimeException ex) {
+                if (attempt >= retryDelaysMs.length || !isRetryableScrapeError(ex)) {
                     throw ex;
                 }
                 int delayMs = retryDelaysMs[attempt];
@@ -278,6 +353,14 @@ public class ScraperService {
     @SuppressWarnings("unchecked")
     public void scrapeAndFillPlaceholdersAsync(List<Long> postQueueIds, String sourceUrl, String sourceType, Boolean includeCredit, boolean forceRefresh) {
         if (postQueueIds == null || postQueueIds.isEmpty()) return;
+        // Bài từ Hộp bài / Săn viral đã có sẵn nội dung + media → kết quả cào cũng bị bỏ, khỏi cào
+        boolean allFilled = postQueueIds.stream().allMatch(id -> postQueueRepository.findById(id)
+                .map(pq -> pq.getContent() != null && !pq.getContent().isBlank() && pq.getMediaUrls() != null && !pq.getMediaUrls().isBlank())
+                .orElse(true));
+        if (allFilled) {
+            log.info("⏭️ Bỏ cào {} — bài đã có sẵn nội dung + media", sourceUrl);
+            return;
+        }
         try {
             Map<String, Object> response = fetchScrapedResponse(sourceUrl, sourceType, 1, includeCredit, forceRefresh);
             List<Map<String, Object>> items = (response != null && Boolean.TRUE.equals(response.get("success")) && response.get("items") != null)

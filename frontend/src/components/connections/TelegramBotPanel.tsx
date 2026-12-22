@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { App, Badge, Button, Input, Popconfirm, Switch } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../config/axios';
+import TelegramApprovalSettings from './TelegramApprovalSettings';
 
 interface TelegramConfig {
   enabled: boolean;
@@ -113,7 +114,7 @@ export default function TelegramBotPanel() {
         <h3>Telegram bot</h3>
         <p>
           Điều khiển tool từ điện thoại: gửi link cho bot để thêm bài vào hàng đợi, xem lịch đăng (/lich), thống kê (/hangdoi),
-          thử lại hoặc xoá bài lỗi (/loi), tạm dừng / chạy lại nick (/nick). Bot nhắn lại khi bài tạo từ Telegram đăng xong.
+          thử lại hoặc xoá bài lỗi (/loi), tạm dừng / chạy lại nick (/nick), duyệt bài trước khi đăng (/duyet). Bot nhắn lại khi bài tạo từ Telegram đăng xong.
         </p>
       </div>
 
@@ -236,6 +237,8 @@ export default function TelegramBotPanel() {
           )}
         </div>
       </div>
+
+      <TelegramApprovalSettings botReady={cfg.enabled && cfg.hasToken && cfg.chats.length > 0} />
 
       <div className="tg-row tg-row-last">
         <label>Cách tạo bot</label>

@@ -106,6 +106,7 @@ const { selectFacebookBackground } = require('./fb-background');
 const {
   isVideoCoverFrameUrl,
   looksLikeVideoUrl,
+  selectMediaUrlsForPostType,
   selectFreshGroupMediaUrls,
 } = require('./facebook-group-media');
 
@@ -266,6 +267,23 @@ async function assertNoFacebookSpamBlock(page, postQueueId, stage) {
   await page.screenshot({ path: path.join(DEBUG_OUTPUT_DIR, shotName) }).catch(() => { });
   console.error(`[Playwright] ⛔ Facebook chặn spam (${stage}): "${spamText}" — xem ${shotName}`);
   throw new Error(`FB_SPAM_BLOCK: Facebook chặn đăng tạm thời do đăng quá nhanh (${stage}): "${spamText.slice(0, 250)}". Cần giãn cách thời gian đăng! (xem ${shotName})`);
+}
+
+// Facebook có thể cho phép chuyển sang Page và mở composer bình thường, nhưng chỉ sau khi
+// bấm Đăng mới hiện dòng đỏ yêu cầu xác minh danh tính trên điện thoại. Nếu không bắt riêng
+// trường hợp này, worker sẽ chờ hết timeout và báo nhầm FB_MODAL_STUCK.
+async function assertNoFacebookPageIdentityCheckpoint(page, postQueueId, stage) {
+  const notice = page.getByText(
+    /Bạn cần xác nhận danh tính của mình rồi mới có thể đăng dưới tên Trang này|You need to confirm your identity before you can post as this Page/i
+  ).first();
+  if (!(await notice.isVisible().catch(() => false))) return;
+
+  const text = (await notice.innerText().catch(() => ''))
+    || 'Bạn cần xác nhận danh tính của mình rồi mới có thể đăng dưới tên Trang này.';
+  const shotName = `debug_page_identity_${postQueueId || 'na'}_${Date.now()}.png`;
+  await page.screenshot({ path: path.join(DEBUG_OUTPUT_DIR, shotName) }).catch(() => { });
+  console.error(`[Playwright] ⛔ Page yêu cầu xác minh danh tính (${stage}): "${text}" — xem ${shotName}`);
+  throw new Error(`FB_PAGE_IDENTITY_REQUIRED: ${text.trim()} Hãy mở ứng dụng Facebook trên điện thoại và làm theo hướng dẫn.`);
 }
 
 // Fanpage mặc định dùng khi request không chỉ định targetFanpageId (VD: Quick Post qua Extension).
@@ -629,6 +647,42 @@ async function navigateThreadsPage(page, rawUrl) {
 }
 
 // Bóc tách caption đầy đủ (100% nguyên vẹn, giữ toàn bộ đoạn văn/xuống dòng) từ script JSON của Threads
+// Số liệu tương tác + giờ đăng của 1 bài Threads (từ script JSON trang đã render) → dùng tính điểm "đang lên".
+// Chỉ nhận object đúng mã bài (code) và có like_count; không thấy thì null.
+function extractThreadsStatsFromHtml(html, targetUrl = '') {
+  if (!html) return null;
+  const m = (targetUrl || '').match(/\/(?:post|t)\/([^/?#]+)/);
+  const shortcode = m ? m[1] : '';
+  if (!shortcode) return null;
+  let found = null;
+  const scriptRegex = /<script\s+type="application\/json"[^>]*>([\s\S]*?)<\/script>/gi;
+  let match;
+  while (!found && (match = scriptRegex.exec(html)) !== null) {
+    const jsonStr = match[1];
+    if (!jsonStr || !jsonStr.includes(shortcode) || !jsonStr.includes('like_count')) continue;
+    try {
+      const walk = (obj) => {
+        if (found || !obj || typeof obj !== 'object') return;
+        if (obj.code === shortcode && typeof obj.like_count === 'number') { found = obj; return; }
+        for (const k of Object.keys(obj)) {
+          if (obj[k] && typeof obj[k] === 'object') walk(obj[k]);
+        }
+      };
+      walk(JSON.parse(jsonStr));
+    } catch (e) { }
+  }
+  if (!found) return null;
+  const info = found.text_post_app_info || {};
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  return {
+    reactions: num(found.like_count),
+    comments: num(info.direct_reply_count),
+    shares: num(info.repost_count) + num(info.quote_count) + num(info.reshare_count),
+    postedAt: typeof found.taken_at === 'number' && found.taken_at > 0 ? new Date(found.taken_at * 1000).toISOString() : null,
+    statsAt: new Date().toISOString(),
+  };
+}
+
 function extractThreadsDataFromHtml(html, targetUrl = '') {
   if (!html) return null;
   let shortcode = '';
@@ -3056,6 +3110,12 @@ app.post('/api/post-facebook', async (req, res) => {
         console.log(`[Playwright] 🧹 Đã bỏ ${mediaCountBeforeCoverFilter - normalizedMediaUrls.length} thumbnail/cover frame của video; chỉ giữ media thật.`);
       }
 
+      const mediaCountBeforePostTypeFilter = normalizedMediaUrls.length;
+      normalizedMediaUrls = selectMediaUrlsForPostType(normalizedMediaUrls, postType);
+      if (normalizedMediaUrls.length < mediaCountBeforePostTypeFilter) {
+        console.log(`[Playwright] 🎬 Bài ${postType}: đã bỏ ${mediaCountBeforePostTypeFilter - normalizedMediaUrls.length} ảnh poster/thumbnail, chỉ gửi file video thật.`);
+      }
+
       // Nếu mediaUrl bị rỗng sau khi bỏ cover frame, hoặc nếu URL duy nhất là ảnh .jpg (thumbnail/cover frame),
       // tự động giải mã link video .mp4 từ originalUrl hoặc rawMediaList[0]
       // CHỈ thực hiện khi URL nguồn thật sự là reel/video — tránh timeout 45s thừa cho bài ảnh thuần.
@@ -3432,7 +3492,13 @@ app.post('/api/post-facebook', async (req, res) => {
       }
 
       try {
-        const modalTextbox = page.locator('div[role="dialog"] div[role="textbox"], div[role="dialog"] div[contenteditable="true"]').first();
+        // 2026-12-13: Facebook bắt đầu A/B giao diện "Tạo bài viết" dạng TRANG RIÊNG (2 cột, bên phải
+        // "Bản xem trước") thay vì Modal: textbox nằm trong div[role="main"] div[role="form"], KHÔNG có
+        // div[role="dialog"] nào → trước đây chờ hết 4 lần rồi báo "Không thể mở Modal" (post #15604).
+        const modalTextbox = page.locator(
+          'div[role="dialog"] div[role="textbox"], div[role="dialog"] div[contenteditable="true"], ' +
+          'div[role="main"] div[role="form"] div[role="textbox"][contenteditable="true"]'
+        ).first();
         await modalTextbox.waitFor({ state: 'visible', timeout: 45000 });
         pageComposerOpened = true;
         break;
@@ -3477,8 +3543,18 @@ app.post('/api/post-facebook', async (req, res) => {
       throw new Error(composerErr);
     }
 
-    const dialog = page.locator('div[role="dialog"]').filter({ has: page.locator('div[role="textbox"], div[contenteditable="true"]') }).last();
-    console.log('[Playwright] ✅ Đã mở Modal Tạo bài viết!');
+    const modalComposer = page.locator('div[role="dialog"]').filter({ has: page.locator('div[role="textbox"], div[contenteditable="true"]') }).last();
+    // Gốc = cột trái div[role="main"] (nút "Đăng" nằm ở thanh dưới của main, NGOÀI div[role="form"]).
+    const fullPageComposer = page.locator('div[role="main"]').filter({ has: page.locator('div[role="form"] div[role="textbox"][contenteditable="true"]') }).first();
+    const isFullPageComposer = !(await modalComposer.isVisible().catch(() => false))
+      && await fullPageComposer.isVisible().catch(() => false);
+    // Mọi bước sau (gõ chữ, gắn media, bấm Tiếp/Đăng, chờ đóng) đều scope trong `dialog`, nên chỉ cần
+    // trỏ nó vào đúng gốc composer của giao diện đang hiện.
+    const dialog = isFullPageComposer ? fullPageComposer : modalComposer;
+    const composerStartUrl = page.url();
+    console.log(isFullPageComposer
+      ? '[Playwright] ✅ Đã mở trang Tạo bài viết (giao diện mới dạng trang riêng, không phải Modal)!'
+      : '[Playwright] ✅ Đã mở Modal Tạo bài viết!');
     const postQueueId = req.headers['x-post-queue-id'];
     await assertNoFacebookSpamBlock(page, postQueueId, 'Page: vừa mở modal');
 
@@ -3575,6 +3651,8 @@ app.post('/api/post-facebook', async (req, res) => {
         throw new Error(`[Lỗi Media] Không tìm thấy ô chọn file input[type="file"] trong Modal Facebook để đính kèm ${finalFilePaths.length} file Ảnh/Video. Dừng đăng bài để tránh bài bị thiếu media! (xem ${path.basename(debugPath)})`);
       }
     }
+
+    await assertNoFacebookPageIdentityCheckpoint(page, postQueueId, 'Page: trước khi bấm Đăng');
 
     // 3. XỬ LÝ LUỒNG NÚT SUBMIT / TIẾP / ĐĂNG / CHIA SẺ CHUẨN XÁC
     // Dò DOM trực tiếp (2026-08-05, xem worker/tmp-inspect-candidates.js) phát hiện nguyên nhân
@@ -3754,7 +3832,10 @@ app.post('/api/post-facebook', async (req, res) => {
       if (i % 2 === 0) await dismissPromoModal();
       // Dialog chặn spam giữ composer mở — phát hiện sớm thay vì chờ hết 2 phút rồi báo "kẹt Modal".
       await assertNoFacebookSpamBlock(page, postQueueId, 'Page: đang chờ xuất bản');
+      await assertNoFacebookPageIdentityCheckpoint(page, postQueueId, 'Page: sau khi bấm Đăng');
       modalClosed = !(await composerDialog.isVisible().catch(() => false));
+      // Giao diện trang riêng: đăng xong Facebook chuyển hướng khỏi URL composer.
+      if (!modalClosed && isFullPageComposer && page.url() !== composerStartUrl) modalClosed = true;
       if (modalClosed) break;
 
       // Nếu sau khi dismiss modal quảng bá mà nút Submit vẫn còn hiển thị và đang bật -> bấm lại nút Đăng
@@ -5302,13 +5383,13 @@ app.post('/api/check-group-health', async (req, res) => {
 });
 
 // Tìm phần tử đầu tiên thực sự hiển thị trong DOM (tránh trúng các nút ẩn trong menu thông báo của Facebook)
-async function findVisibleLocator(locator) {
+async function findVisibleLocator(locator, beforeY = Infinity) {
   const count = await locator.count().catch(() => 0);
   for (let i = 0; i < count; i++) {
     const candidate = locator.nth(i);
     if (!(await candidate.isVisible().catch(() => false))) continue;
     const box = await candidate.boundingBox().catch(() => null);
-    if (box && box.width > 10 && box.height > 10) return candidate;
+    if (box && box.width > 10 && box.height > 10 && box.y < beforeY) return candidate;
   }
   return null;
 }
@@ -5603,6 +5684,12 @@ app.post('/api/post-facebook-group', async (req, res) => {
       console.log(`[Playwright][Group] 🧹 Đã bỏ ${groupMediaCountBeforeCoverFilter - mediaUrlList.length} thumbnail/cover frame của video; chỉ giữ media thật.`);
     }
 
+    const groupMediaCountBeforePostTypeFilter = mediaUrlList.length;
+    mediaUrlList = selectMediaUrlsForPostType(mediaUrlList, postType);
+    if (mediaUrlList.length < groupMediaCountBeforePostTypeFilter) {
+      console.log(`[Playwright][Group] 🎬 Bài ${postType}: đã bỏ ${groupMediaCountBeforePostTypeFilter - mediaUrlList.length} ảnh poster/thumbnail, chỉ gửi file video thật.`);
+    }
+
     if (isColorBackground && mediaUrlList.length > 0) {
       console.log('[Playwright][Group] 🔴 Bài viết yêu cầu phông nền màu Đỏ — Bỏ qua đính kèm media để không bị mất nền màu.');
       mediaUrlList = [];
@@ -5738,8 +5825,17 @@ app.post('/api/post-facebook-group', async (req, res) => {
     await navigateFacebookSurface(page, groupUrl, `Group ${targetGroupId}`);
     await page.waitForTimeout(2000);
 
-    await handleForcedAccountSwitch(page, context, cookies, groupUrl, `[Playwright][Group][${targetGroupId}]`);
+    const wasForcedOutOfGroup = await handleForcedAccountSwitch(page, context, cookies, groupUrl, `[Playwright][Group][${targetGroupId}]`);
     await assertFacebookSession(page, socialAccountId);
+
+    // Facebook đá ra (forced_account_switch) = với NICK này, Trang không vào được Nhóm (Trang vẫn có thể
+    // trong Nhóm và đăng bình thường qua Via khác — 19/12 Via Thành An đăng được, Via Phu Thanh thì không). Khi backend
+    // cấm rơi về nick cá nhân thì dừng NGAY: các bước đổi danh tính phía sau chỉ còn đường bấm mò
+    // trong switcher và từng đổi nhầm sang trang cá nhân khác (19/12: "Châu Trọng Sơn"…).
+    if (wasForcedOutOfGroup && !isPersonal && !isAnonReq && req.body.allowPersonalFallback === false) {
+      const blockedName = effectivePageName.replace(/^[^\w\sÀ-ɏḀ-ỿ]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+      throw new Error(`PAGE_NOT_IN_GROUP: Nick này không dùng được Trang "${blockedName}" trong Nhóm ${targetGroupId} (Facebook chuyển sang forced_account_switch) — với nick này Trang coi như chưa gia nhập Nhóm. Hãy đăng bằng Via khác của Trang.`);
+    }
 
     // Chỉ nhận phần tử có semantics button thật. Trước đây selector có cả
     // span:has-text(...), .first() có thể trúng span con: Playwright báo click thành công
@@ -5781,17 +5877,30 @@ app.post('/api/post-facebook-group', async (req, res) => {
       return null;
     };
 
-    const findJoinGroupButton = async () => findVisibleLocator(page.locator(
+    const findMembershipButton = async (selector) => {
+      // Các thẻ nhóm gợi ý cũng có nút "Tham gia nhóm", ngay bên dưới trạng thái của nhóm đích.
+      const joinedLabel = /^(?:Đã tham gia(?: nhóm)?|Joined(?: group)?)$/i;
+      const joinedControl = page.getByRole('button', { name: joinedLabel }).or(
+        page.locator('button, [role="button"]').filter({ hasText: joinedLabel })
+      );
+      if (await findVisibleLocator(joinedControl)) return null;
+
+      const suggestions = await findVisibleLocator(page.getByText(/^(?:Nhóm liên quan|Related groups|Suggested groups|Nhóm gợi ý)$/i));
+      const boundary = await suggestions?.boundingBox().catch(() => null);
+      return findVisibleLocator(page.locator(selector), boundary?.y);
+    };
+
+    const findJoinGroupButton = () => findMembershipButton(
       'div[role="button"][aria-label="Tham gia nhóm"], div[role="button"][aria-label="Join group"], ' +
       'div[role="button"]:has-text("Tham gia nhóm"), div[role="button"]:has-text("Join group"), ' +
       'div[role="button"][aria-label*="Tham gia nhóm"], div[role="button"][aria-label*="Join group"]'
-    ));
+    );
 
-    const findPendingApprovalButton = async () => findVisibleLocator(page.locator(
+    const findPendingApprovalButton = () => findMembershipButton(
       'div[role="button"]:has-text("Đã gửi yêu cầu"), div[role="button"]:has-text("Requested"), ' +
       'div[role="button"]:has-text("Hủy yêu cầu"), div[role="button"]:has-text("Cancel request"), ' +
       'div[role="button"]:has-text("Đang chờ")'
-    ));
+    );
 
     const handleJoinGroupFlow = async () => {
       const joinGroupBtn = await findJoinGroupButton();
@@ -5890,7 +5999,13 @@ app.post('/api/post-facebook-group', async (req, res) => {
             await page.waitForTimeout(1200);
           }
 
-          const pageIdentityOption = page.locator(`div[role="button"]:has-text("${cleanTargetName}"), div[role="option"]:has-text("${cleanTargetName}"), span:has-text("${cleanTargetName}")`).first();
+          // Khớp ĐÚNG tên (exact) trên phần tử chữ, trong menu đang mở. Bản cũ dùng
+          // div[role=button]:has-text(...) → trúng cả khung danh sách chứa mọi trang cá nhân, click vào
+          // giữa khung là đổi nhầm sang trang khác (19/12 modal hiện "Châu Trọng Sơn" thay vì "Làm Phước Bảy").
+          const pageIdentityOption = page
+            .locator('div[role="dialog"], div[role="menu"], div[role="listbox"]')
+            .getByText(cleanTargetName, { exact: true })
+            .first();
           if (await pageIdentityOption.isVisible().catch(() => false)) {
             console.log(`[Playwright][Group] 🎯 Bấm chuyển sang danh tính Trang "${cleanTargetName}"...`);
             await pageIdentityOption.click({ force: true }).catch(async () => {
@@ -6155,10 +6270,9 @@ app.post('/api/post-facebook-group', async (req, res) => {
             await page.waitForTimeout(2000);
             identityPopupOpened = (await page.locator('div[role="dialog"]').count().catch(() => 0)) > dialogCountBefore;
 
-            const escProfile = targetProfileName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const profileRegex = new RegExp(escProfile, 'i');
-            const profileOption = page.locator('div[role="dialog"] div[role="button"], div[role="dialog"] div[role="option"], div[role="dialog"] span')
-              .filter({ hasText: profileRegex }).first();
+            // Khớp đúng tên trên phần tử chữ (không dùng khung chứa nhiều danh tính) để không chọn nhầm.
+            const profileOption = page.locator('div[role="dialog"]')
+              .getByText(targetProfileName, { exact: true }).last();
             if (await profileOption.isVisible().catch(() => false)) {
               console.log(`[Playwright][Group] 🎯 Click chọn option "${targetProfileName}" trong Modal menu...`);
               await profileOption.click({ force: true }).catch(() => {});
@@ -6200,6 +6314,34 @@ app.post('/api/post-facebook-group', async (req, res) => {
     }
 
     await debugShot(page, 'after_modal_identity_check');
+
+    // Chế độ kiểm tra danh tính an toàn: chỉ mở Composer và xác nhận đúng Page đang được
+    // Facebook hiển thị, tuyệt đối không nhập nội dung hay bấm Đăng. Dùng để kiểm tra từng via
+    // của cùng một Page trước khi giao bài thật cho connection đó.
+    if (req.body.identityCheckOnly === true) {
+      const expectedIdentity = effectivePageName
+        .replace(/^[^\w\s\u00C0-\u024F\u1E00-\u1EFF]+/, '')
+        .replace(/\s*\([^)]*\)\s*$/, '')
+        .trim();
+      const finalModalText = await dialog.first().innerText().catch(() => '');
+      const identityMatched = isPersonal
+        || (expectedIdentity && finalModalText.toLowerCase().includes(expectedIdentity.toLowerCase()));
+
+      if (!identityMatched) {
+        throw new Error(`Kiểm tra danh tính thất bại: Modal không hiển thị Page "${expectedIdentity}". Đã dừng trước khi đăng.`);
+      }
+
+      console.log(`[Playwright][Group] ✅ Identity check thành công: Modal đang hiển thị "${expectedIdentity}". Không bấm Đăng.`);
+      return res.json({
+        success: true,
+        identityCheckOnly: true,
+        identityMatched: true,
+        pageName: expectedIdentity,
+        targetGroupId,
+        message: `Đã xác nhận Page "${expectedIdentity}" có thể mở Composer trong Group; chưa đăng bài.`
+      });
+    }
+
       if (isAnonReq) {
         console.log('[Playwright][Group] 🕵️ Yêu cầu Đăng ẩn danh: Đang tìm công tắc hoặc menu chọn "Đăng ẩn danh"...');
 
@@ -6478,6 +6620,7 @@ app.post('/api/post-facebook-group', async (req, res) => {
       console.log('[Playwright][Group] ⏳ Nút "Đăng" đã được bấm. Đang chờ Facebook xử lý và đóng Modal...');
       await page.waitForTimeout(2000);
       await assertNoFacebookSpamBlock(page, postQueueId, 'Group: sau khi bấm Đăng');
+      await assertNoFacebookPageIdentityCheckpoint(page, postQueueId, 'Group: sau khi bấm Đăng');
       await page.waitForTimeout(3000);
       await dialog.first().waitFor({ state: 'hidden', timeout: 15000 }).catch(() => { });
     } else {
@@ -6497,6 +6640,7 @@ app.post('/api/post-facebook-group', async (req, res) => {
         }
       }
       await assertNoFacebookSpamBlock(page, postQueueId, 'Group: sau khi bấm Đăng');
+      await assertNoFacebookPageIdentityCheckpoint(page, postQueueId, 'Group: sau khi bấm Đăng');
       // Chờ modal đóng thay vì ngủ cố định 10s — timeout 25s giữ nguyên tổng thời gian chờ tối đa như trước (10s + 15s).
       await dialog.first().waitFor({ state: 'hidden', timeout: 25000 }).catch(() => { });
     }
@@ -6516,6 +6660,7 @@ app.post('/api/post-facebook-group', async (req, res) => {
         });
         await page.waitForTimeout(2000);
         await assertNoFacebookSpamBlock(page, postQueueId, 'Group: sau khi bấm lại Đăng');
+        await assertNoFacebookPageIdentityCheckpoint(page, postQueueId, 'Group: sau khi bấm lại Đăng');
         await dialog.first().waitFor({ state: 'hidden', timeout: 15000 }).catch(() => { });
       }
     }
@@ -8585,7 +8730,8 @@ async function scrapeContentHandler(req, res) {
     let releaseContext = null;
     try {
       // Context từ browserPool (chung process Chromium) thay vì chromium.launch() riêng mỗi request.
-      const acquired = await browserPool.acquireContext({
+      // acquireScrapeContext: pool bận quá 10s thì tự mở Chromium riêng (acquireContext trả null → TypeError)
+      const acquired = await browserPool.acquireScrapeContext({
         userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       });
       releaseContext = acquired.release;
@@ -8604,6 +8750,7 @@ async function scrapeContentHandler(req, res) {
 
       let items = [];
       let knownThreadsVideoUrls = [];
+      let threadsStats = null;
 
       if (keywords.length > 0) {
         console.log(`[Threads] 🔍 Phát hiện ${keywords.length} từ khóa cào: ${keywords.join(', ')}`);
@@ -8804,6 +8951,7 @@ async function scrapeContentHandler(req, res) {
           }
         }
 
+        threadsStats = extractThreadsStatsFromHtml(pageHtml, sourceUrl);
         const jsonThreadsCaption = extractThreadsDataFromHtml(pageHtml, sourceUrl);
         const jsonThreadsMedia = extractAllThreadsMediaFromHtml(pageHtml, sourceUrl);
         if (jsonThreadsMedia.photos.length > 0) {
@@ -9229,6 +9377,11 @@ async function scrapeContentHandler(req, res) {
           item.originalUrl = cleanUrl;
           dedupedItems.push(attachMediaMetadata(item, knownThreadsVideoUrls));
         }
+      }
+      if (threadsStats) {
+        const code = (sourceUrl.match(/\/(?:post|t)\/([^/?#]+)/) || [])[1];
+        const target = dedupedItems.find((it) => code && it.originalUrl.includes(code)) || (dedupedItems.length === 1 ? dedupedItems[0] : null);
+        if (target) Object.assign(target, threadsStats);
       }
       console.log(`[Threads] ✅ Cào được ${dedupedItems.length} bài!`);
       const threadsResult = { success: true, items: dedupedItems };
@@ -10152,6 +10305,12 @@ async function scrapeContentHandler(req, res) {
           if (msgCandidates.length === 0 && mainPostScope !== document.body) {
             msgCandidates = getCandidatesFromScope(document.body);
           }
+          // Bài chỉ có ảnh (không chữ) mở trong trang nhóm: chữ tìm được ở trên có thể là của BÀI KHÁC trong feed
+          // (vd bài quảng cáo bên dưới). Đã xác định được khung bài chứa ảnh thì chỉ nhận chữ nằm trong khung đó.
+          const postMediaAnchor = (postDialog || document).querySelector('a[href*="/photo"], a[href*="set=gm"], a[href*="set=pcb"], a[href*="set=p."]');
+          const postRoot = postDialog
+            || postMediaAnchor?.closest('div[role="article"]:not([aria-label*="Bình luận" i]), div[data-pagelet*="FeedUnit"]');
+          if (postRoot) msgCandidates = msgCandidates.filter((el) => postRoot.contains(el));
 
           // Trích xuất toàn bộ các dòng nội dung, giữ nguyên xuống dòng
           const textList = msgCandidates.map(el => {
@@ -10201,6 +10360,24 @@ async function scrapeContentHandler(req, res) {
             }
           }
 
+          // Tiêu đề trang / og:title của bài chỉ có ảnh thường chỉ là "(7) Tên page | Facebook"
+          // ("(7)" = số thông báo chưa đọc của nick) → không phải caption. Bỏ số thông báo, đuôi Facebook,
+          // tên page/tác giả ở đầu; còn lại quá ngắn thì coi như bài không có chữ.
+          const stripFbTitle = (raw) => cleanDomText(String(raw || '')).replace(/^\(\d+\+?\)\s*/, '').replace(/\s*[|\-–]\s*Facebook\s*$/i, '').trim();
+          // Tab chỉ có tên (nhóm/page/người) khi không có dấu ngăn "Tên - nội dung" → tên ngữ cảnh, không phải caption
+          const contextTitle = stripFbTitle(document.title);
+          const contextName = /\s[|\-–]\s/.test(contextTitle) ? '' : contextTitle.toLowerCase();
+          const titleAsCaption = (raw) => {
+            let t = stripFbTitle(raw);
+            for (const name of [String(author || '').trim().toLowerCase(), contextName]) {
+              if (!name) continue;
+              if (t.toLowerCase() === name) return '';
+              if (t.toLowerCase().startsWith(name)) t = t.slice(name.length).replace(/^\s*[-–|:·]\s*/, '').trim();
+            }
+            if (t.length <= 3 || t.toLowerCase() === 'facebook' || isNoiseText(t)) return '';
+            return t;
+          };
+
           let caption = '';
           if (bestCombinedText && bestCombinedText.length > 3 && !isNoiseText(bestCombinedText)) {
             caption = bestCombinedText;
@@ -10208,19 +10385,20 @@ async function scrapeContentHandler(req, res) {
             caption = textList[0];
           } else if (ogDesc && ogDesc.length > 3 && !isNoiseText(ogDesc)) {
             caption = ogDesc;
-          } else if (ogTitle && ogTitle.length > 3 && !isNoiseText(ogTitle)) {
-            caption = ogTitle;
+          } else if (titleAsCaption(ogTitle)) {
+            caption = titleAsCaption(ogTitle);
           }
 
           if (!caption || caption.toLowerCase() === 'facebook' || caption.toLowerCase() === 'bài viết facebook' || caption.toLowerCase() === 'video facebook' || isNoiseText(caption)) {
-            const cleanTitle = cleanDomText(document.title?.replace(/\s*\|\s*Facebook\s*$/i, '').trim() || '');
-            caption = (!cleanTitle || cleanTitle.toLowerCase() === 'facebook' || isNoiseText(cleanTitle)) ? '' : cleanTitle;
+            caption = titleAsCaption(document.title);
           }
 
-          return { caption, author, ogImage };
+          return { caption, author, ogImage, postRootFound: !!postRoot };
         });
 
-        if (!postData.caption || postData.caption.toLowerCase() === 'facebook' || postData.caption.toLowerCase() === 'bài viết facebook' || isFacebookObfuscatedOrGarbageText(postData.caption)) {
+        // Đã thấy đúng khung bài mà trong đó không có chữ → bài chỉ có ảnh/video, caption để trống.
+        // KHÔNG lục JSON ẩn của trang: trong đó là bài khác của nhóm/quảng cáo ("CHỈ TỪ $300 - MỞ LLC"…).
+        if (!postData.postRootFound && (!postData.caption || postData.caption.toLowerCase() === 'facebook' || postData.caption.toLowerCase() === 'bài viết facebook' || isFacebookObfuscatedOrGarbageText(postData.caption))) {
           try {
             const pageHtmlForCap = await page.content();
             const captionRegexes = [
@@ -11515,7 +11693,12 @@ async function extractVideoDirectly(url, options = {}) {
         if (ogDesc && ogDesc.trim().length > 3) {
           caption = ogDesc.trim();
         } else {
-          caption = document.title?.replace(/\s*\|\s*Facebook\s*$/i, '').trim() || 'Video Facebook';
+          // Bỏ số thông báo "(7)" và tên page ở đầu tiêu đề tab — chỉ còn tên page thì không phải caption
+          let t = (document.title || '').replace(/^\(\d+\+?\)\s*/, '').replace(/\s*[|\-–]\s*Facebook\s*$/i, '').trim();
+          const a = (author || '').trim().toLowerCase();
+          if (a && t.toLowerCase().startsWith(a)) t = t.slice(a.length).replace(/^\s*[-–|:·]\s*/, '').trim();
+          else if (!/\s[|\-–]\s/.test(t)) t = ''; // chỉ có tên nhóm/page → không phải caption
+          caption = t.length > 3 && t.toLowerCase() !== 'facebook' ? t : 'Video Facebook';
         }
         return { caption, author, ogImage };
       });

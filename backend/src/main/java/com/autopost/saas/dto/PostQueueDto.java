@@ -23,6 +23,7 @@ public class PostQueueDto {
     private String targetFanpageId;
     private String postType;
     private String targetGroupNames;
+    private String groupPublishMode;
     private String publishedPostUrl;
     private String errorMessage;
     private LocalDateTime scheduledAt;

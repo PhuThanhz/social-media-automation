@@ -11,6 +11,12 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import org.springframework.core.io.ByteArrayResource;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.Base64;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.security.Principal;
@@ -47,13 +53,19 @@ public class PageAvatarController {
                         && a.getAccessToken() != null && !a.getAccessToken().isBlank())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
         try {
-            var uri = URI.create(change.picture() == null ? "" : change.picture().strip());
-            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null ||
-                    uri.getUserInfo() != null || uri.toString().length() > 4096)
-                throw new IllegalArgumentException();
-            // Only Meta downloads the image. Never attach Page credentials to the image host.
+            String picture = change.picture() == null ? "" : change.picture().strip();
             var form = new LinkedMultiValueMap<String,String>();
-            form.set("picture", uri.toASCIIString());
+            if (picture.startsWith(JPEG_PREFIX)) {
+                String photoId = uploadPhoto(change.pageId(), page.getAccessToken(), picture);
+                if (photoId == null) return new Result("UNKNOWN", 0);
+                form.set("photo", photoId);
+            } else {
+                var uri = URI.create(picture);
+                if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null ||
+                        uri.getUserInfo() != null || picture.length() > 4096)
+                    throw new IllegalArgumentException();
+                form.set("picture", uri.toASCIIString());
+            }
             var headers = new HttpHeaders();
             headers.setBearerAuth(page.getAccessToken());
             headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
@@ -74,5 +86,39 @@ public class PageAvatarController {
         } catch (RestClientException unavailable) {
             return new Result("UNKNOWN", 0);
         }
+    }
+
+    private static final String JPEG_PREFIX = "data:image/jpeg;base64,";
+
+    private String uploadPhoto(String pageId, String token, String data) {
+        if (data.length() > 4_000_000) throw new IllegalArgumentException();
+        byte[] bytes = Base64.getDecoder().decode(data.substring(JPEG_PREFIX.length()));
+        try (var stream = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+            var readers = ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) throw new IllegalArgumentException();
+            var reader = readers.next();
+            try {
+                reader.setInput(stream);
+                if (!"JPEG".equalsIgnoreCase(reader.getFormatName()) || reader.getWidth(0) > 1024
+                        || reader.getWidth(0) != reader.getHeight(0)) throw new IllegalArgumentException();
+                reader.read(0);
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException invalid) {
+            throw new IllegalArgumentException(invalid);
+        }
+        var form = new LinkedMultiValueMap<String,Object>();
+        form.set("published", "false");
+        form.set("source", new ByteArrayResource(bytes) {
+            @Override public String getFilename() { return "avatar.jpg"; }
+        });
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        JsonNode response = graph.postForObject("https://graph.facebook.com/v24.0/" + pageId + "/photos",
+                new HttpEntity<>(form, headers), JsonNode.class);
+        String id = response == null ? "" : response.path("id").asText("");
+        return id.matches("[0-9]+") ? id : null;
     }
 }

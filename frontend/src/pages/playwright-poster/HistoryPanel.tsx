@@ -22,6 +22,9 @@ import {
   DownOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import { useQueryClient } from '@tanstack/react-query';
+import api from '../../config/axios';
+import { POSTING_WINDOW_QUERY_KEY } from '../../components/common/postingSchedule';
 import type { GroupStatItem, PendingPageBreakdownItem, PostQueue, SocialAccount } from './types';
 import { EMPTY_GROUP_STAT, PAGE_PALETTE, stripEmojiPrefix, detectPostMedia, queueDisplayTime, queueDayLabel, queueGroupKey, QUEUE_STATUS_LABEL, type PostMediaType } from './shared';
 import ExportPendingLinksModal from './ExportPendingLinksModal';
@@ -71,6 +74,17 @@ interface HistoryPanelProps {
 // Số kiểu Việt: 12.157
 const fmtNum = (n: number) => (n || 0).toLocaleString('vi-VN');
 
+const pendingScheduleLabel = (scheduledAt?: string, status?: string) => {
+  if (status === 'PROCESSING') return 'Đang đăng';
+  if (!scheduledAt) return 'Chưa xếp lịch';
+  const scheduled = dayjs(scheduledAt);
+  if (!scheduled.isValid()) return 'Chưa xếp lịch';
+  const now = dayjs();
+  if (scheduled.isSame(now, 'day')) return `Hôm nay ${scheduled.format('HH:mm')}`;
+  if (scheduled.isSame(now.add(1, 'day'), 'day')) return `Ngày mai ${scheduled.format('HH:mm')}`;
+  return scheduled.format('DD/MM HH:mm');
+};
+
 // Tab "Hàng đợi & lịch sử" của PlaywrightPoster; chỉ mount khi đang mở tab, state lọc/phân trang giữ ở cha
 export default function HistoryPanel({
   selectedRowKeys,
@@ -112,6 +126,23 @@ export default function HistoryPanel({
   setHistoryTablePage,
 }: HistoryPanelProps) {
   const { message, modal } = App.useApp();
+  const queryClient = useQueryClient();
+  const [prioritizingGroupId, setPrioritizingGroupId] = useState<string | null>(null);
+  const handlePrioritizeGroup = async (groupId: string, groupLabel?: string) => {
+    if (!groupId || prioritizingGroupId) return;
+    setPrioritizingGroupId(groupId);
+    try {
+      const res = await api.post('/queue/prioritize-group', { groupId });
+      message.success(res.data?.message || `Đã đưa nhóm ${groupLabel || groupId} lên làn ưu tiên!`);
+      queryClient.invalidateQueries({ queryKey: ['postQueue'] });
+      queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
+      queryClient.invalidateQueries({ queryKey: POSTING_WINDOW_QUERY_KEY });
+    } catch (err: any) {
+      message.error(err?.response?.data?.message || 'Không thể ưu tiên nhóm này');
+    } finally {
+      setPrioritizingGroupId(null);
+    }
+  };
   const [overviewTab, setOverviewTab] = useState<'GROUPS' | 'PAGES'>('GROUPS');
   const [showEmptyTargets, setShowEmptyTargets] = useState(false);
   // Nhóm không có hoạt động mà page thì có (VD: toàn bài "chỉ đăng page") → tự mở tab Fanpage, trừ khi người dùng đã tự chọn tab
@@ -141,7 +172,7 @@ export default function HistoryPanel({
       if (historyStatusFilter === 'PROCESSING') return p.status === 'PROCESSING';
       if (historyStatusFilter === 'PENDING') return p.status === 'PENDING';
       if (historyStatusFilter === 'PUBLISHED') return p.status === 'PUBLISHED';
-      if (historyStatusFilter === 'FAILED') return p.status === 'FAILED' || p.status === 'CANCELLED';
+      if (historyStatusFilter === 'FAILED') return p.status === 'FAILED';
       return true;
     });
 
@@ -595,6 +626,24 @@ export default function HistoryPanel({
               </div>
 
               <div className="ph-overview-actions">
+                {isGroups && historyGroupFilter !== 'ALL' && (groupStatsMap.get(historyGroupFilter)?.pendingCount || 0) > 0 && (
+                  <Popconfirm
+                    title="Đưa nhóm đang chọn lên làn ưu tiên (Fast-Lane)?"
+                    description="Toàn bộ bài chờ của nhóm này sẽ chạy ngay bằng các Via đồng quản trị luân phiên; nhóm khác tự nhường nhẹ ra sau."
+                    okText="Ưu tiên ngay"
+                    cancelText="Hủy"
+                    onConfirm={() => handlePrioritizeGroup(historyGroupFilter)}
+                  >
+                    <Button
+                      size="small"
+                      icon={<ThunderboltFilled />}
+                      loading={prioritizingGroupId === historyGroupFilter}
+                      className="border-amber-500/50 text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 font-semibold text-xs"
+                    >
+                      Ưu tiên nhóm này
+                    </Button>
+                  </Popconfirm>
+                )}
                 {hasSelection && (
                   <Button
                     size="small"
@@ -623,7 +672,8 @@ export default function HistoryPanel({
 
             {!overviewCollapsed && (() => {
               // Bảng số liệu từng nhóm/page: luôn đủ cột, nhóm có hoạt động lên đầu, số 0 để mờ
-              type TargetRow = { key: string; name: string; sub?: string; isAnon?: boolean; published: number; pending: number; failed: number; next: string; selected: boolean; onClick: () => void };
+              type PendingHoverItem = { id: React.Key; scheduledAt?: string; status?: string };
+              type TargetRow = { key: string; name: string; sub?: string; isAnon?: boolean; published: number; pending: number; failed: number; next: string; pendingItems: PendingHoverItem[]; selected: boolean; onClick: () => void };
               const rows: TargetRow[] = isGroups
                 ? groupAccountsWithId.map((g) => {
                   const stat = groupStatsMap.get(g.platformAccountId) || EMPTY_GROUP_STAT;
@@ -638,6 +688,11 @@ export default function HistoryPanel({
                     next: stat.pendingCount > 0 && stat.nextScheduledAt
                       ? `${dayjs(stat.nextScheduledAt).format('HH:mm')}${stat.todayFinishTimeText ? ` · xong ${stat.todayFinishTimeText}` : ''}`
                       : '',
+                    pendingItems: (stat._pendingDates || []).map((scheduledAt, index) => ({
+                      id: `${g.platformAccountId}-${index}`,
+                      scheduledAt,
+                      status: 'PENDING',
+                    })),
                     selected,
                     onClick: () => {
                       setHistoryGroupFilter(selected ? 'ALL' : g.platformAccountId);
@@ -647,6 +702,19 @@ export default function HistoryPanel({
                 })
                 : currentPendingDistribution.pagesList.map((p) => {
                   const selected = historyPageFilter === p.pageName;
+                  const pendingItems = filteredHistoryPosts
+                    .filter((post) =>
+                      (post.status === 'PENDING' || post.status === 'PROCESSING')
+                      && (resolvePosterIdentityName(post) || 'Chưa gán Page') === p.pageName
+                    )
+                    .sort((a, b) => {
+                      if (a.status === 'PROCESSING' && b.status !== 'PROCESSING') return -1;
+                      if (b.status === 'PROCESSING' && a.status !== 'PROCESSING') return 1;
+                      const aTime = a.scheduledAt ? dayjs(a.scheduledAt).valueOf() : Number.MAX_SAFE_INTEGER;
+                      const bTime = b.scheduledAt ? dayjs(b.scheduledAt).valueOf() : Number.MAX_SAFE_INTEGER;
+                      return aTime - bTime;
+                    })
+                    .map((post) => ({ id: post.id, scheduledAt: post.scheduledAt, status: post.status }));
                   return {
                     key: p.pageName,
                     name: p.pageName,
@@ -656,6 +724,7 @@ export default function HistoryPanel({
                     pending: p.count || 0,
                     failed: p.failedCount || 0,
                     next: p.count > 0 ? `${p.percent}% tải` : '',
+                    pendingItems,
                     selected,
                     onClick: () => setHistoryPageFilter(selected ? 'ALL' : p.pageName),
                   };
@@ -667,27 +736,95 @@ export default function HistoryPanel({
               const noun = isGroups ? 'nhóm' : 'page';
               return (
                 <>
-                  <div className="ph-tstats" role="table" aria-label={`Số liệu hôm nay theo ${noun}`}>
-                    <div className="ph-tstats-row is-head" role="row">
-                      <span role="columnheader">{isGroups ? 'Nhóm' : 'Page / Nick'}</span>
-                      <span role="columnheader">Đã đăng hôm nay</span>
-                      <span role="columnheader">Đang chờ</span>
-                      <span role="columnheader">Lỗi</span>
-                      <span role="columnheader">{isGroups ? 'Bài kế tiếp' : 'Phân bổ'}</span>
-                    </div>
-                    {visible.map((r) => (
-                      <button key={r.key} type="button" role="row" className={`ph-tstats-row${r.selected ? ' is-selected' : ''}`} onClick={r.onClick} title={r.selected ? 'Bấm để bỏ lọc' : `Chỉ xem bài của ${r.name}`}>
-                        <span className="ph-tstats-name" role="cell">
-                          <i className={r.failed > 0 ? 'is-error' : r.pending > 0 ? 'is-pending' : r.published > 0 ? 'is-ok' : ''} />
-                          <b>{r.name}</b>
-                          {r.sub && <em>{r.sub}</em>}
-                        </span>
-                        <span role="cell" className={r.published > 0 ? 'is-ok' : 'is-zero'}>{fmtNum(r.published)}</span>
-                        <span role="cell" className={r.pending > 0 ? 'is-pending' : 'is-zero'}>{fmtNum(r.pending)}</span>
-                        <span role="cell" className={r.failed > 0 ? 'is-error' : 'is-zero'}>{fmtNum(r.failed)}</span>
-                        <span role="cell" className={r.next ? '' : 'is-zero'}>{r.next || '—'}</span>
-                      </button>
-                    ))}
+                  <div className="ph-tcards" role="list" aria-label={`Số liệu hôm nay theo ${noun}`}>
+                    {visible.map((r) => {
+                      const shownPendingItems = r.pendingItems.slice(0, 8);
+                      const hiddenPendingCount = Math.max(0, r.pending - shownPendingItems.length);
+                      const firstSchedule = shownPendingItems[0]
+                        ? pendingScheduleLabel(shownPendingItems[0].scheduledAt, shownPendingItems[0].status)
+                        : null;
+                      return (
+                        <Tooltip
+                          key={r.key}
+                          placement="right"
+                          mouseEnterDelay={0.2}
+                          overlayClassName="ph-schedule-tooltip"
+                          title={(
+                            <div className="ph-schedule-tip">
+                              <div className="ph-schedule-tip-title">{r.name}</div>
+                              {r.pending > 0 ? (
+                                <>
+                                  <div className="ph-schedule-tip-meta">{fmtNum(r.pending)} bài đang chờ đăng</div>
+                                  <div className="ph-schedule-tip-list">
+                                    {shownPendingItems.map((item, index) => (
+                                      <div key={item.id}>
+                                        <span>{index + 1}.</span>
+                                        <b>{pendingScheduleLabel(item.scheduledAt, item.status)}</b>
+                                        {typeof item.id === 'number' && <em>#{item.id}</em>}
+                                      </div>
+                                    ))}
+                                    {hiddenPendingCount > 0 && <small>+{fmtNum(hiddenPendingCount)} bài khác</small>}
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="ph-schedule-tip-meta">Không có bài đang chờ</div>
+                              )}
+                              <div className="ph-schedule-tip-action">{r.selected ? 'Bấm để bỏ lọc' : `Bấm để lọc theo ${noun}`}</div>
+                            </div>
+                          )}
+                        >
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            className={`ph-tcard${r.selected ? ' is-selected' : ''}${r.pending === 0 && r.published === 0 && r.failed === 0 ? ' is-idle' : ''}`}
+                            onClick={r.onClick}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                r.onClick();
+                              }
+                            }}
+                            aria-label={`${r.name}, ${r.pending} bài đang chờ${firstSchedule ? `, bài kế tiếp ${firstSchedule}` : ''}. ${r.selected ? 'Bấm để bỏ lọc' : `Bấm để lọc theo ${noun}`}`}
+                          >
+                            <span className="ph-tcard-head">
+                              <i className={r.failed > 0 ? 'is-error' : r.pending > 0 ? 'is-pending' : r.published > 0 ? 'is-ok' : ''} />
+                              <b>{r.name}</b>
+                              {r.sub && <em>{r.sub}</em>}
+                            </span>
+                            <span className="ph-tcard-stats">
+                              <span className={r.published > 0 ? 'is-ok' : 'is-zero'}><strong>{fmtNum(r.published)}</strong><small>Đã đăng</small></span>
+                              <span className={r.pending > 0 ? 'is-pending' : 'is-zero'}><strong>{fmtNum(r.pending)}</strong><small>Đang chờ</small></span>
+                              <span className={r.failed > 0 ? 'is-error' : 'is-zero'}><strong>{fmtNum(r.failed)}</strong><small>Lỗi</small></span>
+                            </span>
+                            <span className={`ph-tcard-foot flex items-center justify-between gap-2${r.next ? '' : ' is-zero'}`}>
+                              <span className="truncate">
+                                {isGroups ? 'Kế tiếp: ' : 'Phân bổ: '}{r.next || '—'}
+                              </span>
+                              {isGroups && r.pending > 0 && (
+                                <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                                  <Popconfirm
+                                    title={`Ưu tiên chạy ngay ${fmtNum(r.pending)} bài nhóm "${r.name}"?`}
+                                    description="Đan xen đa Via chạy liên tục, các nhóm khác tự nhường nhẹ ra sau."
+                                    okText="Chạy ngay"
+                                    cancelText="Hủy"
+                                    onConfirm={() => handlePrioritizeGroup(r.key, r.name)}
+                                  >
+                                    <button
+                                      type="button"
+                                      disabled={prioritizingGroupId === r.key}
+                                      className="px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 cursor-pointer shrink-0 transition-colors"
+                                      title="Đẩy nhóm này lên làn ưu tiên (Fast-Lane)"
+                                    >
+                                      {prioritizingGroupId === r.key ? '...' : '⚡ Ưu tiên'}
+                                    </button>
+                                  </Popconfirm>
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                        </Tooltip>
+                      );
+                    })}
                   </div>
                   {rows.length > LIMIT && (
                     <button type="button" className="ph-tstats-more" onClick={() => setShowEmptyTargets((v) => !v)}>

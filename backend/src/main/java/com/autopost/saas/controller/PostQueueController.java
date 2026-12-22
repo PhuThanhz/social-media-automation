@@ -239,7 +239,7 @@ public class PostQueueController {
         for (Map<String, Object> m : list) statuses.add(String.valueOf(m.get("status")));
         String summary;
         if (statuses.contains("PUBLISHED")) summary = "PUBLISHED";
-        else if (statuses.stream().anyMatch(st -> List.of("PENDING", "PROCESSING", "PENDING_APPROVAL", "NEEDS_REVIEW").contains(st))) summary = "QUEUED";
+        else if (statuses.stream().anyMatch(st -> List.of("PENDING", "PROCESSING", "PENDING_APPROVAL", "NEEDS_REVIEW", "META_SCHEDULING", "META_SCHEDULED").contains(st))) summary = "QUEUED";
         else if (!list.isEmpty()) summary = "FAILED_ONLY";
         else if (!inbox.isEmpty()) summary = "INBOX_ONLY";
         else summary = "NOT_FOUND";
@@ -262,6 +262,7 @@ public class PostQueueController {
             m.put("targetName", "PERSONAL_PROFILE".equals(pid) ? "Trang cá nhân" : pageNames.get(pid));
         }
         m.put("targetGroupNames", p.getTargetGroupNames());
+        m.put("groupPublishMode", p.getGroupPublishMode());
         m.put("scheduledAt", p.getScheduledAt());
         m.put("publishedAt", p.getPublishedAt());
         m.put("publishedPostUrl", p.getPublishedPostUrl());
@@ -327,6 +328,15 @@ public class PostQueueController {
         String url = requestBody.get("url");
         if (url == null || url.trim().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "URL không hợp lệ"));
+        }
+        if (com.autopost.saas.service.XPostScraper.statusId(url) != null) {
+            Map<String, Object> x = scraperService.fetchScrapedResponse(url.trim(), "WEBSITE_CRAWLER", 1, false, false);
+            List<?> xItems = x != null && x.get("items") instanceof List<?> l ? l : List.of();
+            if (!Boolean.TRUE.equals(x != null ? x.get("success") : null) || xItems.isEmpty()) {
+                return ResponseEntity.ok(Map.of("success", false, "message",
+                        x != null && x.get("error") != null ? String.valueOf(x.get("error")) : "Không cào được bài X"));
+            }
+            return ResponseEntity.ok(Map.of("success", true, "item", xItems.get(0)));
         }
         User user = null;
         try {
@@ -472,6 +482,7 @@ public class PostQueueController {
                 targetGroupNames = String.join(",", cleanedGroupNames);
             }
         }
+        String groupPublishMode = normalizeGroupPublishMode(requestBody.get("groupPublishMode"));
 
         @SuppressWarnings("unchecked")
         List<String> affiliateLinks = (List<String>) requestBody.get("affiliateLinks");
@@ -693,6 +704,7 @@ public class PostQueueController {
                         .backgroundPreset(itemBackgroundPreset)
                         .targetFanpageId(itemTargetFanpageId)
                         .targetGroupNames(itemTargetGroupNames)
+                        .groupPublishMode(groupPublishMode)
                         .affiliateLink(itemAffiliateLink)
                         .enableGroupComment(itemGroupCommentEnabled)
                         .scheduledAt(scheduledAtForItem)
@@ -726,6 +738,7 @@ public class PostQueueController {
                         if (itemTargetGroupNames != null) {
                             p.setTargetGroupNames(itemTargetGroupNames);
                         }
+                        p.setGroupPublishMode(groupPublishMode);
                         if (itemAffiliateLink != null && !itemAffiliateLink.isEmpty()) {
                             p.setAffiliateLink(itemAffiliateLink);
                         }
@@ -765,6 +778,7 @@ public class PostQueueController {
                     if (itemTargetGroupNames != null) {
                         p.setTargetGroupNames(itemTargetGroupNames);
                     }
+                    p.setGroupPublishMode(groupPublishMode);
                     if (itemAffiliateLink != null && !itemAffiliateLink.isEmpty()) {
                         p.setAffiliateLink(itemAffiliateLink);
                     }
@@ -1006,6 +1020,17 @@ public class PostQueueController {
         return "AT";
     }
 
+    /**
+     * Cách đưa bài từ Fanpage vào Group. Bản ghi cũ không có giá trị này vẫn giữ chế độ AUTO
+     * để không thay đổi hành vi của các lịch đã tạo trước khi có tính năng thử nghiệm.
+     */
+    static String normalizeGroupPublishMode(Object raw) {
+        if (raw == null) return null;
+        String value = raw.toString().trim().toUpperCase();
+        if ("DIRECT_POST".equals(value) || "SHARE_ORIGINAL_REEL".equals(value)) return value;
+        return null;
+    }
+
     /** Khung giờ đăng chung (VD 09:00–23:00) — ngoài khung scheduler không tự đăng bài theo lịch. */
     @GetMapping("/posting-window")
     public ResponseEntity<Map<String, Object>> getPostingWindow() {
@@ -1015,7 +1040,8 @@ public class PostQueueController {
                 "start", w.start().toString(),
                 "end", w.end().toString(),
                 "minGapSeconds", w.minGapSeconds(),
-                "maxPostsPerHourPerNick", postingWindowService.maxPostsPerHourPerNick()));
+                "maxPostsPerHourPerNick", postingWindowService.maxPostsPerHourPerNick(),
+                "nightGroups", postingWindowService.nightGroups()));
     }
 
     /** Lưu khung giờ; khi bật thì đưa ngay các bài đang hẹn ngoài khung vào trong khung. */
@@ -1039,6 +1065,10 @@ public class PostQueueController {
                 postingWindowService.saveMaxPostsPerHourPerNick(Integer.parseInt(body.get("maxPostsPerHourPerNick").toString()));
             }
             result.put("maxPostsPerHourPerNick", postingWindowService.maxPostsPerHourPerNick());
+            if (body.get("nightGroups") instanceof List<?> ng) {
+                postingWindowService.saveNightGroups(ng.stream().map(String::valueOf).toList());
+            }
+            result.put("nightGroups", postingWindowService.nightGroups());
             boolean rescheduleExisting = Boolean.parseBoolean(String.valueOf(body.get("rescheduleExisting")));
             if (saved.enabled() && rescheduleExisting) {
                 Map<String, Object> fitted = campaignScheduler.spreadEvenly((int) saved.minGapSeconds());
@@ -1055,6 +1085,80 @@ public class PostQueueController {
     @GetMapping("/window-plan")
     public ResponseEntity<Map<String, Object>> getWindowPlan() {
         return ResponseEntity.ok(campaignScheduler.windowPlanReport());
+    }
+
+    /** Trạng thái thời gian thực của bộ Auto-Pilot Điều Tiết Giao Thông (nhiệt độ từng Via, tự cứu Rate-Limit, điều tốc). */
+    @GetMapping("/traffic-autopilot")
+    public ResponseEntity<Map<String, Object>> getTrafficAutopilot(Authentication authentication) {
+        User user = resolveUser(authentication);
+        return ResponseEntity.ok(campaignScheduler.getTrafficAutopilotStatus(user.getId()));
+    }
+
+    /** Bật/tắt Auto-Pilot, chỉnh ngưỡng êm chống nóng máy hoặc kích hoạt quét điều tiết ngay (runNow=true). */
+    @PostMapping("/traffic-autopilot")
+    public ResponseEntity<Map<String, Object>> updateTrafficAutopilot(
+            @RequestBody(required = false) Map<String, Object> body,
+            Authentication authentication) {
+        try {
+            User user = resolveUser(authentication);
+            if (body != null) {
+                if (body.get("enabled") != null) {
+                    postingWindowService.saveTrafficAutopilotEnabled(Boolean.parseBoolean(body.get("enabled").toString()));
+                }
+                if (body.get("adaptivePacing") != null) {
+                    postingWindowService.saveAdaptivePacingEnabled(Boolean.parseBoolean(body.get("adaptivePacing").toString()));
+                }
+                if (body.get("safeHourlySoftCap") != null) {
+                    postingWindowService.saveSafeHourlySoftCap(Integer.parseInt(body.get("safeHourlySoftCap").toString()));
+                }
+                if (Boolean.parseBoolean(String.valueOf(body.get("runNow")))) {
+                    Map<String, Object> runRes = campaignScheduler.runTrafficAutopilotPass(user.getId(), true);
+                    Map<String, Object> out = new java.util.LinkedHashMap<>(campaignScheduler.getTrafficAutopilotStatus(user.getId()));
+                    out.put("runResult", runRes);
+                    return ResponseEntity.ok(out);
+                }
+            }
+            return ResponseEntity.ok(campaignScheduler.getTrafficAutopilotStatus(user.getId()));
+        } catch (Exception e) {
+            log.error("❌ Lỗi cập nhật traffic-autopilot: {}", e.getMessage(), e);
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    /** Đồng bộ tự động các kết nối Via đồng quản trị từ bảng facebook_page_accesses sang social_accounts. */
+    @PostMapping("/sync-coadmin-vias")
+    public ResponseEntity<Map<String, Object>> syncCoAdminVias(Authentication authentication) {
+        User user = resolveUser(authentication);
+        int created = postQueueService.syncCoAdminConnections(user.getId());
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "createdCount", created,
+                "message", created > 0
+                        ? "🔗 Đã tự động tạo thêm " + created + " kết nối Via đồng quản trị!"
+                        : "Tất cả Fanpage đang dùng đã có đủ kết nối Via đồng quản trị."));
+    }
+
+    /** Ưu tiên 1 chạm (Fast-Lane): dồn toàn bộ bài PENDING của 1 nhóm lên chạy ngay bằng đa Via luân phiên. */
+    @PostMapping("/prioritize-group")
+    public ResponseEntity<Map<String, Object>> prioritizeGroup(
+            @RequestBody Map<String, Object> body,
+            Authentication authentication) {
+        try {
+            User user = resolveUser(authentication);
+            String groupId = body.get("groupId") != null ? body.get("groupId").toString() : null;
+            Integer gapSeconds = null;
+            if (body.get("gapSeconds") != null) {
+                try { gapSeconds = Integer.parseInt(body.get("gapSeconds").toString()); } catch (NumberFormatException ignored) {}
+            }
+            Map<String, Object> result = campaignScheduler.prioritizeGroupFastLane(user.getId(), groupId, gapSeconds);
+            if (Boolean.FALSE.equals(result.get("success"))) {
+                return ResponseEntity.badRequest().body(result);
+            }
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            log.error("❌ Lỗi prioritize-group: {}", e.getMessage(), e);
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
+        }
     }
 
     /** Duyệt 1 đề xuất: chuyển các bài dư sang nick đích rồi xếp lại vào khung giờ. Body: {postIds, toTargetFanpageId}. */
@@ -1289,14 +1393,15 @@ public class PostQueueController {
         if (!"PENDING_APPROVAL".equals(post.getStatus())) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Bài này không ở trạng thái chờ duyệt"));
         }
-        // Giờ hẹn đăng được tính lúc cào (dựa trên thời điểm cào), nếu người duyệt xử lý muộn thì giờ
-        // đó có thể đã qua — dời lên 1 phút tới thay vì để bài kẹt mãi vì scheduler chỉ xét tương lai.
-        if (post.getScheduledAt() == null || post.getScheduledAt().isBefore(LocalDateTime.now())) {
-            post.setScheduledAt(LocalDateTime.now().plusMinutes(1));
-        }
-        post.setStatus("PENDING");
-        postQueueRepository.save(post);
-        return ResponseEntity.ok(Map.of("success", true, "item", post));
+        // Giờ hẹn đã qua thì dời lên 1 phút tới; ghi approvedAt để không bị hỏi duyệt lại (xem PostQueueService.approvePending).
+        PostQueue approved = postQueueService.approvePending(id);
+        // Không trả nguyên entity: campaign LAZY ngoài transaction → lỗi "Could not initialize proxy - no session" khi ghi JSON
+        Map<String, Object> item = new java.util.LinkedHashMap<>();
+        item.put("id", approved.getId());
+        item.put("status", approved.getStatus());
+        item.put("scheduledAt", approved.getScheduledAt());
+        item.put("approvedAt", approved.getApprovedAt());
+        return ResponseEntity.ok(Map.of("success", true, "item", item));
     }
 
     /** Từ chối 1 bài đang chờ duyệt — chuyển sang CANCELLED, không đăng. */
@@ -1309,8 +1414,7 @@ public class PostQueueController {
         if (!"PENDING_APPROVAL".equals(post.getStatus())) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Bài này không ở trạng thái chờ duyệt"));
         }
-        post.setStatus("CANCELLED");
-        postQueueRepository.save(post);
+        postQueueService.rejectPending(id);
         return ResponseEntity.ok(Map.of("success", true));
     }
 
@@ -1324,7 +1428,9 @@ public class PostQueueController {
         try {
             LocalDateTime newScheduledAt = LocalDateTime.parse(scheduledAtRaw);
             PostQueue updated = postQueueService.reschedulePost(id, newScheduledAt);
-            return ResponseEntity.ok(Map.of("success", true, "item", updated));
+            // Không trả nguyên entity: campaign là proxy lười → lỗi 500 khi ghi JSON dù giờ đã lưu
+            return ResponseEntity.ok(Map.of("success", true, "id", updated.getId(),
+                    "scheduledAt", String.valueOf(updated.getScheduledAt())));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
         } catch (IllegalStateException e) {
@@ -1638,6 +1744,87 @@ public class PostQueueController {
      *   2. Link bài đăng (Threads, TikTok, Instagram, Facebook) → Worker tự giải mã ra .mp4 → rồi đăng Story
      * Body: { connectionId, mediaUrl, mediaType? }
      */
+    /**
+     * Xếp Story hàng loạt vào hàng đợi: mỗi page × mỗi ảnh/video = 1 bài STORY.
+     * Body: { connectionIds:[..], mediaUrls:[..], startAt?: "yyyy-MM-ddTHH:mm[:ss]", gapMinutes?: n, affiliateLink? }
+     * Ảnh/video thứ i của 1 page đăng lúc startAt + i×gapMinutes. Page có token Graph → đăng qua Graph, còn lại qua cookie.
+     */
+    @PostMapping("/stories")
+    public ResponseEntity<Map<String, Object>> queueStories(@RequestBody Map<String, Object> body, Authentication auth) {
+        User user = resolveUser(auth);
+        List<Long> ids = new ArrayList<>();
+        if (body.get("connectionIds") instanceof List<?> raw) {
+            for (Object o : raw) {
+                try { ids.add(Long.parseLong(String.valueOf(o))); } catch (NumberFormatException ignored) { }
+            }
+        }
+        List<String> media = new ArrayList<>();
+        if (body.get("mediaUrls") instanceof List<?> raw) {
+            for (Object o : raw) {
+                String u = o == null ? "" : o.toString().trim();
+                if (!u.isEmpty()) media.add(u);
+            }
+        }
+        if (ids.isEmpty() || media.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Chọn ít nhất 1 page và 1 ảnh/video."));
+        }
+        if (media.size() > 30 || ids.size() > 300) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Tối đa 30 ảnh/video và 300 page mỗi lần."));
+        }
+        LocalDateTime start = LocalDateTime.now();
+        Object startRaw = body.get("startAt");
+        if (startRaw != null && !startRaw.toString().isBlank()) {
+            try {
+                start = LocalDateTime.parse(startRaw.toString().trim());
+            } catch (Exception e) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Giờ đăng không hợp lệ."));
+            }
+            if (start.isBefore(LocalDateTime.now())) start = LocalDateTime.now();
+        }
+        int gap = 0;
+        try { gap = Math.max(0, Math.min(24 * 60, Integer.parseInt(String.valueOf(body.getOrDefault("gapMinutes", 0))))); } catch (NumberFormatException ignored) { }
+        String affiliateLink = body.get("affiliateLink") != null && !body.get("affiliateLink").toString().isBlank()
+                ? body.get("affiliateLink").toString().trim() : null;
+
+        // Link CDN hết hạn sau vài ngày → lưu file về máy 1 lần cho mọi page trước khi xếp lịch.
+        String storyUploadsBase = ServletUriComponentsBuilder.fromCurrentContextPath().path("/uploads/").toUriString();
+        media.replaceAll(u -> com.autopost.saas.util.ExpiringMediaCache.persistIfExpiring(u, storyUploadsBase));
+
+        Campaign campaign = resolveQuickPostCampaign(user);
+        List<PostQueue> created = new ArrayList<>();
+        List<String> skipped = new ArrayList<>();
+        for (Long id : ids) {
+            SocialAccount acc = socialAccountRepository.findById(id).orElse(null);
+            if (acc == null || acc.getUser() == null || !user.getId().equals(acc.getUser().getId())
+                    || !"FACEBOOK_PAGE".equalsIgnoreCase(acc.getPlatform())) {
+                skipped.add(String.valueOf(id));
+                continue;
+            }
+            String target = acc.getPlatformAccountId() + ":" + acc.getAccountType() + ":" + acc.getId();
+            String name = acc.getPageName() != null ? acc.getPageName() : acc.getPlatformAccountId();
+            for (int i = 0; i < media.size(); i++) {
+                String url = media.get(i);
+                created.add(postQueueRepository.save(PostQueue.builder()
+                        .campaign(campaign)
+                        .title("Story: " + name)
+                        .content("")
+                        .originalUrl(url)
+                        .mediaUrls(url)
+                        .status("PENDING")
+                        .postType("STORY")
+                        .targetFanpageId(target)
+                        .affiliateLink(affiliateLink)
+                        .scheduledAt(start.plusMinutes((long) i * gap))
+                        .build()));
+            }
+        }
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "created", created.size(),
+                "skipped", skipped,
+                "message", "Đã xếp " + created.size() + " Story vào hàng đợi"));
+    }
+
     @PostMapping("/post-story")
     public ResponseEntity<Map<String, Object>> postStory(
             @RequestBody Map<String, Object> body,
@@ -1960,6 +2147,9 @@ public class PostQueueController {
                     ));
                 }
             }
+
+            resolvedMediaUrl = com.autopost.saas.util.ExpiringMediaCache.persistIfExpiring(resolvedMediaUrl,
+                    ServletUriComponentsBuilder.fromCurrentContextPath().path("/uploads/").toUriString());
 
             Object scheduledAtRaw = body.get("scheduledAt");
             boolean hasAt = scheduledAtRaw != null && !scheduledAtRaw.toString().trim().isEmpty();

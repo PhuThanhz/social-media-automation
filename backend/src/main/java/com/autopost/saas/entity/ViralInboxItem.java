@@ -8,7 +8,11 @@ import java.time.LocalDateTime;
 
 /** Bài mới do bộ quét tự động tìm được từ Kho Nguồn, chờ người dùng duyệt rồi tự đưa vào Hàng đợi. */
 @Entity
-@Table(name = "viral_inbox_items", indexes = @Index(name = "idx_viral_inbox_status", columnList = "status"))
+@Table(name = "viral_inbox_items", indexes = {
+        @Index(name = "idx_viral_inbox_status", columnList = "status"),
+        @Index(name = "idx_viral_inbox_status_found", columnList = "status, found_at"),
+        @Index(name = "idx_viral_inbox_found", columnList = "found_at")
+})
 @Getter
 @Setter
 @NoArgsConstructor

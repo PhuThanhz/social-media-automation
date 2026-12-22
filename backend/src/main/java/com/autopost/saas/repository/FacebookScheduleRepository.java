@@ -6,6 +6,6 @@ import java.util.List;
 import java.util.Optional;
 
 public interface FacebookScheduleRepository extends JpaRepository<FacebookSchedule, Long> {
-    List<FacebookSchedule> findTop100ByOwnerIdOrderByIdDesc(Long ownerId);
+    List<FacebookSchedule> findTop500ByOwnerIdOrderByIdDesc(Long ownerId);
     Optional<FacebookSchedule> findByIdAndOwnerId(Long id, Long ownerId);
 }

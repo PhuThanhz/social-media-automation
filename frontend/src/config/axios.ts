@@ -29,7 +29,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       const url = error.config?.url || '';
       // Chỉ đăng xuất khi phiên đăng nhập hệ thống hết hạn, không đăng xuất khi cookie MXH bên thứ 3 hết hạn
-      const isThirdPartyOperation = url.includes('/connections') || url.includes('/validate-cookie') || url.includes('/join-group');
+      const isThirdPartyOperation = url.includes('/validate-cookie') || url.includes('/join-group');
       if (!isThirdPartyOperation) {
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');

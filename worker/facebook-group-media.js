@@ -35,6 +35,19 @@ function cleanMediaUrls(urls) {
 }
 
 /**
+ * Queue đã xác định bài là VIDEO/REEL thì ảnh đi kèm thường chỉ là poster/thumbnail do
+ * scraper trả thêm cạnh MP4. Facebook có thể từ chối tổ hợp đó với lỗi
+ * "Missing or invalid image file". Khi có URL video nhận diện được, chỉ gửi video thật.
+ */
+function selectMediaUrlsForPostType(urls, postType) {
+  const cleaned = cleanMediaUrls(urls);
+  if (!/^(VIDEO|REEL)$/i.test(String(postType || '').trim())) return cleaned;
+
+  const videos = cleaned.filter(looksLikeVideoUrl);
+  return videos.length > 0 ? videos : cleaned;
+}
+
+/**
  * Chọn media tươi để thử lại khi CDN cũ hết hạn.
  *
  * Nếu queue ban đầu chỉ chứa video, kết quả cào lại cũng chỉ được phép trả video. Threads thường
@@ -64,5 +77,6 @@ module.exports = {
   isVideoCoverFrameUrl,
   looksLikeVideoUrl,
   isDefinitelyPartialByteRangeUrl,
+  selectMediaUrlsForPostType,
   selectFreshGroupMediaUrls,
 };

@@ -165,7 +165,15 @@ public class TelegramApi {
     }
 
     /** 1 ảnh/video để tải lên Telegram (xem trước). kind = "photo" | "video". */
-    public record Upload(String kind, byte[] data, String filename, String caption) {
+    /** width/height = 0 khi không biết; có thì Telegram hiện video đúng khung hình ngay. */
+    public record Upload(String kind, byte[] data, String filename, String caption, int width, int height) {
+        public Upload(String kind, byte[] data, String filename, String caption) {
+            this(kind, data, filename, caption, 0, 0);
+        }
+
+        boolean hasVideoSize() {
+            return "video".equals(kind) && width > 0 && height > 0;
+        }
     }
 
     /** Gửi 1 ảnh/video hoặc album 2–10 cái bằng multipart (file nằm trên máy, Telegram không tự tải được). */
@@ -180,6 +188,10 @@ public class TelegramApi {
             form.add(u.kind(), fileResource(u.data(), u.filename()));
             if (u.caption() != null) form.add("caption", u.caption());
             if ("video".equals(u.kind())) form.add("supports_streaming", "true");
+            if (u.hasVideoSize()) {
+                form.add("width", String.valueOf(u.width()));
+                form.add("height", String.valueOf(u.height()));
+            }
         } else {
             method = "sendMediaGroup";
             List<Map<String, Object>> media = new ArrayList<>();
@@ -190,6 +202,10 @@ public class TelegramApi {
                 m.put("media", "attach://f" + i);
                 if (u.caption() != null) m.put("caption", u.caption());
                 if ("video".equals(u.kind())) m.put("supports_streaming", true);
+                if (u.hasVideoSize()) {
+                    m.put("width", u.width());
+                    m.put("height", u.height());
+                }
                 media.add(m);
                 form.add("f" + i, fileResource(u.data(), u.filename()));
             }
@@ -216,6 +232,58 @@ public class TelegramApi {
         } catch (Exception e) {
             throw new TelegramException(0, "Telegram " + method + " lỗi: " + sanitize(e.getMessage(), token));
         }
+    }
+
+    /** Giới hạn caption ảnh của Bot API. */
+    public static final int MAX_CAPTION = 1024;
+
+    /** 1 ảnh (tải lên bằng multipart) + caption HTML + nút bấm; trả message_id. Sửa lại bằng editCaption. */
+    @SuppressWarnings("unchecked")
+    public Long sendPhotoId(String token, long chatId, byte[] data, String filename, String captionHtml, Object replyMarkup) {
+        MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+        form.add("chat_id", String.valueOf(chatId));
+        form.add("photo", fileResource(data, filename));
+        form.add("caption", truncateCaption(captionHtml));
+        form.add("parse_mode", "HTML");
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        try {
+            if (replyMarkup != null) form.add("reply_markup", new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(replyMarkup));
+            Map<String, Object> res = fileHttp.exchange(BASE + token + "/sendPhoto", HttpMethod.POST, new HttpEntity<>(form, headers),
+                    new ParameterizedTypeReference<Map<String, Object>>() {
+                    }).getBody();
+            if (res == null || !Boolean.TRUE.equals(res.get("ok"))) {
+                throw new TelegramException(0, "Telegram từ chối sendPhoto: " + (res != null ? res.get("description") : "null"));
+            }
+            return res.get("result") instanceof Map<?, ?> m && m.get("message_id") instanceof Number n ? n.longValue() : null;
+        } catch (HttpStatusCodeException e) {
+            throw new TelegramException(e.getStatusCode().value(), "Telegram sendPhoto HTTP " + e.getStatusCode().value()
+                    + ": " + sanitize(e.getResponseBodyAsString(), token));
+        } catch (TelegramException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new TelegramException(0, "Telegram sendPhoto lỗi: " + sanitize(e.getMessage(), token));
+        }
+    }
+
+    /** Sửa caption + nút của tin ảnh/video (editMessageText không dùng được cho tin có ảnh). */
+    public void editCaption(String token, long chatId, long messageId, String captionHtml, Object replyMarkup) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("chat_id", chatId);
+        body.put("message_id", messageId);
+        body.put("caption", truncateCaption(captionHtml));
+        body.put("parse_mode", "HTML");
+        body.put("reply_markup", replyMarkup != null ? replyMarkup : Map.of("inline_keyboard", List.of()));
+        try {
+            call(token, "editMessageCaption", body);
+        } catch (TelegramException e) {
+            if (e.getMessage() == null || !e.getMessage().contains("not modified")) throw e;
+        }
+    }
+
+    /** Telegram đếm 1024 ký tự SAU khi bỏ thẻ HTML — nơi gọi tự giữ chữ ngắn; chỉ chặn chuỗi quá dài bất thường. */
+    private static String truncateCaption(String html) {
+        return html != null && html.length() > 4000 ? html.substring(0, 3990) + "…" : html;
     }
 
     private static ByteArrayResource fileResource(byte[] data, String filename) {

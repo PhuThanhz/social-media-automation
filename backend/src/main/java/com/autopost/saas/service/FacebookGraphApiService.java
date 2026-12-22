@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.http.RequestEntity;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Đăng bài lên Fanpage Facebook qua Graph API chính thức (dùng Page Access Token),
@@ -33,7 +35,41 @@ public class FacebookGraphApiService {
     private String graphApiVersion;
 
     private static final int MAX_RETRIES = 2;
-    private static final List<Integer> RETRYABLE_ERROR_CODES = List.of(4, 17, 32); // rate-limit codes của Facebook
+    private static final List<Integer> RETRYABLE_ERROR_CODES = List.of(17, 32); // rate-limit theo user/page
+
+    /**
+     * Mã #4 "Application request limit reached" = hạn mức của CẢ app Meta (mọi page dùng chung). Thử lại ngay
+     * chỉ đốt thêm hạn mức → khi gặp thì nghỉ hẳn mọi lệnh Graph một lúc; các chỗ gọi tự lùi về cookie.
+     */
+    public static final int APP_RATE_LIMIT_CODE = 4;
+    private static final long APP_LIMIT_COOLDOWN_MS = 15 * 60 * 1000L;
+    private static volatile long appLimitUntil = 0L;
+
+    public static boolean isAppRateLimited() {
+        return System.currentTimeMillis() < appLimitUntil;
+    }
+
+    static void markAppRateLimited() {
+        long until = System.currentTimeMillis() + APP_LIMIT_COOLDOWN_MS;
+        if (until > appLimitUntil + 60_000L) {
+            log.warn("⏸️ [GraphAPI] App Meta chạm hạn mức (#4) → tạm ngưng gọi Graph {} phút", APP_LIMIT_COOLDOWN_MS / 60000);
+        }
+        appLimitUntil = until;
+    }
+
+    static void clearAppRateLimitForTest() {
+        appLimitUntil = 0L;
+    }
+
+    private static GraphApiException appLimitedException() {
+        long mins = Math.max(1, (appLimitUntil - System.currentTimeMillis() + 59_999) / 60_000);
+        return new GraphApiException("(#4) Application request limit reached — đang tạm ngưng gọi Graph thêm ~" + mins + " phút",
+                APP_RATE_LIMIT_CODE, -1, null);
+    }
+
+    private static boolean bodyHasAppLimit(String body) {
+        return body != null && (body.contains("\"code\":4,") || body.contains("\"code\":4}"));
+    }
 
     // Feed cần chờ lâu hơn Story vì validation encoding trên Feed thường khắt khe/chậm hơn.
     private static final int FEED_VIDEO_POLL_MAX_ATTEMPTS = 25; // ~50s
@@ -79,11 +115,90 @@ public class FacebookGraphApiService {
         return post(base() + "/" + postId + "/comments", body);
     }
 
+    /**
+     * Lấy permalink thật của object Facebook vừa đăng (feed post, photo hoặc video/reel).
+     * Không đoán URL từ ID vì video ID và feed post ID có thể khác nhau; permalink_url do
+     * Graph trả về mới là link mà UI nên mở.
+     */
+    public String getPublishedPermalink(String objectId, String pageAccessToken) {
+        if (objectId == null || objectId.isBlank() || pageAccessToken == null || pageAccessToken.isBlank()) return null;
+        String cleanObjectId = objectId.trim();
+
+        // Query field chung trước. is_published không tồn tại trên video/reel, còn
+        // post_id không tồn tại trên feed post; chỉ một field không hợp lệ cũng làm
+        // Graph từ chối toàn bộ request dù object vẫn có permalink hợp lệ.
+        try {
+            Map<String, Object> resp = getGraphFields(cleanObjectId, "permalink_url", pageAccessToken);
+            Object permalink = resp == null ? null : resp.get("permalink_url");
+            if (permalink != null && !permalink.toString().isBlank()) {
+                return normalizeFacebookPermalink(permalink.toString());
+            }
+        } catch (Exception ignored) {
+            // Photo ID ngắn có thể chỉ tra được bằng PageID_PostID; thử các fallback dưới.
+        }
+
+        // Một số photo/video object cho biết post_id thật của bài trên tường.
+        try {
+            Map<String, Object> postIdResp = getGraphFields(cleanObjectId, "post_id", pageAccessToken);
+            Object postId = postIdResp == null ? null : postIdResp.get("post_id");
+            if (postId != null && !postId.toString().isBlank() && !postId.toString().equals(cleanObjectId)) {
+                Map<String, Object> postResp = getGraphFields(postId.toString(), "permalink_url", pageAccessToken);
+                if (postResp != null && postResp.get("permalink_url") != null) {
+                    return normalizeFacebookPermalink(postResp.get("permalink_url").toString());
+                }
+            }
+        } catch (Exception ignored) {
+            // Feed post không có field post_id; tiếp tục thử composite ID.
+        }
+
+        // Graph đôi khi trả về ID ảnh ngắn. Object đó chỉ tra được bằng
+        // composite ID PageID_PostID, nên lấy Page ID từ chính Page token rồi thử lại.
+        if (!cleanObjectId.contains("_")) {
+            try {
+                Map<String, Object> me = getGraphFields("me", "id", pageAccessToken);
+                Object pageId = me == null ? null : me.get("id");
+                if (pageId != null && !pageId.toString().isBlank()) {
+                    Map<String, Object> composite = getGraphFields(
+                            pageId + "_" + cleanObjectId, "permalink_url", pageAccessToken);
+                    if (composite != null && composite.get("permalink_url") != null) {
+                        return normalizeFacebookPermalink(composite.get("permalink_url").toString());
+                    }
+                }
+            } catch (Exception ignored) {
+                // Không có permalink thật thì caller sẽ dùng URL object làm fallback cuối.
+            }
+        }
+
+        log.warn("⚠️ Không lấy được permalink cho Graph object {}", cleanObjectId);
+        return null;
+    }
+
+    private Map<String, Object> getGraphFields(String objectId, String fields, String pageAccessToken) {
+        String url = base() + "/" + URLEncoder.encode(objectId, StandardCharsets.UTF_8)
+                + "?fields=" + URLEncoder.encode(fields, StandardCharsets.UTF_8)
+                + "&access_token=" + URLEncoder.encode(pageAccessToken, StandardCharsets.UTF_8);
+        return restTemplate.getForObject(url, Map.class);
+    }
+
+    static String normalizeFacebookPermalink(String permalink) {
+        if (permalink == null || permalink.isBlank()) return null;
+        String value = permalink.trim();
+        if (value.startsWith("https://") || value.startsWith("http://")) return value;
+        if (value.startsWith("//")) return "https:" + value;
+        if (value.startsWith("/")) return "https://www.facebook.com" + value;
+        return "https://www.facebook.com/" + value;
+    }
+
     public Map<String, Object> publishPhoto(String pageId, String pageAccessToken, String message, String imageUrl) {
         return publishPhoto(pageId, pageAccessToken, message, imageUrl, null);
     }
 
     public Map<String, Object> publishPhoto(String pageId, String pageAccessToken, String message, String imageUrl, Long scheduledPublishTime) {
+        // Ảnh trên máy (uploads/, localhost): Facebook không tải được link → gửi file lên rồi đăng kèm bài.
+        if (isLocalMedia(imageUrl) && (scheduledPublishTime == null || scheduledPublishTime <= 0)) {
+            return publishAlbum(pageId, pageAccessToken, message,
+                    List.of(uploadLocalPhoto(pageId, pageAccessToken, imageUrl)));
+        }
         Map<String, String> body = new HashMap<>();
         body.put("url", imageUrl);
         body.put("caption", message);
@@ -185,14 +300,60 @@ public class FacebookGraphApiService {
     }
 
     public Map<String, Object> publishVideoToGroup(String groupId, String pageAccessToken, String message, String videoUrl) {
-        if (videoUrl != null && (videoUrl.contains("localhost") || videoUrl.startsWith("/") || videoUrl.contains("127.0.0.1"))) {
+        if (needsBinaryVideoUpload(videoUrl)) {
             return uploadVideoBinary(groupId, pageAccessToken, message, videoUrl, null);
         }
         MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
         body.add("file_url", videoUrl);
         body.add("description", message);
         body.add("access_token", pageAccessToken);
-        return postForm("https://graph-video.facebook.com/" + graphApiVersion + "/" + groupId + "/videos", body);
+        try {
+            return postForm("https://graph-video.facebook.com/" + graphApiVersion + "/" + groupId + "/videos", body);
+        } catch (GraphApiException ge) {
+            if (ge.getCode() != VIDEO_FETCH_FAILED_CODE) throw ge;
+            log.warn("⚠️ Facebook không tự tải được video từ link ([389]) → tải về máy rồi gửi file lên Group {}", groupId);
+            return uploadVideoBinary(groupId, pageAccessToken, message, videoUrl, null);
+        }
+    }
+
+    /** [389] "Unable to fetch video file from URL": Facebook không tự tải được file_url. */
+    static final int VIDEO_FETCH_FAILED_CODE = 389;
+    /** Tiền tố lỗi khi CHÍNH MÁY MÌNH không tải được video (link hết hạn…) → bên gọi lấy lại link mới từ bài gốc. */
+    public static final String VIDEO_DOWNLOAD_FAILED = "Không tải được video từ link: ";
+
+    /**
+     * Link phải tải về máy rồi gửi file lên thay vì đưa file_url cho Facebook tự tải:
+     * file trên máy / localhost, và link CDN của Meta (fbcdn.net, cdninstagram.com — video Instagram/Threads/Facebook):
+     * Facebook trả [389] "Unable to fetch video file from URL" với các link này.
+     */
+    static boolean needsBinaryVideoUpload(String videoUrl) {
+        if (videoUrl == null) return false;
+        String u = videoUrl.trim().toLowerCase();
+        if (u.startsWith("/") || u.contains("localhost") || u.contains("127.0.0.1")) return true;
+        if (!u.startsWith("http")) return false;
+        String host;
+        try {
+            host = URI.create(videoUrl.trim()).getHost();
+        } catch (Exception e) {
+            return false;
+        }
+        if (host == null) return false;
+        host = host.toLowerCase();
+        return host.endsWith(".fbcdn.net") || host.endsWith(".cdninstagram.com");
+    }
+
+    /** Tải video về bytes với header giống trình duyệt (CDN Meta chặn client lạ). URI.create giữ nguyên chữ ký %XX của link. */
+    private byte[] downloadVideoBytes(String videoUrlOrPath) throws Exception {
+        if (!videoUrlOrPath.trim().toLowerCase().startsWith("http")) {
+            return java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(videoUrlOrPath.trim()));
+        }
+        HttpHeaders dlHeaders = new HttpHeaders();
+        dlHeaders.set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36");
+        dlHeaders.set("Accept", "*/*");
+        if (needsBinaryVideoUpload(videoUrlOrPath)) dlHeaders.set("Referer", "https://www.instagram.com/");
+        org.springframework.http.ResponseEntity<byte[]> dlResp = restTemplate.exchange(
+                URI.create(videoUrlOrPath.trim()), org.springframework.http.HttpMethod.GET, new HttpEntity<>(dlHeaders), byte[].class);
+        return dlResp.getBody();
     }
 
     public Map<String, Object> publishVideo(String pageId, String pageAccessToken, String message, String videoUrl) {
@@ -200,7 +361,7 @@ public class FacebookGraphApiService {
     }
 
     public Map<String, Object> publishVideo(String pageId, String pageAccessToken, String message, String videoUrl, Long scheduledPublishTime) {
-        if (videoUrl != null && (videoUrl.contains("localhost") || videoUrl.startsWith("/") || videoUrl.contains("127.0.0.1"))) {
+        if (needsBinaryVideoUpload(videoUrl)) {
             return uploadVideoBinary(pageId, pageAccessToken, message, videoUrl, scheduledPublishTime);
         }
         MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
@@ -211,7 +372,14 @@ public class FacebookGraphApiService {
             body.add("published", "false");
             body.add("scheduled_publish_time", String.valueOf(scheduledPublishTime));
         }
-        Map<String, Object> resp = postForm("https://graph-video.facebook.com/" + graphApiVersion + "/" + pageId + "/videos", body);
+        Map<String, Object> resp;
+        try {
+            resp = postForm("https://graph-video.facebook.com/" + graphApiVersion + "/" + pageId + "/videos", body);
+        } catch (GraphApiException ge) {
+            if (ge.getCode() != VIDEO_FETCH_FAILED_CODE) throw ge;
+            log.warn("⚠️ Facebook không tự tải được video từ link ([389]) → tải về máy rồi gửi file lên page {}", pageId);
+            return uploadVideoBinary(pageId, pageAccessToken, message, videoUrl, scheduledPublishTime);
+        }
         confirmVideoEncodedOrThrow(resp, pageAccessToken);
         return resp;
     }
@@ -274,12 +442,13 @@ public class FacebookGraphApiService {
         try {
             log.info("📤 Đang upload file binary Video MP4 trực tiếp lên Facebook Graph Video API...");
             byte[] bytes;
-            if (videoUrlOrPath.startsWith("http")) {
-                bytes = restTemplate.getForObject(videoUrlOrPath, byte[].class);
-            } else {
-                bytes = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(videoUrlOrPath));
+            try {
+                bytes = downloadVideoBytes(videoUrlOrPath);
+            } catch (Exception dlEx) {
+                throw new GraphApiException(VIDEO_DOWNLOAD_FAILED + dlEx.getMessage(), -1, -1, dlEx);
             }
-            if (bytes == null || bytes.length == 0) throw new RuntimeException("File video rỗng");
+            if (bytes == null || bytes.length == 0) throw new GraphApiException(VIDEO_DOWNLOAD_FAILED + "file rỗng", -1, -1, null);
+            log.info("📥 Đã tải video về máy: {} bytes", bytes.length);
 
             org.springframework.core.io.ByteArrayResource contentsAsResource = new org.springframework.core.io.ByteArrayResource(bytes) {
                 @Override
@@ -302,7 +471,12 @@ public class FacebookGraphApiService {
             HttpEntity<MultiValueMap<String, Object>> requestEntity = new HttpEntity<>(body, headers);
 
             String url = "https://graph-video.facebook.com/" + graphApiVersion + "/" + pageId + "/videos";
-            Map<String, Object> response = restTemplate.postForObject(url, requestEntity, Map.class);
+            Map<String, Object> response;
+            try {
+                response = restTemplate.postForObject(url, requestEntity, Map.class);
+            } catch (HttpStatusCodeException e) {
+                throw parseGraphError(e); // giữ mã lỗi thật (190 token, 10/200 quyền) để bên gọi quay về cookie
+            }
             log.info("📤 Đã upload xong file video lên Facebook, đang chờ Meta mã hóa: {}", response);
             confirmVideoEncodedOrThrow(response, pageAccessToken);
             return response;
@@ -316,12 +490,24 @@ public class FacebookGraphApiService {
 
     /** Upload 1 ảnh ở trạng thái chưa publish (published=false), dùng làm nguyên liệu cho đăng album nhiều ảnh. Trả về photo_id, null nếu upload lỗi. */
     public String uploadUnpublishedPhoto(String pageId, String pageAccessToken, String imageUrl) {
+        if (isLocalMedia(imageUrl)) return uploadLocalPhoto(pageId, pageAccessToken, imageUrl);
         Map<String, String> body = new HashMap<>();
         body.put("url", imageUrl);
         body.put("published", "false");
         body.put("access_token", pageAccessToken);
         Map<String, Object> response = post(base() + "/" + pageId + "/photos", body);
         return response != null && response.get("id") != null ? response.get("id").toString() : null;
+    }
+
+    /** Gửi file ảnh trên máy lên Facebook; giữ nguyên mã lỗi Graph (190/10/200) để bên gọi còn quay về cookie. */
+    private String uploadLocalPhoto(String pageId, String pageAccessToken, String imageUrl) {
+        try {
+            return uploadUnpublishedPhotoBinary(pageId, pageAccessToken, imageUrl);
+        } catch (GraphApiException ge) {
+            throw ge;
+        } catch (Exception e) {
+            throw new GraphApiException("Không gửi được ảnh trên máy lên Facebook: " + e.getMessage(), -1, -1, e);
+        }
     }
 
     /** Đăng 1 bài feed đính kèm nhiều ảnh đã upload unpublished trước đó (flow album chính thức của Graph API). */
@@ -347,6 +533,7 @@ public class FacebookGraphApiService {
      */
     @SuppressWarnings("unchecked")
     public Map<String, Object> debugToken(String tokenToInspect) {
+        if (isAppRateLimited()) return Map.of();
         try {
             String url = base() + "/debug_token?input_token=" + tokenToInspect + "&access_token=" + tokenToInspect;
             Map<String, Object> resp = restTemplate.getForObject(url, Map.class);
@@ -354,6 +541,7 @@ public class FacebookGraphApiService {
                 return (Map<String, Object>) resp.get("data");
             }
         } catch (Exception e) {
+            if (e instanceof HttpStatusCodeException he && bodyHasAppLimit(he.getResponseBodyAsString())) markAppRateLimited();
             log.warn("⚠️ Không kiểm tra được trạng thái token (có thể đã hết hạn/thu hồi): {}", e.getMessage());
         }
         return Map.of();
@@ -369,7 +557,9 @@ public class FacebookGraphApiService {
     public Map<String, Object> getPostInsights(String fbPostId, String pageAccessToken) {
         Map<String, Object> result = new HashMap<>();
         try {
-            String metrics = "post_impressions,post_impressions_unique,post_engaged_users";
+            // Meta đã bỏ post_impressions / post_impressions_unique / post_engaged_users (2025) → dùng chỉ số "lượt xem" mới,
+            // và vẫn trả thêm tên cũ để chỗ đang đọc không vỡ.
+            String metrics = "post_media_view,post_total_media_view_unique,post_clicks";
             String insightsUrl = base() + "/" + fbPostId + "/insights?metric=" + metrics + "&access_token=" + pageAccessToken;
             Map<String, Object> insightsResp = restTemplate.getForObject(insightsUrl, Map.class);
             if (insightsResp != null && insightsResp.get("data") instanceof List) {
@@ -379,7 +569,10 @@ public class FacebookGraphApiService {
                     String name = String.valueOf(metricMap.get("name"));
                     List<Object> values = (List<Object>) metricMap.get("values");
                     if (values != null && !values.isEmpty() && values.get(0) instanceof Map) {
-                        result.put(name, ((Map<String, Object>) values.get(0)).get("value"));
+                        Object v = ((Map<String, Object>) values.get(0)).get("value");
+                        result.put(name, v);
+                        if ("post_media_view".equals(name)) result.put("post_impressions", v);
+                        if ("post_total_media_view_unique".equals(name)) result.put("post_impressions_unique", v);
                     }
                 }
             }
@@ -441,27 +634,12 @@ public class FacebookGraphApiService {
             // ⚠️ QUAN TRỌNG: Meta CDN (fbcdn.net / instagram.fsgn*) TỪ CHỐI nếu dùng file_url trực tiếp
             // → Phải download về bytes trước rồi upload binary mới hoạt động!
             byte[] videoBytes;
-            if (videoUrl.startsWith("http")) {
-                try {
-                    // Download với headers giống browser để vượt qua CDN protection
-                    HttpHeaders dlHeaders = new HttpHeaders();
-                    dlHeaders.set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36");
-                    dlHeaders.set("Accept", "*/*");
-                    dlHeaders.set("Referer", "https://www.instagram.com/");
-                    org.springframework.http.ResponseEntity<byte[]> dlResp = restTemplate.exchange(
-                        videoUrl,
-                        org.springframework.http.HttpMethod.GET,
-                        new HttpEntity<>(dlHeaders),
-                        byte[].class
-                    );
-                    videoBytes = dlResp.getBody();
-                    log.info("📥 Đã download video: {} bytes", videoBytes != null ? videoBytes.length : 0);
-                } catch (Exception dlEx) {
-                    log.error("❌ Lỗi download video từ URL: {}", dlEx.getMessage());
-                    return Map.of("success", false, "error", "Không tải được video từ URL: " + dlEx.getMessage());
-                }
-            } else {
-                videoBytes = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(videoUrl));
+            try {
+                videoBytes = downloadVideoBytes(videoUrl);
+                log.info("📥 Đã download video: {} bytes", videoBytes != null ? videoBytes.length : 0);
+            } catch (Exception dlEx) {
+                log.error("❌ Lỗi download video từ URL: {}", dlEx.getMessage());
+                return Map.of("success", false, "error", "Không tải được video từ URL: " + dlEx.getMessage());
             }
             if (videoBytes == null || videoBytes.length == 0) {
                 return Map.of("success", false, "error", "File video rỗng hoặc không tải được");
@@ -521,6 +699,20 @@ public class FacebookGraphApiService {
      */
     @SuppressWarnings("unchecked")
     public Map<String, Object> publishPhotoStory(String pageId, String pageAccessToken, String photoUrl) {
+        // Ảnh trên máy (uploads/ của tool, localhost) Facebook không tải được → gửi thẳng file lên.
+        if (isLocalMedia(photoUrl)) {
+            try {
+                String photoId = uploadUnpublishedPhotoBinary(pageId, pageAccessToken, photoUrl);
+                MultiValueMap<String, String> storyBody = new LinkedMultiValueMap<>();
+                storyBody.add("photo_id", photoId);
+                storyBody.add("access_token", pageAccessToken);
+                Map<String, Object> storyResp = postForm(base() + "/" + pageId + "/photo_stories", storyBody);
+                return storyResp != null ? storyResp : Map.of("success", false, "error", "Graph API không trả kết quả Story");
+            } catch (Exception e) {
+                log.error("❌ Lỗi đăng Photo Story (file trên máy) lên Fanpage {}: {}", pageId, e.getMessage());
+                return Map.of("success", false, "error", e.getMessage());
+            }
+        }
         try {
             // Cách 1: Thử POST trực tiếp URL ảnh lên /{page_id}/photo_stories
             MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
@@ -563,6 +755,49 @@ public class FacebookGraphApiService {
 
 
 
+    static boolean isLocalMedia(String url) {
+        if (url == null) return false;
+        String u = url.trim().toLowerCase();
+        if (!u.startsWith("http")) return true;
+        return u.startsWith("http://localhost") || u.startsWith("http://127.0.0.1") || u.startsWith("https://localhost")
+                || u.startsWith("http://0.0.0.0") || u.startsWith("http://[::1]");
+    }
+
+    /** Tải ảnh (file trên máy hoặc link nội bộ) rồi upload nhị phân lên /{page}/photos ở chế độ chưa đăng → trả photo_id. */
+    @SuppressWarnings("unchecked")
+    private String uploadUnpublishedPhotoBinary(String pageId, String pageAccessToken, String photoUrl) throws Exception {
+        byte[] bytes;
+        if (photoUrl.trim().toLowerCase().startsWith("http")) {
+            bytes = restTemplate.getForObject(java.net.URI.create(photoUrl.trim()), byte[].class);
+        } else {
+            bytes = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(photoUrl.trim()));
+        }
+        if (bytes == null || bytes.length == 0) throw new IllegalStateException("Không đọc được file ảnh: " + photoUrl);
+        String name = photoUrl.contains("/") ? photoUrl.substring(photoUrl.lastIndexOf('/') + 1) : "story.jpg";
+        if (name.isBlank() || !name.contains(".")) name = "story.jpg";
+        final String fileName = name;
+        org.springframework.core.io.ByteArrayResource file = new org.springframework.core.io.ByteArrayResource(bytes) {
+            @Override
+            public String getFilename() {
+                return fileName;
+            }
+        };
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("source", file);
+        body.add("published", "false");
+        body.add("access_token", pageAccessToken);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        Map<String, Object> resp;
+        try {
+            resp = restTemplate.postForObject(base() + "/" + pageId + "/photos", new HttpEntity<>(body, headers), Map.class);
+        } catch (HttpStatusCodeException e) {
+            throw parseGraphError(e);
+        }
+        if (resp == null || resp.get("id") == null) throw new IllegalStateException("Upload ảnh Story không trả photo_id: " + resp);
+        return resp.get("id").toString();
+    }
+
     private Map<String, Object> post(String url, Map<String, String> body) {
         MultiValueMap<String, String> formBody = new LinkedMultiValueMap<>();
         body.forEach(formBody::add);
@@ -577,12 +812,14 @@ public class FacebookGraphApiService {
 
         int attempt = 0;
         while (true) {
+            if (isAppRateLimited()) throw appLimitedException();
             try {
                 Map<String, Object> response = restTemplate.postForObject(url, request, Map.class);
                 log.info("[GraphAPI] Response: {}", response);
                 return response;
             } catch (HttpStatusCodeException e) {
                 GraphApiException graphError = parseGraphError(e);
+                if (graphError.getCode() == APP_RATE_LIMIT_CODE) markAppRateLimited();
                 boolean retryable = e.getStatusCode().is5xxServerError()
                         || RETRYABLE_ERROR_CODES.contains(graphError.getCode());
                 if (retryable && attempt < MAX_RETRIES) {

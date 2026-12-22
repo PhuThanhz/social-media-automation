@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import './styles/tailwind-frozen-variants.css'
 import './styles/app-components-late.css'
+import './styles/ksvh-shell.css'
 import { initRuntime } from './config/runtime'
 import { isTauri } from './services/license.service'
 

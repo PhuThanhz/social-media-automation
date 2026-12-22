@@ -37,6 +37,22 @@ public class SocialAccountService {
         return repository.findByUserId(userId);
     }
 
+    /**
+     * Nick đang chuyển sang vai Page thì Facebook hiện tên Page ở /me, nên nick bị lưu nhầm tên Page và Page đó
+     * hiện ra như một Via. Trùng tên Page thì giữ tên nick cũ, không có thì đặt "Nick …" + 4 số cuối UID.
+     */
+    void fixViaNamedAfterPage(SocialAccount account) {
+        if (!"FACEBOOK_PROFILE".equals(account.getPlatform()) || account.getUser() == null) return;
+        java.util.Set<String> pageNames = repository.findByUserIdAndPlatform(account.getUser().getId(), "FACEBOOK_PAGE").stream()
+                .map(SocialAccount::getPageName).filter(java.util.Objects::nonNull)
+                .map(n -> n.trim().toLowerCase()).collect(java.util.stream.Collectors.toSet());
+        if (account.getPageName() == null || !pageNames.contains(account.getPageName().trim().toLowerCase())) return;
+        String oldName = account.getId() == null ? null : repository.findPageNameById(account.getId());
+        String uid = account.getPlatformAccountId() == null ? "" : account.getPlatformAccountId();
+        account.setPageName(oldName != null && !oldName.isBlank() && !pageNames.contains(oldName.trim().toLowerCase())
+                ? oldName : "Nick …" + uid.substring(Math.max(0, uid.length() - 4)));
+    }
+
     @SuppressWarnings("unchecked")
     @CacheEvict(value = "socialAccountsByUser", allEntries = true)
     public SocialAccount saveAccount(SocialAccount account) {
@@ -115,6 +131,7 @@ public class SocialAccountService {
             account.setPageName("FB Fanpage (" + account.getPlatformAccountId() + ")");
         }
 
+        fixViaNamedAfterPage(account);
         SocialAccount saved = repository.save(account);
 
         if ("FACEBOOK_PAGE".equals(saved.getPlatform())
@@ -142,6 +159,22 @@ public class SocialAccountService {
                             .firstSeenAt(java.time.LocalDateTime.now())
                             .build());
 
+            // Lưu kết nối KHÔNG phải bằng chứng quyền. Không được ghi đè kết quả quét thật (VERIFIED/DISCOVERED
+            // của worker), cũng không hồi sinh cặp đã bị quét thấy mất (NOT_SEEN) hay người dùng gỡ (NO_ACCESS):
+            // trước đây mỗi lần lưu lại đánh VERIFIED, nên kết nối sai (vd. Huỳnh Thạnh Phú ↔ Huỳnh Mỹ Duyên)
+            // tự "xác minh" mãi và syncCoAdminConnections còn tự sinh thêm kết nối rác từ đó.
+            if (access.getId() != null) {
+                String st = access.getVerificationStatus();
+                boolean revokedOrUnseen = "NO_ACCESS".equalsIgnoreCase(st) || "NOT_SEEN".equalsIgnoreCase(st);
+                if (revokedOrUnseen || PageAccessProofService.isScanConfirmed(access)) {
+                    if (!revokedOrUnseen && access.getSourceAccount() == null) {
+                        access.setSourceAccount(sourceAccount);
+                        facebookPageAccessRepository.save(access);
+                    }
+                    return;
+                }
+            }
+
             access.setSourceAccount(sourceAccount);
             if (pageName != null && !pageName.isBlank()) {
                 access.setPageName(pageName);
@@ -161,6 +194,39 @@ public class SocialAccountService {
         }
     }
 
+    /** Đánh dấu NO_ACCESS cho cặp (nick, page) của kết nối sắp xoá — trừ khi còn kết nối khác cùng nick + page. */
+    void revokePageAccessIfLastConnection(SocialAccount acc) {
+        if (!"FACEBOOK_PAGE".equals(acc.getPlatform()) || !"PERSONAL_COOKIE".equals(acc.getAccountType())) return;
+        if (acc.getUser() == null || acc.getPlatformAccountId() == null) return;
+        String cUser = extractCUser(acc.getAccessToken());
+        if (cUser == null || cUser.isBlank()) return;
+        String pageId = acc.getPlatformAccountId().trim();
+        boolean otherSamePair = repository.findByUserId(acc.getUser().getId()).stream()
+                .anyMatch(o -> !o.getId().equals(acc.getId())
+                        && "FACEBOOK_PAGE".equals(o.getPlatform())
+                        && pageId.equals(o.getPlatformAccountId() == null ? null : o.getPlatformAccountId().trim())
+                        && cUser.equals(extractCUser(o.getAccessToken())));
+        if (otherSamePair) return;
+        // source_account_id là NOT NULL: gắn bản ghi sang chính nick Via (FACEBOOK_PROFILE) để nó sống sót sau khi
+        // kết nối bị xoá. Trước đây setSourceAccount(null) làm hỏng cả giao dịch → nút Xoá kết nối Trang luôn lỗi 500.
+        SocialAccount viaProfile = repository.findByUserId(acc.getUser().getId()).stream()
+                .filter(o -> !o.getId().equals(acc.getId()))
+                .filter(o -> "FACEBOOK_PROFILE".equals(o.getPlatform()) || "PERSONAL_PROFILE_COOKIE".equals(o.getAccountType()))
+                .filter(o -> o.getId().equals(acc.getPostingIdentityAccountId())
+                        || cUser.equals(o.getPlatformAccountId() == null ? null : o.getPlatformAccountId().trim()))
+                .findFirst().orElse(null);
+        if (viaProfile == null) return; // không có chỗ gắn → để bước xoá theo source_account dọn bản ghi
+        facebookPageAccessRepository.findByUserIdAndPersonalProfileIdAndPageId(acc.getUser().getId(), cUser, pageId)
+                .ifPresent(access -> {
+                    access.setActive(false);
+                    access.setVerificationStatus("NO_ACCESS");
+                    access.setVerificationMessage("Người dùng đã xoá kết nối page này của nick — không tự tạo lại.");
+                    access.setSourceAccount(viaProfile);
+                    facebookPageAccessRepository.save(access);
+                    log.info("🚫 Gỡ ghi nhận nick c_user={} quản trị page {} (đã xoá kết nối #{})", cUser, pageId, acc.getId());
+                });
+    }
+
     public static String extractCUser(String cookieStr) {
         if (cookieStr == null || cookieStr.isBlank()) return null;
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:^|;\\s*)c_user=([^;\\s]+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(cookieStr);
@@ -170,6 +236,132 @@ public class SocialAccountService {
             val = val.substring(1, val.length() - 1);
         }
         return val;
+    }
+
+    /**
+     * Lưu thẳng, KHÔNG gộp theo (user, platform, platformAccountId) như saveAccount — dùng để tạo kết nối
+     * PAGE_TOKEN đứng cạnh kết nối cookie của cùng page mà không ghi đè cookie.
+     */
+    @CacheEvict(value = "socialAccountsByUser", allEntries = true)
+    public SocialAccount saveWithoutMerge(SocialAccount account) {
+        return repository.save(account);
+    }
+
+    /**
+     * Kết nối PAGE_TOKEN còn dùng được của cùng page với kết nối cookie này (cùng user). Đọc thẳng repository
+     * để không dính cache. null nếu không có / đã hết hạn.
+     */
+    public SocialAccount findUsableGraphSibling(SocialAccount cookieAccount) {
+        if (cookieAccount == null || cookieAccount.getPlatformAccountId() == null || cookieAccount.getUser() == null) return null;
+        Long userId = cookieAccount.getUser().getId();
+        String graphId = cookieAccount.getGraphPageId() != null && !cookieAccount.getGraphPageId().isBlank()
+                ? cookieAccount.getGraphPageId().trim() : cookieAccount.getPlatformAccountId().trim();
+        return repository.findByAccountTypeAndPlatformAccountId("PAGE_TOKEN", graphId).stream()
+                .filter(a -> a.getUser() != null && userId.equals(a.getUser().getId()))
+                .filter(a -> a.getAccessToken() != null && !a.getAccessToken().isBlank())
+                .filter(a -> !"EXPIRED".equalsIgnoreCase(a.getTokenStatus()))
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * Token Graph của page cookie, CHỈ khi ID Graph không bị gắn cho 2+ page cookie khác nhau (trùng tên) —
+     * dùng cho Story: page có token thì đăng Story qua Graph không cần bật công tắc "Graph API".
+     */
+    public SocialAccount findUnambiguousGraphSibling(SocialAccount cookieAccount) {
+        SocialAccount token = findUsableGraphSibling(cookieAccount);
+        if (token == null || cookieAccount.getGraphPageId() == null || cookieAccount.getGraphPageId().isBlank()) return token;
+        String gid = cookieAccount.getGraphPageId().trim();
+        long pages = repository.findByUserId(cookieAccount.getUser().getId()).stream()
+                .filter(a -> "PERSONAL_COOKIE".equalsIgnoreCase(a.getAccountType()))
+                .filter(a -> a.getGraphPageId() != null && gid.equals(a.getGraphPageId().trim()))
+                .map(a -> a.getPlatformAccountId() == null ? "" : a.getPlatformAccountId().trim())
+                .distinct().count();
+        return pages > 1 ? null : token;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher events;
+
+    /** Ghi nhận token Graph API có vấn đề: đánh dấu EXPIRED nếu token hỏng và báo cho bot Telegram. */
+    @CacheEvict(value = "socialAccountsByUser", allEntries = true)
+    public void reportGraphTokenProblem(SocialAccount tokenAcc, String kind, String detail) {
+        if (tokenAcc == null) return;
+        if ("EXPIRED".equals(kind)) {
+            tokenAcc.setTokenStatus("EXPIRED");
+            tokenAcc.setTokenCheckedAt(java.time.LocalDateTime.now());
+            repository.save(tokenAcc);
+        }
+        publishGraphTokenAlert(tokenAcc, kind, detail);
+    }
+
+    public void publishGraphTokenAlert(SocialAccount tokenAcc, String kind, String detail) {
+        if (events == null || tokenAcc == null) return;
+        try {
+            events.publishEvent(new GraphTokenAlertEvent(tokenAcc.getId(), tokenAcc.getPageName(),
+                    tokenAcc.getPlatformAccountId(), kind, detail));
+        } catch (Exception e) {
+            log.warn("[GraphToken] Không gửi được cảnh báo token page {}: {}", tokenAcc.getPageName(), e.getMessage());
+        }
+    }
+
+    /** Báo bot Telegram một lỗi cần người dùng xử lý (xem {@link AccountAlertEvent}). Không bao giờ ném lỗi. */
+    public void publishAccountAlert(SocialAccount acc, String kind, String detail, Long postId) {
+        if (events == null || acc == null || kind == null) return;
+        try {
+            String nick = extractCUser(acc.getAccessToken());
+            boolean perNick = "COOKIE_EXPIRED".equals(kind) || "CHECKPOINT".equals(kind) || "FB_RATE_LIMIT".equals(kind);
+            String key = perNick && nick != null && !nick.isBlank() ? "nick:" + nick
+                    : "page:" + (acc.getPlatformAccountId() != null ? acc.getPlatformAccountId() : String.valueOf(acc.getId()));
+            events.publishEvent(new AccountAlertEvent(acc.getId(), acc.getPageName(), kind, detail, postId, key));
+        } catch (Exception e) {
+            log.warn("[AccountAlert] Không gửi được cảnh báo {} cho {}: {}", kind, acc.getPageName(), e.getMessage());
+        }
+    }
+
+    /** Tạm dừng / chạy lại MỌI kết nối cookie của cùng 1 Trang (Facebook chặn theo Trang, đổi nick không giúp). */
+    @CacheEvict(value = "socialAccountsByUser", allEntries = true)
+    public List<String> setPagePaused(Long userId, Long accountId, boolean paused) {
+        SocialAccount target = repository.findById(accountId).orElseThrow(() -> new IllegalArgumentException("Không tìm thấy kết nối " + accountId));
+        if (target.getUser() == null || !target.getUser().getId().equals(userId)) {
+            throw new IllegalArgumentException("Kết nối " + accountId + " không thuộc tài khoản này");
+        }
+        List<String> names = new java.util.ArrayList<>();
+        for (SocialAccount acc : repository.findByUserId(userId)) {
+            boolean samePage = acc.getId().equals(accountId) || (target.getPlatformAccountId() != null
+                    && target.getPlatformAccountId().equals(acc.getPlatformAccountId())
+                    && "PERSONAL_COOKIE".equalsIgnoreCase(acc.getAccountType()));
+            if (!samePage) continue;
+            acc.setPaused(paused ? Boolean.TRUE : null);
+            repository.save(acc);
+            names.add((acc.getPageName() != null ? acc.getPageName() : String.valueOf(acc.getId())) + " #" + acc.getId());
+        }
+        log.info("{} Trang {}: {}", paused ? "⏸️ Tạm dừng" : "▶️ Tiếp tục", target.getPageName(), names);
+        return names;
+    }
+
+    /** Bật/tắt "đăng tường page qua Graph API" cho kết nối cookie của 1 page. Bật thì phải có PAGE_TOKEN cùng page. */
+    @CacheEvict(value = "socialAccountsByUser", allEntries = true)
+    public SocialAccount setGraphPosting(Long userId, Long accountId, boolean enabled) {
+        SocialAccount acc = repository.findByIdAndUserId(accountId, userId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy kết nối"));
+        if (!"PERSONAL_COOKIE".equalsIgnoreCase(acc.getAccountType()) || !"FACEBOOK_PAGE".equalsIgnoreCase(acc.getPlatform())) {
+            throw new IllegalArgumentException("Chỉ bật được cho kết nối Fanpage đang đăng bằng cookie");
+        }
+        if (enabled && findUsableGraphSibling(acc) == null) {
+            throw new IllegalArgumentException("Page này chưa có token Graph API còn hạn — vào \"Kết nối Graph API hàng loạt\" để thêm token trước");
+        }
+        if (enabled && acc.getGraphPageId() != null && !acc.getGraphPageId().isBlank() && acc.getUser() != null) {
+            // Cùng 1 page Graph mà nối vào 2+ page cookie khác nhau (khớp theo tên trùng) → không biết page nào đúng
+            long pages = repository.findByUserId(acc.getUser().getId()).stream()
+                    .filter(a -> acc.getGraphPageId().equals(a.getGraphPageId()))
+                    .map(SocialAccount::getPlatformAccountId).distinct().count();
+            if (pages > 1) {
+                throw new IllegalArgumentException("Token Graph của page này đang khớp với " + pages
+                        + " page cùng tên — chưa xác định được page nào đúng, chưa bật được");
+            }
+        }
+        acc.setGraphPosting(enabled);
+        return repository.save(acc);
     }
 
     /**
@@ -281,6 +473,14 @@ public class SocialAccountService {
                     });
         } catch (Exception e) {
             log.warn("Không thể gỡ tham chiếu GroupFlopConfig cho account {}: {}", id, e.getMessage());
+        }
+
+        // 2b. Người dùng xoá kết nối page của 1 nick → nick đó KHÔNG còn được coi là quản trị page này nữa,
+        // nếu không syncCoAdminConnections sẽ tự tạo lại kết nối ở chu kỳ sau (bản ghi VERIFIED cũ vẫn còn).
+        try {
+            repository.findById(id).ifPresent(this::revokePageAccessIfLastConnection);
+        } catch (Exception e) {
+            log.warn("Không thể gỡ quyền quản trị đã ghi nhận cho account {}: {}", id, e.getMessage());
         }
 
         // 3. Xóa các dữ liệu có ràng buộc khóa ngoại (Foreign Key) trỏ tới social_accounts

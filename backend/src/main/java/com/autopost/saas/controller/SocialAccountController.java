@@ -36,6 +36,7 @@ public class SocialAccountController {
     private final com.autopost.saas.service.PlaywrightHealthCheckService playwrightHealthCheckService;
     private final UserRepository userRepository;
     private final com.autopost.saas.service.GraphPageImportService graphPageImportService;
+    private final com.autopost.saas.service.PageAccessProofService pageAccessProofService;
     private final RestTemplate workerRestTemplate = PooledRestTemplateFactory.create(10000, 30000);
     /** Kết quả đã lưu của từng phiên đăng nhập Facebook — các lượt poll sau SUCCESS không lưu lại DB lần nữa. */
     private final Map<String, Map<String, Object>> fbLoginResults = new java.util.concurrent.ConcurrentHashMap<>();
@@ -53,6 +54,19 @@ public class SocialAccountController {
     public ResponseEntity<List<SocialAccount>> getConnections(Authentication authentication) {
         User user = resolveUser(authentication);
         return ResponseEntity.ok(socialAccountService.getAccountsByUserId(user.getId()));
+    }
+
+    /**
+     * Bằng chứng quyền của từng kết nối Trang (cookie): SCAN = worker quét thấy Via quản lý Trang,
+     * POSTED = đã đăng thành công qua kết nối này, UNVERIFIED = chỉ tự khai báo, NO_ACCESS = đã gỡ quyền.
+     */
+    @GetMapping("/page-access-proof")
+    public ResponseEntity<Map<Long, String>> pageAccessProof(Authentication authentication) {
+        User user = resolveUser(authentication);
+        Map<Long, String> out = new java.util.HashMap<>();
+        pageAccessProofService.proofs(user.getId(), socialAccountService.getAccountsByUserId(user.getId()))
+                .forEach((id, proof) -> out.put(id, proof.name()));
+        return ResponseEntity.ok(out);
     }
 
     @PostMapping
@@ -434,6 +448,19 @@ public class SocialAccountController {
         }
     }
 
+    /** Body: {enabled: true|false} — đăng tường page qua Graph API (token cùng page) thay vì cookie; nhóm vẫn đi cookie. */
+    @PutMapping("/{id}/graph-posting")
+    public ResponseEntity<Map<String, Object>> setGraphPosting(@PathVariable Long id, @RequestBody Map<String, Object> body, Authentication authentication) {
+        User user = resolveUser(authentication);
+        boolean enabled = Boolean.TRUE.equals(body.get("enabled")) || "true".equalsIgnoreCase(String.valueOf(body.get("enabled")));
+        try {
+            SocialAccount acc = socialAccountService.setGraphPosting(user.getId(), id, enabled);
+            return ResponseEntity.ok(Map.of("success", true, "graphPosting", Boolean.TRUE.equals(acc.getGraphPosting())));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
     @PostMapping("/{id}/check-group-health")
     public ResponseEntity<java.util.Map<String, Object>> checkGroupHealth(@PathVariable Long id) {
         return ResponseEntity.ok(groupHealthService.checkGroupHealth(id));
@@ -614,9 +641,19 @@ public class SocialAccountController {
 
         List<FacebookPageAccessDto> managedPages = facebookPageAuditService.getManagedPages(user.getId(), id);
         List<SocialAccount> userAccounts = socialAccountService.getAccountsByUserId(user.getId());
+        // Chỉ khớp kết nối Trang CỦA CHÍNH VIA NÀY. Trước đây khớp theo pageId bất kể Via → quét nick mới đã
+        // chuyển kết nối Làm Phước Bảy của Huỳnh Thạnh Phú sang Hồng Thu (19/12). Trang đã có ở Via khác
+        // thì tạo kết nối riêng cho Via này, kết nối của Via kia giữ nguyên.
         Map<String, SocialAccount> existingByPageId = userAccounts.stream()
-                .filter(a -> a.getPlatformAccountId() != null)
+                .filter(a -> a.getPlatformAccountId() != null && "FACEBOOK_PAGE".equals(a.getPlatform()))
+                .filter(a -> via.getId().equals(a.getPostingIdentityAccountId()))
                 .collect(Collectors.toMap(SocialAccount::getPlatformAccountId, Function.identity(), (a, b) -> a));
+        Map<String, String> knownPageNames = new java.util.HashMap<>();
+        for (SocialAccount a : userAccounts) {
+            if ("FACEBOOK_PAGE".equals(a.getPlatform()) && a.getPlatformAccountId() != null && a.getPageName() != null && !a.getPageName().isBlank()) {
+                knownPageNames.putIfAbsent(a.getPlatformAccountId(), a.getPageName());
+            }
+        }
 
         int added = 0;
         int updated = 0;
@@ -638,7 +675,8 @@ public class SocialAccountController {
                 }
                 existing.setTokenStatus(via.getTokenStatus() != null ? via.getTokenStatus() : "OK");
                 existing.setTokenCheckedAt(now);
-                if (p.getPageName() != null && !p.getPageName().isBlank()) {
+                // Giữ tên đang có: tên worker đọc khi quét hay sai ("Thông báo", "Quản lý trang"...)
+                if ((existing.getPageName() == null || existing.getPageName().isBlank()) && p.getPageName() != null && !p.getPageName().isBlank()) {
                     existing.setPageName(p.getPageName());
                 }
                 socialAccountService.saveAccount(existing);
@@ -649,7 +687,9 @@ public class SocialAccountController {
                 fresh.setUser(user);
                 fresh.setPlatform("FACEBOOK_PAGE");
                 fresh.setPlatformAccountId(pageId);
-                fresh.setPageName(p.getPageName() != null && !p.getPageName().isBlank() ? p.getPageName() : "Page " + pageId);
+                String knownName = knownPageNames.get(pageId);
+                fresh.setPageName(knownName != null ? knownName
+                        : (p.getPageName() != null && !p.getPageName().isBlank() ? p.getPageName() : "Page " + pageId));
                 fresh.setAccountType("PERSONAL_COOKIE");
                 fresh.setAccessToken(via.getAccessToken());
                 fresh.setPostingIdentityAccountId(via.getId());
@@ -685,7 +725,8 @@ public class SocialAccountController {
     public ResponseEntity<Map<String, Object>> graphImportApply(@RequestBody Map<String, Object> body, Authentication authentication) {
         try {
             return ResponseEntity.ok(graphPageImportService.importPages(resolveUser(authentication),
-                    str(body.get("sessionId")), strList(body.get("pageIds")), strList(body.get("convertPageIds"))));
+                    str(body.get("sessionId")), strList(body.get("pageIds")),
+                    strList(body.get(body.containsKey("switchPageIds") ? "switchPageIds" : "convertPageIds"))));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", String.valueOf(e.getMessage())));
         }

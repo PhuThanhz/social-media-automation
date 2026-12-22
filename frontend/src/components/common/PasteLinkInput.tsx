@@ -66,7 +66,8 @@ export const detectPlatform = (url?: string): { name: string; color: string; ico
   const lower = url.toLowerCase();
   if (lower.includes('tiktok.com')) return { name: 'TikTok', color: 'magenta', icon: <TikTokOutlined /> };
   if (lower.includes('facebook.com') || lower.includes('fb.watch') || lower.includes('fb.com')) return { name: 'Facebook', color: 'blue', icon: <FacebookOutlined /> };
-  if (lower.includes('threads.net')) return { name: 'Threads', color: 'purple' };
+  if (lower.includes('threads.net') || lower.includes('threads.com')) return { name: 'Threads', color: 'purple' };
+  if (/^https?:\/\/(www\.|mobile\.)?(x|twitter)\.com\//.test(lower)) return { name: 'X', color: 'default' };
   if (lower.includes('youtube.com') || lower.includes('youtu.be')) return { name: 'YouTube', color: 'red' };
   if (lower.startsWith('http://') || lower.startsWith('https://')) return { name: 'Web Link', color: 'cyan', icon: <LinkOutlined /> };
   return null;

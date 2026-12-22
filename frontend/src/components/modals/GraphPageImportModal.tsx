@@ -14,6 +14,8 @@ type PageRow = {
   avatar: string;
   canPost: boolean;
   status: 'NEW' | 'TOKEN' | 'COOKIE';
+  hasCookie?: boolean;
+  graphPosting?: boolean;
   connectionId?: number;
 };
 
@@ -21,8 +23,8 @@ type Props = { open: boolean; onClose: () => void; onDone: () => void };
 
 const STATUS_LABEL: Record<PageRow['status'], string> = {
   NEW: 'Chưa kết nối',
-  TOKEN: 'Đã có — gia hạn token',
-  COOKIE: 'Đang đăng bằng cookie',
+  TOKEN: 'Đã có token — gia hạn',
+  COOKIE: 'Đang đăng bằng cookie — thêm token',
 };
 
 const fmtFans = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n || 0));
@@ -61,8 +63,10 @@ export default function GraphPageImportModal({ open, onClose, onDone }: Props) {
       setSessionId(r.data.sessionId);
       setPages(rows);
       setTokenLife(r.data.tokenLife);
-      // Mặc định chọn page chưa kết nối + page đã có token (để gia hạn); page đang dùng cookie để người dùng tự quyết
-      setSelected(rows.filter((p) => p.canPost && p.status !== 'COOKIE').map((p) => p.pageId));
+      // Token được lưu thành kết nối riêng, cookie giữ nguyên → chọn sẵn mọi page có quyền đăng.
+      // Việc page cookie có ĐĂNG bằng Graph API hay không do ô "Đăng tường page bằng Graph API" quyết định.
+      setSelected(rows.filter((p) => p.canPost).map((p) => p.pageId));
+      setConvert(rows.filter((p) => p.graphPosting).map((p) => p.pageId));
     } catch (e: any) {
       setError(e?.response?.data?.message || e?.message || 'Không đọc được danh sách page');
     } finally {
@@ -77,14 +81,13 @@ export default function GraphPageImportModal({ open, onClose, onDone }: Props) {
       const r = await api.post('/connections/graph-import/apply', {
         sessionId,
         pageIds: selected,
-        convertPageIds: convert.filter((id) => selected.includes(id)),
+        switchPageIds: convert.filter((id) => selected.includes(id)),
       });
       const d = r.data;
       const parts = [
         d.added ? `thêm ${d.added}` : '',
         d.renewed ? `gia hạn ${d.renewed}` : '',
-        d.converted ? `chuyển ${d.converted} page sang Graph API` : '',
-        d.skipped ? `bỏ qua ${d.skipped} page đang dùng cookie` : '',
+        d.switched ? `${d.switched} page chuyển đăng tường sang Graph API` : '',
       ].filter(Boolean);
       message.success(`Đã kết nối: ${parts.join(', ') || 'không có thay đổi'}`);
       if (d.errors?.length) message.warning(`${d.errors.length} page lỗi: ${d.errors.slice(0, 2).join('; ')}`);
@@ -100,7 +103,7 @@ export default function GraphPageImportModal({ open, onClose, onDone }: Props) {
   const counts = useMemo(() => ({
     NEW: pages.filter((p) => p.status === 'NEW').length,
     TOKEN: pages.filter((p) => p.status === 'TOKEN').length,
-    COOKIE: pages.filter((p) => p.status === 'COOKIE').length,
+    COOKIE: pages.filter((p) => p.hasCookie).length,
   }), [pages]);
 
   const columns = [
@@ -124,7 +127,7 @@ export default function GraphPageImportModal({ open, onClose, onDone }: Props) {
       width: 230,
       render: (_: unknown, p: PageRow) => {
         if (!p.canPost) return <span className="gpi-muted">Không có quyền đăng bài</span>;
-        if (p.status !== 'COOKIE') return <span className={p.status === 'NEW' ? 'gpi-new' : 'gpi-muted'}>{STATUS_LABEL[p.status]}</span>;
+        if (!p.hasCookie) return <span className={p.status === 'NEW' ? 'gpi-new' : 'gpi-muted'}>{STATUS_LABEL[p.status]}</span>;
         return (
           <Checkbox
             checked={convert.includes(p.pageId)}
@@ -133,7 +136,7 @@ export default function GraphPageImportModal({ open, onClose, onDone }: Props) {
               if (e.target.checked) setSelected((s) => (s.includes(p.pageId) ? s : [...s, p.pageId]));
             }}
           >
-            Đang dùng cookie — chuyển sang Graph API
+            Đăng tường page bằng Graph API
           </Checkbox>
         );
       },
@@ -224,7 +227,7 @@ export default function GraphPageImportModal({ open, onClose, onDone }: Props) {
           />
           {counts.COOKIE > 0 && (
             <p className="gpi-muted" style={{ marginTop: 8 }}>
-              Page đang đăng bằng cookie chỉ chuyển sang Graph API khi bạn tick "chuyển sang Graph API"; không tick thì giữ nguyên.
+              Page đang đăng bằng cookie: token được thêm thành kết nối riêng, cookie giữ nguyên. Chỉ page nào tick "Đăng tường page bằng Graph API" mới đổi cách đăng tường; nhóm vẫn đăng bằng cookie. Bật/tắt lại từng page ở trang Kết nối.
             </p>
           )}
         </div>

@@ -21,4 +21,11 @@ public class FacebookSchedule {
     private String state;
     @Column(name = "fingerprint", length = 64)
     private String fingerprint;
+    /** VIDEO khi lịch là bài video (ID trên Meta là video ID); null = bài feed chữ/ảnh. */
+    private String kind;
+    /** Số ảnh/video đính kèm lịch này. */
+    private Integer mediaCount;
+    /** Lý do Meta từ chối (nếu có), để hiển thị cho người dùng. */
+    @Column(length = 500)
+    private String detail;
 }

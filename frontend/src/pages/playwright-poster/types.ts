@@ -39,6 +39,7 @@ export interface PostLinkItem {
 }
 
 export type PostMode = 'FANPAGE_ONLY' | 'FANPAGE_AND_GROUP' | 'GROUP_ONLY';
+export type GroupPublishMode = 'DIRECT_POST' | 'SHARE_ORIGINAL_REEL';
 
 // Xem trước ảnh/video cào được của 1 dòng link trong danh sách soạn bài
 export interface ItemPreview {
@@ -57,6 +58,12 @@ export interface ItemPreview {
   isPlaceholderVideoThumb?: boolean;
   /** Ảnh bìa (thumbnail) dùng làm poster cho video hoặc ảnh dự phòng khi đang tải */
   posterUrl?: string;
+  /** Số liệu bài gốc lúc cào (Threads) → tính điểm "đang lên" */
+  reactions?: number;
+  comments?: number;
+  shares?: number;
+  postedAt?: string;
+  statsAt?: string;
 }
 
 export interface PostQueue {
@@ -65,12 +72,13 @@ export interface PostQueue {
   title: string;
   content: string;
   mediaUrls: string;
-  status: 'PENDING' | 'PROCESSING' | 'PUBLISHED' | 'FAILED' | 'CANCELLED' | 'NEEDS_REVIEW';
+  status: 'PENDING' | 'PROCESSING' | 'META_SCHEDULING' | 'META_SCHEDULED' | 'PUBLISHED' | 'FAILED' | 'CANCELLED' | 'NEEDS_REVIEW';
   scheduledAt: string;
   publishedAt: string;
   errorMessage?: string;
   targetFanpageId?: string;
   targetGroupNames?: string;
+  groupPublishMode?: GroupPublishMode;
   postType?: string;
   executionDurationSeconds?: number;
   affiliateLink?: string;

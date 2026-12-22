@@ -481,6 +481,40 @@ function isPostInExcludeList(url, caption = '', excludeUrls = [], excludeIds = [
   return false;
 }
 
+// ── Cào liên tục: nhận ra bài đã lấy ở lượt trước để dừng cuộn sớm ──
+const KNOWN_STREAK_TO_STOP = 5;
+
+function knownPostKey(url) {
+  const u = String(url || '').trim();
+  const id = u.match(/\/(?:reel|reels|videos)\/(\d+)/)?.[1] || u.match(/[?&]v=(\d+)/)?.[1] || extractFbPostId(u);
+  return id || u.split('?')[0].replace(/\/+$/, '');
+}
+
+// Link pfbid của Fanpage đổi theo từng nick quét → so thêm 80 ký tự đầu nội dung (khớp captionKey ở backend)
+function knownCaptionKey(caption) {
+  const c = normalizeContentForDedup(caption);
+  return c.length < 30 ? '' : c.slice(0, 80).trim();
+}
+
+function buildKnownPosts(knownUrls, knownSnippets, knownAuthors) {
+  const authors = new Set((Array.isArray(knownAuthors) ? knownAuthors : []).map((a) => String(a).trim().toLowerCase()));
+  const urls = new Set((Array.isArray(knownUrls) ? knownUrls : []).filter(Boolean).map(knownPostKey));
+  const captions = new Set((Array.isArray(knownSnippets) ? knownSnippets : []).map(knownCaptionKey).filter(Boolean));
+  return {
+    active: urls.size > 0 || captions.size > 0,
+    has: (it) => {
+      if (urls.has(knownPostKey(it.url)) || authors.has(String(it.author || '').trim().toLowerCase())) return true;
+      const key = knownCaptionKey(it.caption);
+      return Boolean(key) && captions.has(key);
+    },
+  };
+}
+
+// 5 bài liên tiếp gần nhất đều đã biết = đã cuộn tới chỗ lượt trước. Cần một chuỗi liên tiếp để bài ghim cũ không làm dừng nhầm.
+function reachedKnownPosts(items) {
+  return items.length >= KNOWN_STREAK_TO_STOP && items.slice(-KNOWN_STREAK_TO_STOP).every((it) => it.isKnown || it.isAlreadyImported);
+}
+
 /**
  * Quét Group hoặc Fanpage (tự nhận theo link).
  * @param {object} params { groupUrl, limit, cookieString, dateFrom, dateTo, excludeUrls, excludeIds, excludeSnippets }
@@ -489,7 +523,17 @@ function isPostInExcludeList(url, caption = '', excludeUrls = [], excludeIds = [
  */
 async function huntFacebookFeed(params, deps = {}) {
   const removeFacebookLoginOverlays = deps.removeFacebookLoginOverlays || (async () => { });
-  const { groupUrl, limit = 20, cookieString, dateFrom, dateTo, keyword, sortViral, minReactions = 0, excludeUrls = [], excludeIds = [], excludeSnippets = [], maxAgeDays } = params || {};
+  const { groupUrl, limit = 20, cookieString, dateFrom, dateTo, keyword, sortViral, minReactions = 0, excludeUrls = [], excludeIds = [], excludeSnippets = [], maxAgeDays, mediaFilter = 'ALL', knownUrls, knownSnippets, knownAuthors, readTimes = false } = params || {};
+  const knownPosts = buildKnownPosts(knownUrls, knownSnippets, knownAuthors);
+  // Bộ lọc media của giao diện (MEDIA_ONLY/IMAGE_ONLY/VIDEO_ONLY): chỉ bài khớp mới tính vào số bài mục tiêu,
+  // để quét đủ N bài HIỂN THỊ được thay vì N bài rồi giao diện ẩn bớt bài chữ
+  const normalizedMediaFilter = ['MEDIA_ONLY', 'IMAGE_ONLY', 'VIDEO_ONLY'].includes(String(mediaFilter)) ? String(mediaFilter) : 'ALL';
+  const matchesMediaFilter = (it) => {
+    if (normalizedMediaFilter === 'MEDIA_ONLY') return (it.mediaCount || 0) > 0;
+    if (normalizedMediaFilter === 'IMAGE_ONLY') return it.mediaType === 'IMAGE';
+    if (normalizedMediaFilter === 'VIDEO_ONLY') return it.mediaType === 'VIDEO';
+    return true;
+  };
   const trimmedKeyword = keyword ? String(keyword).trim() : '';
 
   // Chuyển danh sách bài trùng sang Set O(1) để tra cứu siêu tốc, không bị lag event loop khi có hàng nghìn bài cũ
@@ -551,11 +595,16 @@ async function huntFacebookFeed(params, deps = {}) {
   }
   const dateMode = fromTs !== null && toTs !== null;
   const userDateMode = dateMode && appliedWindowDays === null;
+  // Group: rê chuột đọc giờ đăng thật (không lọc theo ngày) — bình thường group chỉ có "Gần đây"
+  const groupTimes = Boolean(readTimes) && !isPage && !isGlobalSearch;
 
   const requestedLimit = parseInt(limit, 10) || 20;
   const maxItems = Math.min(Math.max(requestedLimit, 1), userDateMode ? 200 : 100);
-  // Backend chờ tối đa 180 giây — dừng cuộn trước đó để kịp trả kết quả nhanh chóng
-  const scanDeadline = Date.now() + (userDateMode ? 180 : appliedWindowDays ? 120 : 80) * 1000;
+  // Yêu cầu quét 50 bài Group là chế độ lấy đủ: không dừng sớm chỉ vì Facebook tạm đứng feed
+  // vài vòng. Backend chờ tối đa 300 giây, nên chừa khoảng 40 giây cho serialize/network.
+  const requireExactGroupLimit = !isPage && !userDateMode && maxItems >= 50;
+  const scanSeconds = userDateMode ? 180 : appliedWindowDays ? 120 : requireExactGroupLimit ? 260 : groupTimes ? 140 : 80;
+  const scanDeadline = Date.now() + scanSeconds * 1000;
 
   let navUrl = normalizedGroupUrl;
   if (isGlobalSearch) {
@@ -801,7 +850,11 @@ async function huntFacebookFeed(params, deps = {}) {
     if (pageIdentity) console.log(`[FB_Hunter] 🪪 Định danh Page: slug="${pageIdentity.slug}" id=[${pageIdentity.numericIds.join(',')}] tên="${pageIdentity.name}"`);
 
     const collectedItemsMap = new Map();
-    const maxScrollRounds = dateMode ? 120 : Math.min(Math.max(maxItems * 3, 25), 70);
+    const maxScrollRounds = dateMode
+      ? 120
+      : requireExactGroupLimit
+        ? Math.min(Math.max(maxItems * 4.4, 120), 220)
+        : Math.min(Math.max(maxItems * 3, 25), 70);
     let stagnantCount = 0;
     let stopReason = '';
 
@@ -811,9 +864,9 @@ async function huntFacebookFeed(params, deps = {}) {
       let n = 0;
       for (const it of collectedItemsMap.values()) {
         if (dateMode) {
-          if (it.postedAt !== null && it.postedAt >= fromTs && it.postedAt <= toTs && !it.isAlreadyImported) n++;
+          if (it.postedAt !== null && it.postedAt >= fromTs && it.postedAt <= toTs && !it.isAlreadyImported && matchesMediaFilter(it)) n++;
         } else {
-          if (!it.isAlreadyImported) n++;
+          if (!it.isAlreadyImported && matchesMediaFilter(it)) n++;
         }
       }
       return n;
@@ -1434,7 +1487,7 @@ async function huntFacebookFeed(params, deps = {}) {
           pageSlug: isPage ? pageTarget.slug : '',
           pageIds: isPage ? pageIdentity.numericIds : [],
           pagePostSource: PAGE_POST_HREF.source,
-          requireScanned: isPage || dateMode,
+          requireScanned: isPage || dateMode || groupTimes,
           scanKeyword: trimmedKeyword,
         });
 
@@ -1476,7 +1529,7 @@ async function huntFacebookFeed(params, deps = {}) {
           if (postedAt === null && postedTimeLabel) postedAt = parseFbPostedTime(postedTimeLabel, scanNow);
           const publishedAt = it.publishedAt || (postedAt ? new Date(postedAt).toISOString() : undefined);
           const isAlreadyImported = isPostInExcludeList(it.url, it.caption, excludeUrlSet, excludeIdSet, cleanExcludeSnippets);
-          collectedItemsMap.set(it.url, { ...rest, postedAt, publishedAt, isAlreadyImported, postKind: postKindOf(it.url) });
+          collectedItemsMap.set(it.url, { ...rest, postedAt, publishedAt, isAlreadyImported, postKind: postKindOf(it.url), ...(knownPosts.active && knownPosts.has(it) ? { isKnown: true } : {}) });
           if (process.env.FEED_HUNTER_DEBUG) console.log('[FB_Group_Hunter][debug] +', it.url, isAlreadyImported ? 'ALREADY-POSTED' : 'NEW');
         }
       };
@@ -1484,7 +1537,7 @@ async function huntFacebookFeed(params, deps = {}) {
       // Mốc thời gian bị Facebook xáo chữ ở cả Fanpage lẫn Group → rê chuột để đọc tooltip ngày giờ.
       // Group chỉ cần khi lọc theo ngày (link bài Group vốn đọc được sẵn).
       if (isPage) await revealPagePermalinks(page, { type: 'PAGE', ...pageTarget, numericIds: pageIdentity.numericIds, identity: pageIdentity, stats: ownerStats }, collectNow);
-      else if (dateMode) await revealPagePermalinks(page, { type: 'GROUP' }, collectNow);
+      else if (dateMode || groupTimes) await revealPagePermalinks(page, { type: 'GROUP' }, collectNow);
       if (process.env.FEED_HUNTER_DEBUG) {
         const dbg = await page.evaluate(() => ({
           units: document.querySelectorAll('[role="main"] div[data-virtualized]').length,
@@ -1501,12 +1554,17 @@ async function huntFacebookFeed(params, deps = {}) {
 
       await collectNow();
 
-      console.log(`[FB_Group_Hunter] 🔁 Vòng cuộn ${round + 1}/${maxScrollRounds} — Đã tìm được ${countTowardsLimit()}/${maxItems} bài MỚI CHƯA ĐĂNG (Tổng đã quét: ${collectedItemsMap.size} bài)`);
+      console.log(`[FB_Group_Hunter] 🔁 Vòng cuộn ${round + 1}/${maxScrollRounds} — Đã tìm được ${countTowardsLimit()}/${maxItems} bài MỚI CHƯA ĐĂNG${normalizedMediaFilter !== 'ALL' ? ` khớp lọc ${normalizedMediaFilter}` : ''} (Tổng đã quét: ${collectedItemsMap.size} bài)`);
 
       if (countTowardsLimit() >= maxItems) break;
+      if (knownPosts.active && round >= 1 && reachedKnownPosts(Array.from(collectedItemsMap.values()))) {
+        stopReason = 'REACHED_KNOWN';
+        console.log(`[FB_Group_Hunter] ⏹️ Đã gặp ${KNOWN_STREAK_TO_STOP} bài liên tiếp lấy từ lượt trước, dừng cuộn.`);
+        break;
+      }
       // Nếu đã quét được nhiều hơn 3.5 lần maxItems (hoặc tối thiểu 60 bài gần nhất)
       // thì dừng sớm để trả kết quả ngay, tránh cuộn vô tận vào các bài cũ tốn thời gian
-      if (!dateMode && collectedItemsMap.size >= Math.max(maxItems * 3.5, 60)) {
+      if (!requireExactGroupLimit && !dateMode && collectedItemsMap.size >= Math.max(maxItems * 3.5, 60)) {
         stopReason = 'ENOUGH_SCANNED';
         console.log(`[FB_Group_Hunter] ℹ️ Đã quét đủ ${collectedItemsMap.size} bài gần nhất của feed, dừng cuộn để trả kết quả nhanh.`);
         break;
@@ -1520,22 +1578,33 @@ async function huntFacebookFeed(params, deps = {}) {
       if (collectedItemsMap.size === prevSize) {
         stagnantCount++;
         // Không ra bài nào sau 3 vòng (từ khoá không có kết quả / trang trống) → trả về luôn, khỏi cuộn tiếp 7 vòng
-        if (!dateMode && collectedItemsMap.size === 0 && stagnantCount >= 3) {
+        if (!requireExactGroupLimit && !dateMode && collectedItemsMap.size === 0 && stagnantCount >= 3) {
           stopReason = 'NO_POSTS';
           console.log('[FB_Group_Hunter] ℹ️ 3 vòng không thấy bài nào — dừng sớm.');
           break;
         }
         const maxStagnant = isPage ? 6 : 7;
         if (stagnantCount >= maxStagnant) {
-          stopReason = 'NO_MORE_POSTS';
-          console.log(`[FB_Group_Hunter] ℹ️ Dừng cuộn sau ${stagnantCount} vòng không có bài viết mới để trả kết quả ngay.`);
-          break;
+          if (requireExactGroupLimit && countTowardsLimit() < maxItems) {
+            // Feed Facebook đôi khi đứng 5–10 nhịp rồi mới nạp batch tiếp theo. Với yêu cầu 50,
+            // ép xuống đáy + chờ GraphQL thêm thay vì kết luận sớm rằng Group đã hết bài.
+            console.log(`[FB_Group_Hunter] 🔄 Feed đứng ${stagnantCount} vòng ở ${countTowardsLimit()}/${maxItems}; tiếp tục quét sâu để lấy đủ số link yêu cầu.`);
+            await page.keyboard.press('End').catch(() => { });
+            await page.mouse.wheel(0, 6000).catch(() => { });
+            await page.evaluate(() => window.scrollBy(0, Math.max(window.innerHeight * 4, 3600))).catch(() => { });
+            await safeWait(2500);
+            stagnantCount = 0;
+          } else {
+            stopReason = 'NO_MORE_POSTS';
+            console.log(`[FB_Group_Hunter] ℹ️ Dừng cuộn sau ${stagnantCount} vòng không có bài viết mới để trả kết quả ngay.`);
+            break;
+          }
         }
       } else {
         stagnantCount = 0;
       }
 
-      if (isPage || dateMode) {
+      if (isPage || dateMode || groupTimes) {
         // Fanpage ảo hoá bài đã cuộn qua → cuộn từng đoạn ngắn để kịp đọc từng bài trước khi bị làm rỗng
         await page.mouse.move(760, 520).catch(() => { });
         await page.mouse.wheel(0, 1400).catch(() => { });
@@ -1562,12 +1631,12 @@ async function huntFacebookFeed(params, deps = {}) {
       }
     }
 
-    if (isPage && (!groupTitle || /^(?:Facebook|Facebook Group|Thông báo)$/i.test(groupTitle))) {
+    if (isPage && (!groupTitle || /^(?:Facebook|Facebook Group|Thông báo|Notifications|Đoạn chat|Chats|\(\d+\+?\)\s*Facebook)$/i.test(groupTitle))) {
       // Tên Fanpage: thẻ og:title hoặc h1 đầu tiên trong vùng nội dung chính
       const pageName = await page.evaluate(() => {
         const og = document.querySelector('meta[property="og:title"]');
         if (og && og.content) return og.content.trim();
-        const h1 = Array.from(document.querySelectorAll('div[role="main"] h1')).map((h) => (h.innerText || '').trim()).find((t) => t && !/^thông báo$/i.test(t));
+        const h1 = Array.from(document.querySelectorAll('div[role="main"] h1')).map((h) => (h.innerText || '').trim()).find((t) => t && !/^(?:thông báo|notifications|đoạn chat|chats)$/i.test(t));
         return h1 || '';
       }).catch(() => '');
       // Fanpage mới không còn h1/og:title → lấy tên tác giả xuất hiện nhiều nhất trong các bài đã quét
@@ -1644,7 +1713,18 @@ async function huntFacebookFeed(params, deps = {}) {
 
       // Đảm bảo ưu tiên trả về đủ `maxItems` bài viết MỚI CHƯA TỪNG ĐĂNG
       // kèm theo các bài đã đăng ở sau để giao diện hiển thị badge "Đã có trong Lịch"
-      items = [...newUnposted.slice(0, maxItems), ...alreadyPosted];
+      // Có bộ lọc media: lấy đủ maxItems bài khớp lọc trước, bài không khớp (bị giao diện ẩn) xếp sau và không chiếm suất
+      if (normalizedMediaFilter !== 'ALL') {
+        const matching = newUnposted.filter(matchesMediaFilter);
+        const nonMatching = newUnposted.filter((it) => !matchesMediaFilter(it));
+        items = [...matching.slice(0, maxItems), ...nonMatching, ...alreadyPosted];
+      } else {
+        items = [...newUnposted.slice(0, maxItems), ...alreadyPosted];
+      }
+    }
+    const exactCount = countTowardsLimit();
+    if (requireExactGroupLimit && exactCount < maxItems) {
+      console.warn(`[FB_Group_Hunter] ⚠️ Đã quét sâu tới giới hạn nhưng Facebook chỉ tải được ${exactCount}/${maxItems} bài MỚI CHƯA ĐĂNG khớp bộ lọc.`);
     }
     console.log(`[FB_Group_Hunter] ✅ Quét hoàn tất! Thu được ${items.length} bài viết từ "${groupTitle}" (Keyword: "${trimmedKeyword || 'N/A'}")${userDateMode ? ` (${items.length - unknownDateCount} bài trong khoảng ngày, ${unknownDateCount} bài không rõ ngày)` : ''}${appliedWindowDays ? ` (khung ${appliedWindowDays} ngày gần nhất)` : ''}${isPage ? ` | Khối bài: ${ownerStats.OWNED} đúng chủ Page, ${ownerStats.FOREIGN} của trang khác/gợi ý, ${ownerStats.UNKNOWN} không rõ chủ (đã loại)` : ''}`);
 
@@ -1661,6 +1741,8 @@ async function huntFacebookFeed(params, deps = {}) {
       scannedCount: collectedItemsMap.size,
       unknownDateCount,
       stopReason,
+      requestedCount: maxItems,
+      matchedNewCount: exactCount,
       items,
     } };
 
@@ -1684,4 +1766,6 @@ module.exports = {
   classifyOwner,
   ownerKeyFromHref,
   sameOwnerName,
+  buildKnownPosts,
+  reachedKnownPosts,
 };

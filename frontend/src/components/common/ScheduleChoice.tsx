@@ -90,8 +90,8 @@ export default function ScheduleChoice({ value, onChange, modes = ['NOW', 'QUEUE
             max={360}
             value={currentInterval}
             onChange={(v) => onChange({ ...value, intervalMinutes: typeof v === 'number' ? v : 1 })}
-            addonAfter="phút"
-            className="w-28 !text-xs"
+            suffix="phút"
+            style={{ width: 104 }}
             aria-label="Số phút giữa các bài"
           />
         </div>

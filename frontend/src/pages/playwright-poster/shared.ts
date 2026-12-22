@@ -360,6 +360,8 @@ export const queueDisplayTime = (record: PostQueue): string | undefined => {
 
 export const QUEUE_STATUS_LABEL: Record<string, string> = {
   PROCESSING: 'Đang đăng',
+  META_SCHEDULING: 'Đang gửi lịch lên Facebook',
+  META_SCHEDULED: 'Facebook đã nhận lịch',
   PENDING: 'Chờ đăng',
   FAILED: 'Lỗi đăng',
   CANCELLED: 'Đã hủy',

@@ -242,6 +242,57 @@ public class TelegramConfigService {
         writeJson(KEY_WATCH, map);
     }
 
+    // ---- duyệt bài qua Telegram ----
+    static final String KEY_APPROVAL = PREFIX + "approval";
+
+    /**
+     * queueMode: OFF | ALL | PAGES — bài trong hàng đợi phải bấm Duyệt trên Telegram mới đăng.
+     * queuePages: id kết nối (Trang / nick Threads) cần duyệt khi queueMode = PAGES.
+     * leadMinutes: giữ bài lại + gửi duyệt trước giờ đăng bao nhiêu phút.
+     * hotEnabled / hotLevel (HOT | RISING) / hotMaxPerHour: tự gửi bài hot từ Hộp bài để duyệt.
+     */
+    public record ApprovalSettings(String queueMode, List<Long> queuePages, int leadMinutes,
+                                   boolean hotEnabled, String hotLevel, int hotMaxPerHour) {
+        public static ApprovalSettings defaults() {
+            return new ApprovalSettings("OFF", List.of(), 30, false, "HOT", 6);
+        }
+
+        public ApprovalSettings normalized() {
+            String mode = "ALL".equals(queueMode) || "PAGES".equals(queueMode) ? queueMode : "OFF";
+            List<Long> pages = queuePages == null ? List.of() : queuePages.stream().filter(java.util.Objects::nonNull).distinct().toList();
+            int lead = Math.max(5, Math.min(24 * 60, leadMinutes <= 0 ? 30 : leadMinutes));
+            String level = "RISING".equals(hotLevel) ? "RISING" : "HOT";
+            int max = Math.max(1, Math.min(30, hotMaxPerHour <= 0 ? 6 : hotMaxPerHour));
+            return new ApprovalSettings(mode, pages, lead, hotEnabled, level, max);
+        }
+
+        public boolean queueOn() {
+            return !"OFF".equals(queueMode) && !("PAGES".equals(queueMode) && (queuePages == null || queuePages.isEmpty()));
+        }
+
+        public boolean appliesTo(Long connectionId) {
+            if ("ALL".equals(queueMode)) return true;
+            return "PAGES".equals(queueMode) && connectionId != null && queuePages != null && queuePages.contains(connectionId);
+        }
+    }
+
+    public ApprovalSettings approvalSettings() {
+        String v = read(KEY_APPROVAL);
+        if (v == null) return ApprovalSettings.defaults();
+        try {
+            return JSON.readValue(v, ApprovalSettings.class).normalized();
+        } catch (Exception e) {
+            log.warn("[Telegram] approval settings hỏng, dùng mặc định: {}", e.getMessage());
+            return ApprovalSettings.defaults();
+        }
+    }
+
+    public ApprovalSettings setApprovalSettings(ApprovalSettings s) {
+        ApprovalSettings n = (s == null ? ApprovalSettings.defaults() : s).normalized();
+        writeJson(KEY_APPROVAL, n);
+        return n;
+    }
+
     private void writeJson(String key, Object value) {
         try {
             write(key, JSON.writeValueAsString(value));

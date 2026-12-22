@@ -40,6 +40,7 @@ import {
 import PasteLinkInput from '../../components/common/PasteLinkInput';
 import ColorPostPreview from '../../components/common/ColorPostPreview';
 import ColorBackgroundPicker from '../../components/common/ColorBackgroundPicker';
+import TrendBadge from '../../components/common/TrendBadge';
 import type { ItemPreview, PostLinkItem, PostMode, SocialAccount } from './types';
 import { buildExtraGroupOptions, filterSelectByLabel } from './shared';
 
@@ -1370,6 +1371,7 @@ function PostItemEditor({
                               ✨ Sạch Logo TikTok
                             </Tag>
                           )}
+                          {(preview.reactions || 0) > 0 && <TrendBadge post={preview} />}
                           <span className="text-xs text-slate-300 font-medium">Sẵn sàng xuất bản</span>
                         </div>
                         {(preview.imageCount || 0) > 0 && (

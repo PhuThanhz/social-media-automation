@@ -17,6 +17,12 @@ public class ViralSourceScanScheduler {
         scanService.runIfDue();
     }
 
+    /** Fanpage/group mục tiêu: kiểm tra mỗi phút, quét theo chu kỳ phút khách chọn (vd 30'). */
+    @Scheduled(fixedDelay = 60_000, initialDelay = 100_000)
+    public void targetTick() {
+        scanService.runTargetsIfDue();
+    }
+
     /** Báo (RSS + tin theo từ khoá) quét riêng mỗi 10 phút — tin mới vào hộp sau ~10 phút thay vì chờ lịch tuyến. */
     @Scheduled(fixedDelay = 600_000, initialDelay = 90_000)
     public void newsTick() {

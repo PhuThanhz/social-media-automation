@@ -1,5 +1,6 @@
 mod desktop_io;
 mod hwid;
+mod keep_awake;
 mod license;
 mod sidecar;
 
@@ -89,7 +90,8 @@ pub fn run() {
             desktop_io::reveal_download,
             kill_application,
             stop_services,
-            is_desktop_mode
+            is_desktop_mode,
+            keep_awake::set_keep_awake
         ])
         .setup(|app| {
             license::spawn_guard(app.handle().clone());

@@ -43,6 +43,8 @@ public class ViralSourceController {
     }
     private final com.autopost.saas.repository.SocialAccountRepository socialAccountRepository;
     private final com.autopost.saas.repository.FacebookPageAccessRepository pageAccessRepository;
+    private final com.autopost.saas.service.InboxLiteCache inboxLiteCache;
+    private final com.autopost.saas.service.TelegramInboxService telegramInboxService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @GetMapping
@@ -122,6 +124,139 @@ public class ViralSourceController {
         return ResponseEntity.ok(upsertOne(body, url));
     }
 
+    private static final int MAX_CONTINUOUS_LINKS = 50;
+
+    /**
+     * "Nguồn cào liên tục": dán nhiều link một lần. Tự nhận loại nguồn; nguồn đã có thì chỉ bật cào liên tục
+     * (giữ nguyên tên + tuyến). Trả kết quả từng link để người dùng biết link nào hỏng và vì sao.
+     */
+    @PostMapping("/continuous")
+    public ResponseEntity<?> addContinuous(@RequestBody Map<String, Object> body) {
+        LinkedHashSet<String> links = new LinkedHashSet<>();
+        if (body.get("urls") instanceof List<?> l) l.forEach(o -> { if (str(o) != null) links.add(str(o)); });
+        if (links.isEmpty()) return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Chưa có link nào"));
+        if (links.size() > MAX_CONTINUOUS_LINKS)
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Mỗi lần thêm tối đa " + MAX_CONTINUOUS_LINKS + " link"));
+        Long laneId = toLong(body.get("laneId"));
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (String link : links) {
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("url", link);
+            try {
+                addContinuousOne(link, laneId, r);
+            } catch (Exception e) {
+                log.warn("Thêm nguồn cào liên tục lỗi: {}", e.getMessage());
+                r.put("status", "ERROR");
+                r.put("error", e.getMessage() == null ? "Không thêm được nguồn" : e.getMessage());
+            }
+            results.add(r);
+        }
+        return ResponseEntity.ok(Map.of("success", true, "results", results));
+    }
+
+    private void addContinuousOne(String link, Long laneId, Map<String, Object> r) {
+        Map<String, Object> req = continuousRequest(link);
+        if (req.get("error") != null) {
+            r.put("status", "ERROR");
+            r.put("error", req.get("error"));
+            return;
+        }
+        String url = req.get("url").toString();
+        List<ViralSource> all = sourceRepository.findAll();
+        ViralSource saved = null;
+        if (com.autopost.saas.service.TelegramInboxService.kindOf(url).equals("FACEBOOK")) {
+            // Cùng group nhưng link khác đuôi "/" hoặc tham số chia sẻ → coi là một nguồn
+            String key = com.autopost.saas.util.FacebookPostIds.normalizeFacebookUrl(url);
+            saved = all.stream().filter(s -> ("PAGE".equals(s.getType()) || "GROUP".equals(s.getType()))
+                    && key.equals(com.autopost.saas.util.FacebookPostIds.normalizeFacebookUrl(s.getUrl()))).findFirst().orElse(null);
+        }
+        boolean existed = saved != null;
+        if (saved == null) {
+            Map<Long, String> oldNames = new HashMap<>();
+            all.forEach(s -> oldNames.put(s.getId(), s.getName()));
+            ResponseEntity<?> resp = upsert(req);
+            if (!(resp.getBody() instanceof ViralSource s)) {
+                r.put("status", "ERROR");
+                r.put("error", resp.getBody() instanceof Map<?, ?> m && m.get("error") != null ? m.get("error").toString() : "Không thêm được nguồn");
+                return;
+            }
+            saved = s;
+            existed = oldNames.containsKey(s.getId());
+            if (existed) saved.setName(oldNames.get(s.getId()));
+            else if (laneId != null) saved.setLaneId(laneId);
+        }
+        r.put("status", !existed ? "ADDED" : Boolean.TRUE.equals(saved.getContinuous()) ? "ALREADY" : "ENABLED");
+        saved.setContinuous(true);
+        r.put("source", sourceRepository.save(saved));
+    }
+
+    /** Nhận loại nguồn từ link dán vào; link bài lẻ / link không rõ → trả "error" để không lưu nhầm thành nguồn. */
+    static Map<String, Object> continuousRequest(String raw) {
+        String u = raw.trim();
+        if (!u.matches("(?i)^https?://.*") && u.matches("(?i)^(www\\.|m\\.)?[a-z0-9-]+(\\.[a-z0-9-]+)+(/.*)?$")) u = "https://" + u;
+        Map<String, Object> req = new HashMap<>();
+        if (RedditService.isRedditSource(u)) {
+            if (u.contains("/comments/")) return Map.of("error", "Đây là link một bài viết, cần link subreddit");
+            req.put("url", u);
+            req.put("type", "REDDIT");
+            return req;
+        }
+        if (!u.matches("(?i)^https?://.*")) return Map.of("error", "Không phải link");
+        String host = com.autopost.saas.service.TelegramInboxService.kindOf(u);
+        if ("FACEBOOK".equals(host)) {
+            if (u.matches("(?i).*/share/.*"))
+                return Map.of("error", "Link chia sẻ rút gọn: mở link này rồi copy địa chỉ đầy đủ của group/page");
+            java.util.regex.Matcher g = java.util.regex.Pattern.compile("(?i)facebook\\.com/groups/([A-Za-z0-9._-]+)(/[^?#]*)?").matcher(u);
+            if (g.find()) {
+                String rest = g.group(2) == null ? "" : g.group(2);
+                if (rest.matches("(?i)/(posts|permalink)/.+") || u.contains("multi_permalinks="))
+                    return Map.of("error", "Đây là link một bài viết, cần link group");
+                if (Set.of("feed", "discover", "joins", "search").contains(g.group(1).toLowerCase()))
+                    return Map.of("error", "Đây không phải link của một group cụ thể");
+                req.put("url", "https://www.facebook.com/groups/" + g.group(1));
+                req.put("type", "GROUP");
+            } else {
+                java.util.regex.Matcher pid = java.util.regex.Pattern.compile("(?i)facebook\\.com/profile\\.php\\?(?:.*&)?id=(\\d+)").matcher(u);
+                java.util.regex.Matcher p = java.util.regex.Pattern.compile("(?i)facebook\\.com/([A-Za-z0-9._-]+)(?:/([^?#]*))?").matcher(u);
+                if (pid.find()) req.put("url", "https://www.facebook.com/profile.php?id=" + pid.group(1));
+                else if (!p.find()) return Map.of("error", "Không nhận ra group/page trong link này");
+                else {
+                    String slug = p.group(1).toLowerCase();
+                    String rest = p.group(2) == null ? "" : p.group(2).toLowerCase();
+                    if (Set.of("watch", "reel", "story.php", "permalink.php", "photo", "photo.php", "p").contains(slug) || rest.matches("(posts|videos|photos|reel)/.+"))
+                        return Map.of("error", "Đây là link một bài viết, cần link page");
+                    if (Set.of("events", "marketplace", "people", "stories", "search", "hashtag", "home.php", "login", "gaming").contains(slug))
+                        return Map.of("error", "Không nhận ra group/page trong link này");
+                    req.put("url", "https://www.facebook.com/" + p.group(1));
+                }
+                req.put("type", "PAGE");
+            }
+            req.put("name", ViralSourceScanService.placeholderName(req.get("url").toString()));
+            req.put("description", "Nguồn người dùng lưu");
+            return req;
+        }
+        req.put("url", u);
+        if ("THREADS".equals(host)) {
+            if (u.contains("/post/")) return Map.of("error", "Đây là link một bài viết, cần link tài khoản Threads");
+            if (!u.contains("/@")) return Map.of("error", "Cần link tài khoản Threads dạng threads.net/@ten");
+            req.put("type", "THREADS");
+            return req;
+        }
+        if (RssFeedService.isYoutubeChannel(u)) return req;
+        if ("TIKTOK".equals(host) && u.contains("/video/")) return Map.of("error", "Đây là link một video, cần link kênh TikTok");
+        if (RssFeedService.rssHubFeed(u, null) != null) return req;
+        if (RssFeedService.isRssUrl(u)) {
+            req.put("type", "RSS");
+            return req;
+        }
+        if (Set.of("TIKTOK", "YOUTUBE", "X", "INSTAGRAM").contains(host)) return Map.of("error", "Cần link kênh/tài khoản (X/Twitter chưa hỗ trợ cào theo tài khoản)");
+        if (RssFeedService.isSiteHome(u)) {
+            req.put("type", "SITE");
+            return req;
+        }
+        return Map.of("error", "Không nhận ra nguồn: cần link group, page, kênh, RSS hoặc trang chủ web");
+    }
+
     /** Lưu ảnh (còn hạn) của các bài đang chờ trong hộp về máy chủ — chạy nền. */
     @PostMapping("/inbox/cache-images")
     public ResponseEntity<?> cacheInboxImages() {
@@ -155,6 +290,7 @@ public class ViralSourceController {
             if (existing != null) {
                 existing.setStatus("NEW");
                 inboxRepository.save(existing);
+                inboxLiteCache.invalidate(existing.getId());
             } else {
                 Map<String, Object> payload = new HashMap<>(item);
                 payload.put("sourceGroup", item.get("subreddit"));
@@ -214,6 +350,9 @@ public class ViralSourceController {
             if (body.get("autoScan") != null) s.setAutoScan(Boolean.parseBoolean(body.get("autoScan").toString()));
             if (str(body.get("name")) != null) s.setName(str(body.get("name")));
             if (body.containsKey("laneId")) s.setLaneId(toLong(body.get("laneId")));
+            // null = bỏ khỏi "Nguồn cào liên tục", true = đang cào, false = tạm tắt
+            if (body.containsKey("continuous") && !com.autopost.saas.service.TelegramInboxService.SOURCE_TYPE.equals(s.getType()))
+                s.setContinuous(body.get("continuous") == null ? null : Boolean.parseBoolean(body.get("continuous").toString()));
             if (body.containsKey("trust")) {
                 Long t = toLong(body.get("trust"));
                 s.setTrust(t == null ? null : (int) Math.max(1, Math.min(5, t)));
@@ -242,7 +381,26 @@ public class ViralSourceController {
             if (body.get("intervalHours") != null) hours = Integer.parseInt(body.get("intervalHours").toString());
         } catch (NumberFormatException ignored) {}
         scanService.updateSettings(enabled, hours);
+        if (body.get("targetParallel") != null) {
+            try {
+                scanService.updateTargetParallel(Integer.parseInt(body.get("targetParallel").toString()));
+            } catch (NumberFormatException ignored) {}
+        }
+        if (body.get("targetMinutes") != null) {
+            try {
+                scanService.updateTargetMinutes(Integer.parseInt(body.get("targetMinutes").toString()));
+            } catch (NumberFormatException ignored) {}
+        }
         return scanService.getStatus();
+    }
+
+    /** Quét ngay mọi fanpage/group mục tiêu (luồng riêng, không chờ lượt tuyến). */
+    @PostMapping("/scan-targets-now")
+    public ResponseEntity<?> scanTargetsNow() {
+        boolean started = scanService.startTargetScan("bấm tay");
+        Map<String, Object> status = new LinkedHashMap<>(scanService.getStatus());
+        status.put("started", started);
+        return ResponseEntity.ok(status);
     }
 
     @PostMapping("/scan-now")
@@ -259,24 +417,113 @@ public class ViralSourceController {
      * lite: bỏ trường giao diện không dùng (id worker, cờ cũ, ảnh bìa trùng ảnh đầu) để nhẹ hơn.
      */
     @GetMapping("/inbox")
-    public List<Map<String, Object>> inbox(@RequestParam(required = false) Integer days,
-                                           @RequestParam(defaultValue = "false") boolean lite) {
+    public ResponseEntity<?> inbox(@RequestParam(required = false) Integer days,
+                                   @RequestParam(defaultValue = "false") boolean lite) {
+        if (lite) {
+            return ResponseEntity.ok().contentType(org.springframework.http.MediaType.APPLICATION_JSON).body(liteInboxJson(days));
+        }
         List<ViralInboxItem> rows = days != null && days > 0
                 ? inboxRepository.findByStatusAndFoundAtAfterOrderByFoundAtDesc("NEW", java.time.LocalDateTime.now().minusDays(days))
                 : inboxRepository.findByStatusOrderByFoundAtDesc("NEW");
-        List<Map<String, Object>> out = inboxMaps(rows);
-        if (lite) {
-            for (Map<String, Object> m : out) {
-                for (String k : List.of("id", "isAlreadyImported", "isViral", "publishedAt", "viralScore", "videoUrl", "status")) m.remove(k);
-                if (m.get("postedAt") != null) m.remove("postedTime");
-                // Toàn văn bài báo chiếm ~2/3 dung lượng hộp (47MB/73MB với 19K bài) → chỉ gửi độ dài, mở bài mới tải /inbox/{id}/content
-                Object content = m.remove("content");
-                if (content instanceof String c && !c.isEmpty()) m.put("contentLen", c.length());
-                Object imgs = m.get("images");
-                if (imgs instanceof List<?> l && !l.isEmpty() && Objects.equals(l.get(0), m.get("previewCover"))) m.remove("previewCover");
+        return ResponseEntity.ok(inboxMaps(rows));
+    }
+
+    /** Các trường lấy từ cột DB (không cache, đổi được: trạng thái, tuyến của nguồn…). */
+    private static final List<String> DYNAMIC_KEYS = List.of("inboxId", "status", "sourceGroup", "foundAt", "sourceId", "laneId");
+
+    /** Bỏ trường giao diện không dùng; toàn văn chỉ gửi độ dài (mở bài mới tải /inbox/{id}/content). */
+    private static void toLite(Map<String, Object> m) {
+        for (String k : List.of("id", "isAlreadyImported", "isViral", "publishedAt", "viralScore", "videoUrl", "status")) m.remove(k);
+        if (m.get("postedAt") != null) m.remove("postedTime");
+        Object content = m.remove("content");
+        if (content instanceof String c && !c.isEmpty()) m.put("contentLen", c.length());
+        Object imgs = m.get("images");
+        if (imgs instanceof List<?> l && !l.isEmpty() && Objects.equals(l.get(0), m.get("previewCover"))) m.remove("previewCover");
+    }
+
+    /**
+     * Hộp bài bản lite, dựng thẳng JSON: chỉ đọc cột nhẹ + độ dài payload; phần payload đã rút gọn lấy từ
+     * InboxLiteCache, chỉ bài mới/đổi mới đọc + parse payload (trước đây parse lại ~73MB mỗi lần mở).
+     */
+    private String liteInboxJson(Integer days) {
+        List<Object[]> heads = days != null && days > 0
+                ? new ArrayList<>(inboxRepository.findLiteHeads("NEW", java.time.LocalDateTime.now().minusDays(days)))
+                : inboxRepository.findLiteHeadsAll("NEW");
+        if (days != null && days > 0) {
+            // Kho link Telegram để dành dùng sau → luôn gửi đủ, kể cả link cũ hơn số ngày đang xem
+            List<Long> tgSources = telegramInboxService.telegramSourceIds();
+            if (!tgSources.isEmpty()) {
+                Set<Long> have = new HashSet<>();
+                for (Object[] h : heads) have.add(((Number) h[0]).longValue());
+                for (Object[] h : inboxRepository.findLiteHeadsBySourceIds("NEW", tgSources)) {
+                    if (have.add(((Number) h[0]).longValue())) heads.add(h);
+                }
             }
         }
-        return out;
+        Map<Long, Long> laneBySourceId = new HashMap<>();
+        Map<String, Long> sourceIdByName = new HashMap<>();
+        for (ViralSource src : sourceRepository.findAll()) {
+            if (src.getLaneId() != null) laneBySourceId.put(src.getId(), src.getLaneId());
+            if (src.getName() != null) sourceIdByName.put(src.getName().trim().toLowerCase(), src.getId());
+        }
+        Map<Long, Integer> lenById = new HashMap<>();
+        List<Long> missing = new ArrayList<>();
+        for (Object[] h : heads) {
+            Long id = ((Number) h[0]).longValue();
+            int len = h[5] == null ? 0 : ((Number) h[5]).intValue();
+            lenById.put(id, len);
+            if (inboxLiteCache.get(id, len) == null) missing.add(id);
+        }
+        for (int i = 0; i < missing.size(); i += 500) {
+            for (ViralInboxItem it : inboxRepository.findAllById(missing.subList(i, Math.min(missing.size(), i + 500)))) {
+                Map<String, Object> m;
+                try {
+                    m = objectMapper.readValue(it.getPayload() == null ? "{}" : it.getPayload(), new TypeReference<Map<String, Object>>() {});
+                } catch (Exception e) {
+                    m = new HashMap<>();
+                    m.put("url", it.getPostUrl());
+                }
+                toLite(m);
+                DYNAMIC_KEYS.forEach(m::remove);
+                try {
+                    String json = objectMapper.writeValueAsString(m);
+                    inboxLiteCache.put(it.getId(), lenById.getOrDefault(it.getId(), 0), json.substring(0, json.length() - 1));
+                } catch (Exception ignored) { }
+            }
+        }
+        StringBuilder sb = new StringBuilder(Math.max(1024, heads.size() * 1200));
+        sb.append('[');
+        boolean first = true;
+        for (Object[] h : heads) {
+            Long id = ((Number) h[0]).longValue();
+            String prefix = inboxLiteCache.get(id, lenById.get(id));
+            if (prefix == null) continue;
+            String sourceName = (String) h[3];
+            Long sourceId = h[2] == null ? null : ((Number) h[2]).longValue();
+            if (sourceId == null && sourceName != null) sourceId = sourceIdByName.get(sourceName.trim().toLowerCase());
+            Long laneId = sourceId != null ? laneBySourceId.get(sourceId) : null;
+            if (!first) sb.append(',');
+            first = false;
+            sb.append(prefix);
+            if (prefix.length() > 1) sb.append(',');
+            sb.append("\"inboxId\":").append(id)
+                    .append(",\"status\":").append(jsonStr(h[1] == null ? null : h[1].toString()))
+                    .append(",\"sourceGroup\":").append(jsonStr(sourceName))
+                    .append(",\"foundAt\":").append(jsonStr(h[4] == null ? null : h[4].toString()))
+                    .append(",\"sourceId\":").append(sourceId)
+                    .append(",\"laneId\":").append(laneId)
+                    .append('}');
+        }
+        return sb.append(']').toString();
+    }
+
+    private String jsonStr(String s) {
+        if (s == null) return "null";
+        try {
+            return objectMapper.writeValueAsString(s);
+        } catch (Exception e) {
+            return "null";
+        }
     }
 
     /** Toàn văn 1 bài trong hộp (bản lite không kèm content). */
@@ -299,10 +546,20 @@ public class ViralSourceController {
      * Tin hot: gộp bài cùng sự việc từ nhiều nguồn, xếp theo số nguồn độc lập đưa tin trong 48h (HotNewsService).
      * Tính lại mỗi lần gọi; bài đã đưa Studio/bỏ qua vẫn tính độ hot nhưng sự kiện chỉ hiện khi còn bài chưa xử lý.
      */
+    private volatile Map<String, Object> hotCache;
+    private volatile long hotCacheAt;
+    private static final long HOT_CACHE_MS = 60_000;
+
     @GetMapping("/inbox/hot")
     public Map<String, Object> hot() {
+        Map<String, Object> cached = hotCache;
+        if (cached != null && System.currentTimeMillis() - hotCacheAt < HOT_CACHE_MS) return cached;
         long t0 = System.currentTimeMillis();
-        List<ViralInboxItem> recent = inboxRepository.findByFoundAtAfter(java.time.LocalDateTime.now().minusDays(7));
+        // Cửa sổ tin hot là 48h theo giờ đăng; bài đăng trong 48h thì cũng được tìm thấy trong 48h → chỉ đọc ~50h (trước 7 ngày)
+        List<ViralInboxItem> recent = new ArrayList<>(inboxRepository.findByFoundAtAfter(java.time.LocalDateTime.now()
+                .minusHours(com.autopost.saas.service.HotNewsService.WINDOW_HOURS + 2)));
+        Set<Long> tgSources = new HashSet<>(telegramInboxService.telegramSourceIds());
+        if (!tgSources.isEmpty()) recent.removeIf(it -> it.getSourceId() != null && tgSources.contains(it.getSourceId()));
         Set<String> own = new HashSet<>();
         socialAccountRepository.findAll().forEach(a -> addName(own, a.getPageName()));
         pageAccessRepository.findAll().forEach(a -> {
@@ -310,8 +567,23 @@ public class ViralSourceController {
             addName(own, a.getProfileName());
         });
         List<Map<String, Object>> events = com.autopost.saas.service.HotNewsService.compute(inboxMaps(recent), own, java.time.Instant.now());
-        return Map.of("events", events, "windowHours", com.autopost.saas.service.HotNewsService.WINDOW_HOURS,
+        // Không gửi toàn văn trong từng sự kiện (mở bài sẽ tải /inbox/{id}/content như Hộp bài)
+        for (Map<String, Object> ev : events) {
+            if (ev.get("items") instanceof List<?> its) {
+                for (Object o : its) {
+                    if (o instanceof Map<?, ?> raw) {
+                        @SuppressWarnings("unchecked") Map<String, Object> m = (Map<String, Object>) raw;
+                        Object content = m.remove("content");
+                        if (content instanceof String c && !c.isEmpty()) m.put("contentLen", c.length());
+                    }
+                }
+            }
+        }
+        Map<String, Object> out = Map.of("events", events, "windowHours", com.autopost.saas.service.HotNewsService.WINDOW_HOURS,
                 "scanned", recent.size(), "tookMs", System.currentTimeMillis() - t0);
+        hotCache = out;
+        hotCacheAt = System.currentTimeMillis();
+        return out;
     }
 
     private static void addName(Set<String> set, String name) {
@@ -401,6 +673,7 @@ public class ViralSourceController {
             try {
                 rows.get(i).setPayload(objectMapper.writeValueAsString(payloads.get(i)));
                 changed.add(rows.get(i));
+                inboxLiteCache.invalidate(rows.get(i).getId());
                 out.put(String.valueOf(rows.get(i).getId()), t);
             } catch (Exception ignored) {}
         }
@@ -430,18 +703,79 @@ public class ViralSourceController {
             p.put("aiSummary", sum);
             it.setPayload(objectMapper.writeValueAsString(p));
             inboxRepository.save(it);
+            inboxLiteCache.invalidate(it.getId());
             return ResponseEntity.ok(Map.of("success", true, "summary", sum));
         } catch (Exception e) {
             return ResponseEntity.ok(Map.of("success", false, "error", e.getMessage() == null ? "Không tóm tắt được" : e.getMessage()));
         }
     }
 
+    /**
+     * Kho link: dán / gửi hàng loạt link (từ Telegram hoặc ô "Dán nhiều link") → lưu vào Hộp bài mục "Từ Telegram",
+     * lấy nội dung ở nền. Body: {urls: [...]} hoặc {text: "..."} + laneId (tuỳ chọn).
+     */
+    @PostMapping("/telegram-import")
+    public ResponseEntity<?> telegramImport(@RequestBody Map<String, Object> body) {
+        List<String> urls = new ArrayList<>();
+        if (body.get("urls") instanceof List<?> l) for (Object o : l) if (o != null) urls.add(o.toString());
+        if (body.get("text") instanceof String t) urls.addAll(com.autopost.saas.service.telegram.TelegramText.extractUrls(t));
+        try {
+            var r = telegramInboxService.importLinks(urls, toLong(body.get("laneId")), null, Boolean.TRUE.equals(body.get("fetchNow")));
+            hotCache = null;
+            return ResponseEntity.ok(Map.of("success", true, "batchId", r.batchId(), "added", r.added(), "moved", r.moved(),
+                    "ids", r.ids(), "laneName", r.laneName() == null ? "" : r.laneName()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
+        }
+    }
+
+    /** Các đợt link đã gửi vào kho (mới trước): tổng, chưa dùng, đang lấy nội dung, lỗi. */
+    @GetMapping("/telegram-batches")
+    public List<Map<String, Object>> telegramBatches(@RequestParam(defaultValue = "50") int limit) {
+        return telegramInboxService.batches(Math.max(1, Math.min(200, limit)));
+    }
+
+    /** Link trong kho chưa dùng (bản gọn như Hộp bài lite) — mục "Từ Telegram" tải lại nhẹ khi đang lấy nội dung. */
+    @GetMapping("/telegram-items")
+    public List<Map<String, Object>> telegramItems() {
+        List<Long> tgSources = telegramInboxService.telegramSourceIds();
+        if (tgSources.isEmpty()) return List.of();
+        List<ViralInboxItem> rows = inboxRepository.findBySourceIdIn(tgSources).stream()
+                .filter(it -> "NEW".equals(it.getStatus())).toList();
+        List<Map<String, Object>> out = inboxMaps(rows);
+        out.forEach(ViralSourceController::toLite);
+        return out;
+    }
+
+    /** "Lấy nội dung cả đợt": cào các link chưa lấy + link lỗi của đợt. */
+    @PostMapping("/telegram-batches/{batchId}/fetch")
+    public Map<String, Object> telegramFetchBatch(@PathVariable String batchId) {
+        return Map.of("success", true, "started", telegramInboxService.fetchBatch(batchId, null));
+    }
+
+    /** "Lấy nội dung" cho các bài đang chọn: {ids: [...]}. */
+    @PostMapping("/telegram-fetch")
+    public Map<String, Object> telegramFetchItems(@RequestBody Map<String, Object> body) {
+        List<Long> ids = new ArrayList<>();
+        if (body.get("ids") instanceof List<?> l) for (Object o : l) {
+            Long id = toLong(o);
+            if (id != null) ids.add(id);
+        }
+        return Map.of("success", true, "started", telegramInboxService.fetchItems(ids));
+    }
+
+    /** Lấy lại nội dung các link lỗi của 1 đợt. */
+    @PostMapping("/telegram-batches/{batchId}/retry")
+    public Map<String, Object> telegramRetry(@PathVariable String batchId) {
+        return Map.of("success", true, "retried", telegramInboxService.retryFailed(batchId, null));
+    }
+
     /** Đánh dấu bài trong hộp: QUEUED (đã đưa vào Hàng đợi / Đăng tự động) hoặc DISMISSED (bỏ qua). */
     @PostMapping("/inbox/mark")
     public ResponseEntity<?> mark(@RequestBody Map<String, Object> body) {
         String status = str(body.get("status"));
-        if (!"QUEUED".equals(status) && !"DISMISSED".equals(status)) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "status phải là QUEUED hoặc DISMISSED"));
+        if (!"QUEUED".equals(status) && !"DISMISSED".equals(status) && !"NEW".equals(status)) { // NEW = hoàn tác bỏ qua
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "status phải là QUEUED, DISMISSED hoặc NEW"));
         }
         List<Long> ids = new ArrayList<>();
         if (body.get("ids") instanceof List<?> l) {
@@ -452,19 +786,22 @@ public class ViralSourceController {
         List<ViralInboxItem> items = inboxRepository.findAllById(ids);
         items.forEach(i -> i.setStatus(status));
         inboxRepository.saveAll(items);
+        items.forEach(i -> inboxLiteCache.invalidate(i.getId()));
+        hotCache = null;
         return ResponseEntity.ok(Map.of("success", true, "updated", items.size(), "newCount", inboxRepository.countByStatus("NEW")));
     }
 
     private ViralSource upsertOne(Map<String, Object> body, String url) {
         ViralSource s = sourceRepository.findByUrl(url).orElseGet(() -> ViralSource.builder().url(url).build());
         String type = str(body.get("type"));
-        s.setType(type != null ? type : (url.contains("/groups/") ? "GROUP" : "PAGE"));
+        s.setType(type != null ? type : s.getType() != null ? s.getType() : (url.contains("/groups/") ? "GROUP" : "PAGE"));
         String name = str(body.get("name"));
         String defaultName = "REDDIT".equals(s.getType())
                 ? RedditService.defaultSourceName(url)
                 : "RSS".equals(s.getType()) ? RssFeedService.defaultName(url)
                 : ("GROUP".equals(s.getType()) ? "Group mục tiêu" : "Fanpage mục tiêu");
-        s.setName(name != null ? name : defaultName);
+        // Thêm lại nguồn đã có mà không gửi tên → giữ tên người dùng đang dùng
+        s.setName(name != null ? name : s.getName() != null ? s.getName() : defaultName);
         if (body.containsKey("description")) s.setDescription(str(body.get("description")));
         if (body.containsKey("category")) s.setCategory(str(body.get("category")));
         if (body.containsKey("laneId")) s.setLaneId(toLong(body.get("laneId")));

@@ -329,7 +329,6 @@ export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
       title={
         <div className="qcm2-title">
           <div>Cập nhật cookie Via</div>
-          {expiredVias.length > 0 && <span className="qcm2-title-sub">{expiredVias.length} Via đang hết hạn</span>}
         </div>
       }
     >
@@ -367,9 +366,9 @@ export const QuickUpdateCookieModal: React.FC<QuickUpdateCookieModalProps> = ({
             ) : null)}
           />
           {currentVia && (
-            <div className={`qcm2-note${currentVia.expired ? ' is-error' : ''}`}>
+            <div className="qcm2-note">
               {currentVia.expired
-                ? `Cookie hết hạn — ${currentVia.pageCount || 1} page dùng Via này sẽ đăng lỗi cho tới khi cập nhật.`
+                ? `${currentVia.pageCount || 1} page dùng cookie của Via này.`
                 : `Áp cho ${currentVia.pageCount} page${linkedGroupCount ? ` · ${linkedGroupCount} nhóm` : ''}${currentVia.cUser ? ` · UID ${currentVia.cUser}` : ''}`}
             </div>
           )}
