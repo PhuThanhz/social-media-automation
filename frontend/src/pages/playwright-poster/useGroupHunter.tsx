@@ -5,7 +5,7 @@ import { Modal, Input, type FormInstance, App } from 'antd';
 import dayjs, { Dayjs } from 'dayjs';
 import { getStoredGeminiKeys } from '../../components/modals/AiSettingsModal';
 import api from '../../config/axios';
-import { buildScrapeAccountOptions, cleanMarkdownAsterisks, resolveActiveScrapeAccount } from './shared';
+import { buildScrapeAccountOptions, cleanMarkdownAsterisks } from './shared';
 import type { PostLinkItem, SocialAccount, ItemPreview } from './types';
 
 interface GroupHunterParams {
@@ -84,10 +84,10 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
   const [favoriteGroupsExpanded, setFavoriteGroupsExpanded] = useState(false);
   const [favoriteGroupCategoryFilter, setFavoriteGroupCategoryFilter] = useState<'ALL' | 'PHIM' | 'GENERAL'>('ALL');
 
-  // Via/Cookie được chọn để quét Group/Fanpage (lưu theo user lựa chọn, mặc định ưu tiên Via cá nhân OK)
+  // Via/Cookie được chọn để quét Group/Fanpage (lưu theo user lựa chọn, mặc định để máy chủ tự chọn Via đã vào nhóm)
   const [selectedScrapeAccountId, setSelectedScrapeAccountId] = useState<number | null>(() => {
     try {
-      const saved = localStorage.getItem('toolzutter_hunt_scrape_via_id');
+      const saved = localStorage.getItem('toolzutter_group_scan_via');
       const parsed = saved ? Number(saved) : NaN;
       return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
     } catch {
@@ -97,17 +97,13 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
   const setGroupHunterScrapeAccountId = (id: number | null) => {
     setSelectedScrapeAccountId(id);
     try {
-      if (id != null && Number.isFinite(id)) localStorage.setItem('toolzutter_hunt_scrape_via_id', String(id));
-      else localStorage.removeItem('toolzutter_hunt_scrape_via_id');
+      if (id != null && Number.isFinite(id)) localStorage.setItem('toolzutter_group_scan_via', String(id));
+      else localStorage.removeItem('toolzutter_group_scan_via');
     } catch {}
   };
   const scrapeAccountOptions = useMemo(
     () => buildScrapeAccountOptions(socialAccounts || []),
     [socialAccounts],
-  );
-  const activeScrapeAccount = useMemo(
-    () => resolveActiveScrapeAccount(scrapeAccountOptions, selectedScrapeAccountId),
-    [scrapeAccountOptions, selectedScrapeAccountId],
   );
 
   // Danh sách Group yêu thích do người dùng lưu
@@ -223,16 +219,18 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
     }
     setGroupHunterLoading(true);
     try {
-      const activeCookieAcc = activeScrapeAccount;
+      // Không chọn Via thì không gửi cookie: máy chủ thử lần lượt các Via đã vào nhóm
+      const pickedVia = scrapeAccountOptions.find((o) => o.id === selectedScrapeAccountId)?.account;
 
       const res = await api.post('/tools/hunt-facebook-group', {
         groupUrl: groupHunterTarget.trim(),
         limit: groupHunterLimit,
         mediaFilter: groupHunterMediaFilter,
-        cookieString: activeCookieAcc?.accessToken || undefined,
+        cookieString: pickedVia?.accessToken || undefined,
+        readTimes: true,
         dateFrom: groupHunterDateRange ? groupHunterDateRange[0].format('YYYY-MM-DD') : undefined,
         dateTo: groupHunterDateRange ? groupHunterDateRange[1].format('YYYY-MM-DD') : undefined,
-      }, { timeout: groupHunterDateRange || groupHunterLimit >= 50 ? 320000 : 180000 });
+      }, { timeout: 320000 });
       if (res.data?.success && Array.isArray(res.data?.items)) {
         const items = res.data.items;
         setGroupHunterResults(items);
@@ -256,7 +254,8 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
           const rawTarget = groupHunterTarget.trim();
           setFavoriteGroups((prev) => {
             const idx = prev.findIndex((g) => g.url === rawTarget || rawTarget.includes(g.url) || g.url.includes(rawTarget));
-            if (idx !== -1 && prev[idx].name !== res.data.groupName) {
+            // Chỉ thay khi tên đang là mã số / tên hỏng, không ghi đè tên người dùng đã đặt
+            if (idx !== -1 && /^(?:\d+|Chats|Đoạn chat|Group)$/i.test(prev[idx].name)) {
               const copy = [...prev];
               copy[idx] = { ...copy[idx], name: res.data.groupName };
               localStorage.setItem('toolzutter_favorite_groups', JSON.stringify(copy));
@@ -698,7 +697,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
     handleImportGroupHunterPosts,
     handleImportAndSwipeGroupHunterPosts,
     scrapeAccountOptions,
-    activeScrapeAccount,
+    selectedScrapeAccountId,
     setGroupHunterScrapeAccountId,
   };
 }

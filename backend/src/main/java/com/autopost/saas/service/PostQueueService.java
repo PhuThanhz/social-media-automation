@@ -526,6 +526,20 @@ public class PostQueueService {
         return sameNick.size();
     }
 
+    /** Fanpage đã đăng đủ số bài/ngày cho phép chưa. Scheduler hỏi trước để không tốn lượt của nick. */
+    public boolean isAtDailyLimit(SocialAccount account) {
+        if (account == null || account.getMaxPostsPerDay() == null || account.getMaxPostsPerDay() <= 0) return false;
+        LocalDateTime startOfDay = LocalDateTime.now().toLocalDate().atStartOfDay();
+        return postQueueRepository.countPublishedTodayForFanpage(account.getPlatformAccountId(), startOfDay) >= account.getMaxPostsPerDay();
+    }
+
+    /** Dời một bài còn PENDING sang giờ mở khung đăng ngày mai (chỉ đổi giờ, không đụng nội dung bài). */
+    // Giao dịch riêng: scheduler gọi từ giao dịch chỉ đọc nên không ghi chung được
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public boolean deferToNextDay(Long postId) {
+        return postQueueRepository.reschedulePending(postId, nextDayOpening(LocalDateTime.now())) > 0;
+    }
+
     /**
      * Tìm Via đồng quản trị đang khỏe và mát máy nhất (ít bài trong 60 phút qua nhất) cho 1 bài viết,
      * loại trừ Via đang bị chặn (excludedNickKey), hết hạn cookie, tạm dừng hoặc quá trần giờ.

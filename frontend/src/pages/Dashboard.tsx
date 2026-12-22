@@ -235,9 +235,9 @@ const Dashboard = () => {
 
   // Cơ cấu trạng thái (donut)
   const donutSlices = [
-    { key: 'ok', label: 'Đã đăng', value: counts.published, color: '#30d158' },
-    { key: 'wait', label: 'Chờ đăng', value: counts.pending, color: '#ff9f0a' },
-    { key: 'fail', label: 'Lỗi', value: counts.failed, color: '#ff453a' },
+    { key: 'ok', label: 'Đã đăng', value: counts.published, color: '#3ed67e' },
+    { key: 'wait', label: 'Chờ đăng', value: counts.pending, color: '#ffb020' },
+    { key: 'fail', label: 'Lỗi', value: counts.failed, color: '#ff5148' },
   ];
   const donutTotal = donutSlices.reduce((sum, d) => sum + d.value, 0);
   const DONUT_R = 54;

@@ -796,6 +796,11 @@ export default function HistoryPanel({
                               <span className={r.pending > 0 ? 'is-pending' : 'is-zero'}><strong>{fmtNum(r.pending)}</strong><small>Đang chờ</small></span>
                               <span className={r.failed > 0 ? 'is-error' : 'is-zero'}><strong>{fmtNum(r.failed)}</strong><small>Lỗi</small></span>
                             </span>
+                            <span className="ph-tcard-bar" aria-hidden="true">
+                              <i className="is-ok" style={{ flexGrow: r.published }} />
+                              <i className="is-pending" style={{ flexGrow: r.pending }} />
+                              <i className="is-error" style={{ flexGrow: r.failed }} />
+                            </span>
                             <span className={`ph-tcard-foot flex items-center justify-between gap-2${r.next ? '' : ' is-zero'}`}>
                               <span className="truncate">
                                 {isGroups ? 'Kế tiếp: ' : 'Phân bổ: '}{r.next || '—'}

@@ -1090,7 +1090,7 @@ function BulkPasteDrawer({
             <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-center gap-3 text-xs text-emerald-200">
               <LoadingOutlined spin className="text-emerald-400" />
               <span>Đang tải lên {uploadProgress?.done}/{uploadProgress?.total} ảnh ({uploadProgress?.percent}%)...</span>
-              <Progress percent={uploadProgress?.percent || 0} strokeColor="#10b981" trailColor="#1e293b" size="small" className="!m-0 flex-1" />
+              <Progress percent={uploadProgress?.percent || 0} strokeColor="#2fbf6d" trailColor="#1e293b" size="small" className="!m-0 flex-1" />
             </div>
           )}
 

@@ -463,6 +463,24 @@ public class VideoToolController {
 
     @SuppressWarnings("unchecked")
     private static final int MAX_SCAN_NICK_TRIES = 6;
+    /** Quét được từ ngần này bài trở xuống thì coi là nick chỉ thấy phần xem trước của nhóm. */
+    static final int SPARSE_ITEMS = 2;
+    private static final int MAX_SPARSE_RETRIES = 2;
+
+    private static int itemCount(Map<String, Object> response) {
+        return response != null && response.get("items") instanceof List<?> l ? l.size() : 0;
+    }
+
+    /**
+     * Có nên quét lại bằng nick khác không. Cào liên tục (có knownUrls) thì vài bài là bình thường vì dừng ở bài đã
+     * biết, chỉ thử lại khi không ra bài nào. Lọc theo ngày cũng có thể ít bài thật nên không coi là thiếu.
+     */
+    static boolean shouldTryAnotherNick(Map<String, Object> req, int found, int targetLimit, boolean dateMode) {
+        if (!Boolean.TRUE.equals(req.get("readTimes"))) return false;
+        if (found == 0) return true;
+        boolean incremental = req.get("knownUrls") instanceof java.util.Collection<?> known && !known.isEmpty();
+        return !incremental && !dateMode && targetLimit > SPARSE_ITEMS && found <= SPARSE_ITEMS;
+    }
     private static final long SCAN_COOKIE_COOLDOWN_MS = 60 * 60 * 1000L;
     /** c_user → thời điểm hết tạm bỏ qua (cookie bị Facebook đá ra khi cào). Không đụng tokenStatus để không ảnh hưởng đăng bài. */
     private final Map<String, Long> scanCookieCooldown = new java.util.concurrent.ConcurrentHashMap<>();
@@ -607,6 +625,7 @@ public class VideoToolController {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             Map<String, Object> response = null;
+            String scanCUserBefore = null;
             int attempts = Math.max(1, Math.min(MAX_SCAN_NICK_TRIES, fallbackCookies.size()));
             for (int attempt = 0; attempt < attempts; attempt++) {
                 if (attempt > 0) reqBody.put("cookieString", fallbackCookies.get(attempt));
@@ -614,11 +633,20 @@ public class VideoToolController {
                 String scanCUser = com.autopost.saas.service.SocialAccountService.extractCUser((String) reqBody.get("cookieString"));
                 boolean marked = scanCUser != null && scanCookiesInUse.add(scanCUser);
                 try {
-                    response = restTemplate.postForObject(
+                    Map<String, Object> got = restTemplate.postForObject(
                             workerRouterService.getScrapingWorkerUrl("/api/hunt-facebook-group"), request, Map.class);
-                    // Cào liên tục mà không ra bài nào: có thể nick này bị ẩn nội dung → thử thêm 1 nick khác
-                    boolean empty = response != null && response.get("items") instanceof List<?> got && got.isEmpty();
-                    if (empty && Boolean.TRUE.equals(reqBody.get("readTimes")) && attempt == 0 && attempts > 1) continue;
+                    int before = itemCount(response), now = itemCount(got);
+                    // Giữ kết quả nhiều bài hơn; nick thấy ít hẳn (nhóm chỉ hiện bài xem trước) thì lần sau xếp cuối
+                    boolean firstWasSparse = response != null && now > Math.max(SPARSE_ITEMS, before);
+                    if (firstWasSparse && scanCUserBefore != null) {
+                        groupNoAccessUntil.put(accessKey(reqBody.get("groupUrl"), scanCUserBefore), System.currentTimeMillis() + GROUP_NO_ACCESS_MS);
+                    }
+                    if (response == null || now > before) response = got;
+                    scanCUserBefore = scanCUser;
+                    if (shouldTryAnotherNick(reqBody, now, targetLimit, dateMode) && attempt < MAX_SPARSE_RETRIES && attempt + 1 < attempts) {
+                        log.info("Quét {} chỉ thấy {} bài với nick này, thử nick khác", reqBody.get("groupUrl"), now);
+                        continue;
+                    }
                     break;
                 } catch (HttpStatusCodeException hse) {
                     String err = hse.getResponseBodyAsString();

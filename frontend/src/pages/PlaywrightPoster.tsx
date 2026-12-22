@@ -8,6 +8,7 @@ import {
   App,
   Typography,
   Tag,
+  Alert,
   Progress,
   Tooltip,
   DatePicker,
@@ -59,7 +60,9 @@ import HistoryPanel from './playwright-poster/HistoryPanel';
 import ComposeAdvancedOptions from './playwright-poster/ComposeAdvancedOptions';
 import ComposeContentSection from './playwright-poster/ComposeContentSection';
 import ComposeTargetSection from './playwright-poster/ComposeTargetSection';
-import { DEFAULT_SAVED_COMMENT, STORAGE_KEY_COMMENT, stripEmojiPrefix, resolveItemGroupTargets, detectPostMedia, queueDisplayTime, QUEUE_STATUS_LABEL, type PostMediaType } from './playwright-poster/shared';
+import {
+  fanOutTargets,
+  targetPlaceKey, DEFAULT_SAVED_COMMENT, STORAGE_KEY_COMMENT, stripEmojiPrefix, resolveItemGroupTargets, detectPostMedia, queueDisplayTime, QUEUE_STATUS_LABEL, type PostMediaType } from './playwright-poster/shared';
 import { useStableActions } from './playwright-poster/useStableActions';
 import type { DiagnosticEvidence, DiagnosticLogPayload, GroupPublishMode, GroupStatItem, ItemPreview, PendingPageBreakdownItem, PostLinkItem, PostMode, PostQueue, SocialAccount } from './playwright-poster/types';
 import { useOpenedOnce } from './playwright-poster/useOpenedOnce';
@@ -1015,7 +1018,7 @@ const PlaywrightPoster = () => {
     handleRemoveFavoriteGroup, handleRenameFavoriteGroup, handleHuntFacebookGroup,
     handleGeminiCurateGroupPosts, handleApplyGroupHunterHook, handleCleanSpamFromSelectedPosts,
     handleExecuteGroupHunterBatchAi, filteredGroupHunterPosts, handleImportGroupHunterPosts,
-    handleImportAndSwipeGroupHunterPosts, scrapeAccountOptions, activeScrapeAccount, setGroupHunterScrapeAccountId,
+    handleImportAndSwipeGroupHunterPosts, scrapeAccountOptions, selectedScrapeAccountId, setGroupHunterScrapeAccountId,
   } = useGroupHunter({
     setBulkText,
     setBulkDrawerPreviews,
@@ -1988,7 +1991,7 @@ const PlaywrightPoster = () => {
     if (validItems.length === 0) return 0;
 
     if (postMode === 'FANPAGE_ONLY') {
-      if (distributionStrategy === 'ALL_PAGES') return validItems.length * Math.max(1, activeSelectedFanpageIds.length);
+      if (distributionStrategy === 'ALL_PAGES') return validItems.length * Math.max(1, new Set(activeSelectedFanpageIds.map(targetPlaceKey)).size);
       return isMultiDistributeActive ? validItems.length : validItems.length * Math.max(1, activeSelectedFanpageIds.length);
     }
 
@@ -4028,8 +4031,10 @@ const PlaywrightPoster = () => {
           ? (multiSelectedTargets.length > 0 ? multiSelectedTargets : selectedFanpageIds)
           : [];
         const fanOut = allPagesTargets.length > 1;
-        const ex = <T,>(arr: T[] | undefined): T[] | undefined => (fanOut && arr ? arr.flatMap((v) => allPagesTargets.map(() => v)) : arr);
-        if (fanOut) effectiveTargetFanpageIds = validItems.flatMap(() => allPagesTargets);
+        const targetsPerLink = fanOut ? fanOutTargets(allPagesTargets, validItems.length) : [];
+        const placeCount = targetsPerLink[0]?.length ?? 1;
+        const ex = <T,>(arr: T[] | undefined): T[] | undefined => (fanOut && arr ? arr.flatMap((v) => Array.from({ length: placeCount }, () => v)) : arr);
+        if (fanOut) effectiveTargetFanpageIds = targetsPerLink.flat();
 
         const payload = {
           urls: ex(urls),
@@ -5001,60 +5006,24 @@ const PlaywrightPoster = () => {
           </div>
 
           {postMode === 'FANPAGE_AND_GROUP' && (
-            <div className="mb-6 rounded-2xl border border-purple-200 bg-purple-50/70 p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-sm font-extrabold text-slate-900">Cách đưa bài vào Nhóm</div>
-                  <div className="text-xs text-slate-600">Có thể đổi qua lại để so sánh hiệu quả; các lịch cũ không bị thay đổi.</div>
-                </div>
-                {groupPublishMode === 'SHARE_ORIGINAL_REEL' && (
-                  <Tag color="purple">Thử nghiệm</Tag>
-                )}
+            <div className="gpm">
+              <div className="gpm-title">Cách đưa bài vào nhóm</div>
+              <Segmented
+                block
+                value={groupPublishMode}
+                onChange={(v) => setGroupPublishMode(v as typeof groupPublishMode)}
+                options={[
+                  { value: 'DIRECT_POST', label: 'Đăng lại vào nhóm' },
+                  { value: 'SHARE_ORIGINAL_REEL', label: 'Chia sẻ Reel gốc (thử nghiệm)' },
+                ]}
+              />
+              <div className="gpm-hint">
+                {groupPublishMode === 'DIRECT_POST'
+                  ? 'Đăng lên Page, rồi tạo bài riêng trong nhóm với cùng nội dung. Dùng được cho ảnh, chữ và video.'
+                  : 'Tạo Reel công khai trên Page rồi chia sẻ vào nhóm. Chỉ 1 video, tối đa 9 nhóm. Nếu Facebook không mở được màn chia sẻ, bài sẽ báo lỗi chứ không tự chuyển sang cách kia.'}
               </div>
-
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2" role="radiogroup" aria-label="Cách đưa bài vào nhóm">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={groupPublishMode === 'DIRECT_POST'}
-                  onClick={() => setGroupPublishMode('DIRECT_POST')}
-                  className={`rounded-xl border p-3 text-left transition ${groupPublishMode === 'DIRECT_POST'
-                    ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200'
-                    : 'border-slate-200 bg-white hover:border-slate-300'}`}
-                >
-                  <div className="flex items-center gap-2 font-bold text-slate-900">
-                    <DeploymentUnitOutlined className="text-blue-600" />
-                    Cách cũ · Đăng lại trực tiếp
-                  </div>
-                  <div className="mt-1 text-xs leading-5 text-slate-600">Đăng bài trên Page, sau đó tạo bài Group riêng với cùng caption và media. Dùng được cho ảnh, chữ và video.</div>
-                </button>
-
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={groupPublishMode === 'SHARE_ORIGINAL_REEL'}
-                  onClick={() => setGroupPublishMode('SHARE_ORIGINAL_REEL')}
-                  className={`rounded-xl border p-3 text-left transition ${groupPublishMode === 'SHARE_ORIGINAL_REEL'
-                    ? 'border-purple-500 bg-purple-50 ring-2 ring-purple-200'
-                    : 'border-slate-200 bg-white hover:border-purple-300'}`}
-                >
-                  <div className="flex items-center gap-2 font-bold text-slate-900">
-                    <RocketOutlined className="text-purple-600" />
-                    Cách mới · Chia sẻ Reel gốc
-                  </div>
-                  <div className="mt-1 text-xs leading-5 text-slate-600">Tạo một Reel công khai trên Page rồi đi qua Tiếp → Tiếp → Chia sẻ lên nhóm. Chỉ dùng đúng 1 video và tối đa 9 nhóm.</div>
-                </button>
-              </div>
-
-              {groupPublishMode === 'SHARE_ORIGINAL_REEL' && (
-                <div className={`mt-3 rounded-lg border px-3 py-2 text-xs ${activeSelectedGroupIds.length > 9
-                  ? 'border-red-300 bg-red-50 text-red-700'
-                  : 'border-purple-200 bg-white text-purple-800'}`}
-                >
-                  {activeSelectedGroupIds.length > 9
-                    ? `Đang chọn ${activeSelectedGroupIds.length} nhóm — cần giảm còn tối đa 9 nhóm.`
-                    : 'Nếu Facebook không mở được màn Chia sẻ lên nhóm, bài sẽ báo lỗi để bạn kiểm tra; hệ thống không tự chuyển sang cách cũ.'}
-                </div>
+              {groupPublishMode === 'SHARE_ORIGINAL_REEL' && activeSelectedGroupIds.length > 9 && (
+                <Alert className="mt-3" type="error" showIcon message={`Đang chọn ${activeSelectedGroupIds.length} nhóm, cần giảm còn tối đa 9.`} />
               )}
             </div>
           )}
@@ -5425,15 +5394,26 @@ const PlaywrightPoster = () => {
             >
               {scheduleChoice.mode === 'QUEUE' ? 'Xếp vào lịch' : isFirstItemImmediate ? 'Đăng ngay' : 'Lên lịch đăng'}
             </Button>
+            {(() => {
+              const step = !selectedTargetAccountNames.length ? { id: 'poster-step-2', text: 'Chọn tài khoản đăng' }
+                : postMode !== 'FANPAGE_ONLY' && !selectedGroupDisplayNames.length ? { id: 'poster-step-2', text: 'Chọn nhóm' }
+                : !validLinkCount ? { id: 'poster-step-3', text: 'Thêm bài viết' } : null;
+              return step && (
+                <button type="button" className="poster-next-step" onClick={() => document.getElementById(step.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                  Còn thiếu: <b>{step.text}</b><RightOutlined />
+                </button>
+              );
+            })()}
             <Button
               block
-              disabled={isPosting}
+              type="text"
+              disabled={isPosting || !validLinkCount}
               onClick={() => {
                 setLinkItems([{ id: '1', url: '', isNow: true, scheduledAt: dayjs() }]);
                 setPreviews({});
               }}
             >
-              Đặt lại nội dung
+              Xoá bài đang soạn
             </Button>
           </div>
         </aside>
@@ -5932,7 +5912,7 @@ const PlaywrightPoster = () => {
             allFavoriteGroups={allFavoriteGroups}
             filteredFavoriteGroups={filteredFavoriteGroups}
             visibleFavoriteGroups={visibleFavoriteGroups}
-            activeScrapeAccount={activeScrapeAccount}
+            groupScanViaId={selectedScrapeAccountId}
             scrapeAccountOptions={scrapeAccountOptions}
             setGroupHunterScrapeAccountId={setGroupHunterScrapeAccountId}
           />

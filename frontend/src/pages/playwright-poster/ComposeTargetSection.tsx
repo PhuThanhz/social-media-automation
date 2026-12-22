@@ -20,7 +20,6 @@ import {
 import dayjs, { type Dayjs } from 'dayjs';
 import AccountPicker, { type AccountQuota } from './AccountPicker';
 import {
-  AppstoreOutlined,
   SendOutlined,
   ClockCircleOutlined,
   CheckCircleOutlined,
@@ -44,7 +43,7 @@ import {
 } from '@ant-design/icons';
 import type { FormInstance } from 'antd';
 import type { SocialAccount, PostMode } from './types';
-import { stripAccentsLower, interleaveAccountsAcrossVias } from './shared';
+import { stripAccentsLower, targetPlaceKey, interleaveAccountsAcrossVias } from './shared';
 import api from '../../config/axios';
 
 interface GroupClusterPreset {
@@ -348,13 +347,9 @@ export default function ComposeTargetSection({
       <div className="poster-preset-bar">
         {/* Khối chọn cấu hình */}
         <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20 flex items-center justify-center shrink-0">
-            <AppstoreOutlined className="text-xs" />
-          </div>
-          <span className="text-xs font-semibold text-slate-300 shrink-0">Cấu hình lưu sẵn:</span>
           <Select
             value={selectedPresetId}
-            placeholder={savedPresets.length === 0 ? "Chưa có cấu hình nào được lưu" : "Chọn cấu hình để áp dụng nhanh..."}
+            placeholder={savedPresets.length === 0 ? "Chưa có cấu hình đã lưu" : "Dùng cấu hình đã lưu"}
             className="poster-preset-select"
             size="middle"
             allowClear
@@ -459,7 +454,7 @@ export default function ComposeTargetSection({
               onClick={() => setManagePresetsModalOpen(true)}
               className="text-xs font-medium rounded-lg bg-slate-800 border-slate-700 text-slate-300 hover:text-white shrink-0"
             >
-              Quản lý cấu hình
+              Quản lý
             </Button>
           </Tooltip>
           <Button
@@ -654,12 +649,6 @@ export default function ComposeTargetSection({
                 </div>
               </div>
 
-            </div>
-
-          {postMode === 'GROUP_ONLY' && (
-            <div className="poster-tcard-hint">Nhóm không cho Page đăng thì tự chuyển sang nick cá nhân.</div>
-          )}
-
           {/* Chọn nhanh: một hàng chip cùng kiểu, chữ ngắn */}
           {(() => {
             const hasCoAdminPages = playwrightAccounts.some((a) => {
@@ -703,6 +692,11 @@ export default function ComposeTargetSection({
               </Dropdown>
             );
           })()}
+            </div>
+
+          {postMode === 'GROUP_ONLY' && (
+            <div className="poster-tcard-hint">Nhóm không cho Page đăng thì tự chuyển sang nick cá nhân.</div>
+          )}
 
           {/* Dòng 2: Ô Select tìm kiếm thông minh */}
           <div>
@@ -788,7 +782,7 @@ export default function ComposeTargetSection({
 
           {/* FANPAGE_ONLY + nhiều page: chia link cho các page hay mỗi page đăng hết */}
           {postMode === 'FANPAGE_ONLY' && activeSelectedFanpageIds.length > 1 && (() => {
-            const pageN = activeSelectedFanpageIds.length;
+            const pageN = new Set(activeSelectedFanpageIds.map(targetPlaceKey)).size;
             const linkN = validLinkCount || 0;
             const perPage = linkN > 0 ? (linkN / pageN) : 0;
             const perPageText = perPage === 0 ? '' : Number.isInteger(perPage) ? `${perPage}` : `${Math.floor(perPage)}–${Math.ceil(perPage)}`;

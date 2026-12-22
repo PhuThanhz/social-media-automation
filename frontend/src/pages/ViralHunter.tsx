@@ -3586,7 +3586,7 @@ export default function ViralHunter() {
               <Progress
                 percent={Math.round(((tinderIndex + 1) / filteredPosts.length) * 100)}
                 showInfo={false}
-                strokeColor={{ '0%': '#3b82f6', '100%': '#10b981' }}
+                strokeColor={{ '0%': '#3b82f6', '100%': '#2fbf6d' }}
                 trailColor="#1e293b"
                 size={['100%', 3]}
               />
@@ -3804,7 +3804,7 @@ export default function ViralHunter() {
                 <button
                   type="button"
                   onClick={handleTinderApprove}
-                  className="group flex items-center gap-2.5 px-7 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-bold transition-all shadow-[0_0_20px_rgba(16,185,129,0.35)] active:scale-95 cursor-pointer text-sm"
+                  className="group flex items-center gap-2.5 px-7 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-bold transition-all shadow-[0_0_20px_rgba(47,191,109,0.35)] active:scale-95 cursor-pointer text-sm"
                 >
                   <CheckOutlined className="text-base" />
                   <span>Chọn lấy bài này</span>

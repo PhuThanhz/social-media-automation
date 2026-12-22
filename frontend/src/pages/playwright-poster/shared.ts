@@ -126,14 +126,14 @@ export const EMPTY_GROUP_STAT: GroupStatItem = {
 };
 
 export const PAGE_PALETTE = [
-  { bg: 'bg-blue-500', text: 'text-blue-300', border: 'border-blue-500/40', tagColor: 'blue', fill: '#3b82f6' },
-  { bg: 'bg-purple-500', text: 'text-purple-300', border: 'border-purple-500/40', tagColor: 'purple', fill: '#a855f7' },
-  { bg: 'bg-emerald-500', text: 'text-emerald-300', border: 'border-emerald-500/40', tagColor: 'green', fill: '#10b981' },
-  { bg: 'bg-amber-500', text: 'text-amber-300', border: 'border-amber-500/40', tagColor: 'gold', fill: '#f59e0b' },
-  { bg: 'bg-rose-500', text: 'text-rose-300', border: 'border-rose-500/40', tagColor: 'volcano', fill: '#f43f5e' },
-  { bg: 'bg-cyan-500', text: 'text-cyan-300', border: 'border-cyan-500/40', tagColor: 'cyan', fill: '#06b6d4' },
-  { bg: 'bg-pink-500', text: 'text-pink-300', border: 'border-pink-500/40', tagColor: 'magenta', fill: '#ec4899' },
-  { bg: 'bg-indigo-500', text: 'text-indigo-300', border: 'border-indigo-500/40', tagColor: 'geekblue', fill: '#6366f1' },
+  { bg: 'bg-blue-500', text: 'text-blue-300', border: 'border-blue-500/40', tagColor: 'blue', fill: '#4f9cf5' },
+  { bg: 'bg-purple-500', text: 'text-purple-300', border: 'border-purple-500/40', tagColor: 'purple', fill: '#a87bf0' },
+  { bg: 'bg-emerald-500', text: 'text-emerald-300', border: 'border-emerald-500/40', tagColor: 'green', fill: '#3ed67e' },
+  { bg: 'bg-amber-500', text: 'text-amber-300', border: 'border-amber-500/40', tagColor: 'gold', fill: '#ffb020' },
+  { bg: 'bg-rose-500', text: 'text-rose-300', border: 'border-rose-500/40', tagColor: 'volcano', fill: '#ff6b7a' },
+  { bg: 'bg-cyan-500', text: 'text-cyan-300', border: 'border-cyan-500/40', tagColor: 'cyan', fill: '#35c5d6' },
+  { bg: 'bg-pink-500', text: 'text-pink-300', border: 'border-pink-500/40', tagColor: 'magenta', fill: '#ef7ab8' },
+  { bg: 'bg-indigo-500', text: 'text-indigo-300', border: 'border-indigo-500/40', tagColor: 'geekblue', fill: '#8088f5' },
 ];
 
 export const stripEmojiPrefix = (name?: string) =>
@@ -349,6 +349,20 @@ export const interleaveAccountsAcrossVias = (
   return picked;
 };
 
+
+/** Khoá nơi đăng: cùng 1 Page dù qua Via nào cũng là một; nick cá nhân thì mỗi nick là một. */
+export const targetPlaceKey = (value: string): string => (value.startsWith('PERSONAL') ? value : value.split(':')[0]);
+
+/**
+ * "Mỗi page đăng hết": mỗi link lên mỗi Page đúng 1 lần. Page được chọn qua nhiều Via thì các Via thay phiên nhau
+ * (link 1 Via A, link 2 Via B…), không phải Via nào cũng đăng — như vậy bài sẽ bị trùng trên cùng Page.
+ */
+export const fanOutTargets = (values: string[], linkCount: number): string[][] => {
+  const byPlace = new Map<string, string[]>();
+  values.forEach((v) => { const k = targetPlaceKey(v); byPlace.set(k, [...(byPlace.get(k) || []), v]); });
+  const places = Array.from(byPlace.values());
+  return Array.from({ length: linkCount }, (_, i) => places.map((vias) => vias[i % vias.length]));
+};
 
 // ===== Hàng đợi dạng dòng thời gian =====
 /** Mốc giờ hiển thị cho 1 bài: chờ → giờ hẹn, đã đăng → giờ đăng, đang/lỗi → lần cập nhật cuối. */

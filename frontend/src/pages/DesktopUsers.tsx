@@ -195,7 +195,7 @@ const DesktopUsers = () => {
               <Statistic
                 title={<span className="text-xs text-slate-400 font-medium">Người dùng</span>}
                 value={`${plan.usedUsers} / ${plan.maxUsers}`}
-                valueStyle={{ fontSize: 16, fontWeight: 700, color: atLimit ? '#f59e0b' : '#39d497' }}
+                valueStyle={{ fontSize: 16, fontWeight: 700, color: atLimit ? '#ffb020' : '#39d497' }}
               />
             </Card>
           </Col>
@@ -204,7 +204,7 @@ const DesktopUsers = () => {
               <Statistic
                 title={<span className="text-xs text-slate-400 font-medium">Tài khoản (Via, Fanpage…)</span>}
                 value={`${plan.usedAccounts} / ${plan.maxAccounts}`}
-                valueStyle={{ fontSize: 16, fontWeight: 700, color: plan.usedAccounts >= plan.maxAccounts ? '#f59e0b' : '#39d497' }}
+                valueStyle={{ fontSize: 16, fontWeight: 700, color: plan.usedAccounts >= plan.maxAccounts ? '#ffb020' : '#39d497' }}
               />
             </Card>
           </Col>

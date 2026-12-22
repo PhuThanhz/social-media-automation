@@ -589,7 +589,7 @@ const PublishingControlCenter: React.FC = () => {
               value={successRate}
               suffix="%"
               prefix={<CheckCircleOutlined className="text-emerald-400" />}
-              valueStyle={{ color: '#34d399', fontWeight: 700 }}
+              valueStyle={{ color: '#3ed67e', fontWeight: 700 }}
             />
             <div className="mt-2 text-xs text-gray-400 flex justify-between">
               <span>Đã đăng: {queueStats?.published || 0}</span>
@@ -605,7 +605,7 @@ const PublishingControlCenter: React.FC = () => {
               title={<span className="text-gray-400 font-medium">Bài cần xác minh (Review)</span>}
               value={queueStats?.needsReview || 0}
               prefix={<ExclamationCircleOutlined className="text-amber-400" />}
-              valueStyle={{ color: (queueStats?.needsReview || 0) > 0 ? '#fbbf24' : '#94a3b8', fontWeight: 700 }}
+              valueStyle={{ color: (queueStats?.needsReview || 0) > 0 ? '#ffc93c' : '#94a3b8', fontWeight: 700 }}
             />
             <div className="mt-2 text-xs text-gray-400">
               {(queueStats?.needsReview || 0) > 0 ? (
@@ -623,7 +623,7 @@ const PublishingControlCenter: React.FC = () => {
               title={<span className="text-gray-400 font-medium">Tài khoản mất kết nối</span>}
               value={disconnectedAccounts.length}
               prefix={<CloseCircleOutlined className="text-rose-400" />}
-              valueStyle={{ color: disconnectedAccounts.length > 0 ? '#f43f5e' : '#34d399', fontWeight: 700 }}
+              valueStyle={{ color: disconnectedAccounts.length > 0 ? '#f43f5e' : '#3ed67e', fontWeight: 700 }}
             />
             <div className="mt-2 text-xs text-gray-400">
               {disconnectedAccounts.length > 0 ? (

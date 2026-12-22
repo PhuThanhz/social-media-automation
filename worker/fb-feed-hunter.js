@@ -835,14 +835,17 @@ async function huntFacebookFeed(params, deps = {}) {
       } catch (_) {}
     }
 
-    let groupTitle = await page.evaluate(() => {
-      const mainH1 = document.querySelector('div[role="main"] h1, h1[dir="auto"], div[role="heading"][aria-level="1"], h1');
-      let name = mainH1?.innerText?.trim() || '';
-      if (!name || name.toLowerCase().includes('thông báo') || name.toLowerCase().includes('facebook')) {
-        name = document.title?.replace(/\(\d+\)/g, '').replace(/\s*\|\s*Facebook\s*$/i, '').trim() || '';
-      }
-      return name || 'Facebook Group';
+    // Tiêu đề h1 đầu tiên có thể là khung "Đoạn chat"/"Chats" hay "Thông báo" → chỉ nhận tên thật của nhóm
+    const readGroupTitle = () => page.evaluate(() => {
+      const junk = /^(?:facebook(?: group)?|(?:thông báo|notifications)(?:\s.*)?|đoạn chat|chats?|tin nhắn|messenger|menu|nhóm|groups?|tìm kiếm.*|search.*)$/i;
+      const clean = (s) => (s || '').replace(/^\(\d+\+?\)\s*/, '').replace(/\s*\|\s*Facebook\s*$/i, '').split('\n')[0].trim();
+      const ok = (s) => s && s.length > 1 && !junk.test(s);
+      const main = document.querySelector('div[role="main"]');
+      const found = [...(main?.querySelectorAll('h1') || []), ...document.querySelectorAll('h1')].map((h) => clean(h.innerText)).find(ok);
+      const title = clean(document.title);
+      return found || (ok(title) ? title : '') || 'Facebook Group';
     }).catch(() => 'Facebook Group');
+    let groupTitle = await readGroupTitle();
 
     // Định danh Page (slug, ID số, tên) để xác minh chủ từng khối bài — chỉ nhận bài do chính Page đăng
     const pageIdentity = isPage ? await readPageIdentity(page, pageTarget) : null;
@@ -1631,6 +1634,8 @@ async function huntFacebookFeed(params, deps = {}) {
       }
     }
 
+    // Đầu trang nhóm có khi tải chậm hơn feed → đọc lại tên sau khi cuộn xong
+    if (!isPage && groupTitle === 'Facebook Group') groupTitle = await readGroupTitle();
     if (isPage && (!groupTitle || /^(?:Facebook|Facebook Group|Thông báo|Notifications|Đoạn chat|Chats|\(\d+\+?\)\s*Facebook)$/i.test(groupTitle))) {
       // Tên Fanpage: thẻ og:title hoặc h1 đầu tiên trong vùng nội dung chính
       const pageName = await page.evaluate(() => {

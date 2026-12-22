@@ -323,4 +323,10 @@ public interface PostQueueRepository extends JpaRepository<PostQueue, Long> {
             "WHERE p.status = 'PUBLISHED' AND p.targetFanpageId IS NOT NULL " +
             "AND p.targetGroupNames IS NOT NULL AND p.targetGroupNames NOT LIKE 'GROUP_ONLY_ANON:%'")
     List<Object[]> findDistinctPublishedGroupPosters();
+
+    @Modifying
+    @Transactional
+    @Query("UPDATE PostQueue p SET p.scheduledAt = :at WHERE p.id = :id AND p.status = 'PENDING'")
+    int reschedulePending(@org.springframework.data.repository.query.Param("id") Long id,
+                          @org.springframework.data.repository.query.Param("at") LocalDateTime at);
 }

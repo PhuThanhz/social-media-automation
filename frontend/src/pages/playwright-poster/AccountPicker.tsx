@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button, Checkbox, Dropdown, Input, Modal, Select } from 'antd';
-import { DownOutlined, SearchOutlined } from '@ant-design/icons';
+import { DownOutlined, ExpandOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../config/axios';
 import type { SocialAccount } from './types';
@@ -129,8 +129,29 @@ export default function AccountPicker({
     .filter((it) => !q || it.sortKey.includes(q) || it.conns.some((c) => baseKey(c.via).includes(q))),
   [items, viaFilter, q]);
 
-  /** Kết nối sẽ dùng khi tick cả dòng: Via đang lọc, nếu không thì Via đăng được đầu tiên. */
-  const defaultConn = (it: Item) => (viaFilter !== ALL && viaFilter !== PERSONAL && it.conns.find((c) => c.via === viaFilter)) || it.conns[0];
+  /** Số bài hôm nay (đã đăng + đang chờ) của từng Via, cộng mọi Trang Via đó giữ. */
+  const loadByVia = useMemo(() => {
+    const load = new Map<string, number>();
+    items.forEach((it) => it.conns.forEach((c) => load.set(c.via, (load.get(c.via) || 0) + (quotaByValue?.get(c.value)?.current || 0))));
+    return load;
+  }, [items, quotaByValue]);
+  /** Số Trang mỗi Via đang gánh trong lựa chọn hiện tại. */
+  const countVias = (values: string[]) => {
+    const set = new Set(values);
+    const count = new Map<string, number>();
+    items.forEach((it) => it.conns.forEach((c) => { if (set.has(c.value)) count.set(c.via, (count.get(c.via) || 0) + 1); }));
+    return count;
+  };
+  /** Via dùng khi tick cả dòng: Via đang lọc; nếu không thì trong các Via tốt nhất, lấy Via gánh ít Trang nhất rồi tới ít bài hôm nay nhất. */
+  const pickConn = (it: Item, count: Map<string, number>): Conn => {
+    const filtered = viaFilter !== ALL && viaFilter !== PERSONAL ? it.conns.find((c) => c.via === viaFilter) : undefined;
+    const best = filtered || it.conns.filter((c) => c.health === it.conns[0].health).reduce((a, b) => {
+      const d = (count.get(b.via) || 0) - (count.get(a.via) || 0) || (loadByVia.get(b.via) || 0) - (loadByVia.get(a.via) || 0);
+      return d < 0 ? b : a;
+    });
+    count.set(best.via, (count.get(best.via) || 0) + 1);
+    return best;
+  };
   const chosenOf = (it: Item) => it.conns.filter((c) => selectedSet.has(c.value));
 
   const emit = (next: string[]) => {
@@ -140,17 +161,25 @@ export default function AccountPicker({
   const setItem = (it: Item, on: boolean) => {
     const mine = new Set(it.conns.map((c) => c.value));
     const rest = selected.filter((v) => !mine.has(v));
-    emit(on ? [...rest, defaultConn(it).value] : rest);
+    emit(on ? [...rest, pickConn(it, countVias(rest)).value] : rest);
   };
   const pickVia = (it: Item, c: Conn) => {
     if (selectedSet.has(c.value)) { emit(selected.filter((v) => v !== c.value)); return; }
     emit([...selected, c.value]);
   };
   const visibleChosen = visible.filter((it) => chosenOf(it).length > 0).length;
+  // Chọn tất cả chỉ lấy nơi đăng được: Via tạm dừng, hết cookie, không có quyền thì bài sẽ nằm chờ hoặc lỗi
+  const selectable = visible.filter((it) => it.conns[0].health === 'ok' || it.conns[0].health === 'unverified');
+  const allChosen = visibleChosen > 0 && selectable.every((it) => chosenOf(it).length > 0);
   const setAllVisible = (on: boolean) => {
     const mine = new Set(visible.flatMap((it) => it.conns.map((c) => c.value)));
     const rest = selected.filter((v) => !mine.has(v));
-    emit(on ? [...rest, ...visible.filter((it) => it.conns[0].health !== 'expired').map((it) => defaultConn(it).value)] : rest);
+    if (!on) { emit(rest); return; }
+    // Trang ít Via xếp trước, Trang nhiều Via lấp vào chỗ còn nhẹ → chia đều hơn
+    const count = countVias(rest);
+    const chosen = new Map([...selectable]
+      .sort((a, b) => a.conns.length - b.conns.length).map((it) => [it.key, pickConn(it, count).value]));
+    emit([...rest, ...visible.flatMap((it) => chosen.get(it.key) ?? [])]);
   };
 
   // Theo đúng thứ tự đã chọn (cũng là thứ tự chia bài)
@@ -244,37 +273,37 @@ export default function AccountPicker({
           className="ap-search"
         />
 <Select size={big ? 'middle' : 'small'} className="ap-filter" value={viaFilter} onChange={setViaFilter} options={viaOptions} popupMatchSelectWidth={false} aria-label="Lọc theo Via" />
+        {!big && <Button className="ap-expand" icon={<ExpandOutlined />} onClick={() => setBig(true)} title="Mở cửa sổ lớn, 2 cột" aria-label="Mở cửa sổ lớn" />}
       </div>
 
       <label className="ap-all">
         <Checkbox
-          checked={visible.length > 0 && visibleChosen === visible.length}
-          indeterminate={visibleChosen > 0 && visibleChosen < visible.length}
-          onChange={(e) => setAllVisible(e.target.checked)}
+          checked={allChosen}
+          indeterminate={visibleChosen > 0 && !allChosen}
+          onChange={() => setAllVisible(!allChosen)}
         />
-        <span>Chọn tất cả đang hiện</span>
-        <span className="ap-muted">{visibleChosen}/{visible.length}</span>
+        <span>Chọn tất cả đang đăng được</span>
+        <span className="ap-muted">{visibleChosen}/{selectable.length}</span>
       </label>
 
       <div className="ap-list">
         {visible.length === 0 ? <div className="ap-empty">Không có Trang khớp</div> : rows}
       </div>
-      <div className="ap-foot">Chỉ tick ô thì hệ thống tự chọn Via đang rảnh.</div>
+      <div className="ap-foot">Tick ô thì tự chia đều cho các Via còn hoạt động. Bấm tên Via để chỉ định.</div>
     </div>
   );
 
   return (
     <div className={`ap${open ? ' is-open' : ''}`}>
-      <div className="ap-summary">
+      {(selected.length > 0 || !open) && <div className="ap-summary">
         <div className="ap-summary-text">{summaryText}</div>
         <div className="ap-summary-actions">
           {selected.length > 0 && <Button size="small" type="link" className="ap-clear" onClick={() => emit([])}>Bỏ chọn hết</Button>}
-          <Button size="small" type="link" onClick={() => setBig(true)} title="Mở hộp lớn để chọn">Mở rộng</Button>
           <Button size="small" type="link" onClick={() => setOpen((v) => !v)}>
             {open ? 'Thu gọn' : selected.length ? 'Sửa' : 'Chọn'}
           </Button>
         </div>
-      </div>
+      </div>}
 
       {open && !big && panel(false)}
 

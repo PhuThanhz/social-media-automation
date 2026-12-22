@@ -17,7 +17,7 @@
 
 /* ===== DashboardLayout ===== */
 .app-nav-icon-amber {
-  color: rgb(251 191 36);
+  color: rgb(255 201 60);
 }
 
 .app-nav-icon-cyan {
@@ -121,7 +121,7 @@
 }
 
 .app-topbar-bell-alert {
-  color: rgb(239 68 68);
+  color: rgb(255 81 72);
   font-weight: 700;
 }
 
@@ -212,7 +212,7 @@
   padding-right: 0.875rem;
   border-style: none;
   border-radius: 0.5rem;
-  background-color: rgb(250 204 21);
+  background-color: rgb(255 201 60);
   box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   color: #1d2939;
   font-size: 0.8125rem;
@@ -279,7 +279,7 @@
 
 /* ===== Dashboard ===== */
 .dash-ic-amber {
-  color: rgb(251, 191, 36);
+  color: rgb(255, 201, 60);
 }
 
 .dash-ic-blue {
@@ -287,11 +287,11 @@
 }
 
 .dash-ic-emerald {
-  color: rgb(52, 211, 153);
+  color: rgb(62, 214, 126);
 }
 
 .dash-ic-red {
-  color: rgb(248, 113, 113);
+  color: rgb(255, 107, 99);
 }
 
 .dash-ic-slate {
@@ -306,7 +306,7 @@
 .dash-alert {
   border-radius: 1rem;
   border-width: 1px;
-  border-color: rgba(239, 68, 68, 0.3);
+  border-color: rgba(255, 81, 72, 0.3);
   background-image: linear-gradient(to right, rgba(69, 10, 10, 0.3), rgba(15, 23, 42, 0.6), rgba(69, 10, 10, 0.2));
   padding: 1rem;
   backdrop-filter: blur(12px);
@@ -323,10 +323,10 @@
   width: 2rem;
   height: 2rem;
   border-radius: 0.75rem;
-  background-color: rgba(239, 68, 68, 0.2);
+  background-color: rgba(255, 81, 72, 0.2);
   border-width: 1px;
-  border-color: rgba(239, 68, 68, 0.3);
-  color: rgb(248, 113, 113);
+  border-color: rgba(255, 81, 72, 0.3);
+  color: rgb(255, 107, 99);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -353,14 +353,14 @@
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 9999px;
-  background-color: rgb(248, 113, 113);
+  background-color: rgb(255, 107, 99);
   animation: app-ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
 .dash-alert-desc {
   font-size: 0.75rem;
   line-height: 1rem;
-  color: rgba(248, 113, 113, 0.8);
+  color: rgba(255, 107, 99, 0.8);
   margin-top: 0.125rem;
 }
 
@@ -637,10 +637,10 @@
   padding-top: 0.125rem;
   padding-bottom: 0.125rem;
   border-radius: 0.375rem;
-  background-color: rgba(16, 185, 129, 0.1);
-  color: rgb(52, 211, 153);
+  background-color: rgba(47, 191, 109, 0.1);
+  color: rgb(62, 214, 126);
   border-width: 1px;
-  border-color: rgba(16, 185, 129, 0.2);
+  border-color: rgba(47, 191, 109, 0.2);
   font-size: 12px;
   font-weight: 600;
 }
@@ -649,7 +649,7 @@
   font-size: 1.875rem;
   line-height: 2.25rem;
   font-weight: 800;
-  color: rgb(52, 211, 153);
+  color: rgb(62, 214, 126);
   letter-spacing: -0.025em;
 }
 
@@ -657,17 +657,17 @@
   width: 2.25rem;
   height: 2.25rem;
   border-radius: 0.75rem;
-  background-color: rgba(16, 185, 129, 0.15);
+  background-color: rgba(47, 191, 109, 0.15);
   border-width: 1px;
-  border-color: rgba(16, 185, 129, 0.3);
-  color: rgb(52, 211, 153);
+  border-color: rgba(47, 191, 109, 0.3);
+  color: rgb(62, 214, 126);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .dash-metric-foot-emerald {
-  color: rgb(52, 211, 153);
+  color: rgb(62, 214, 126);
   font-weight: 600;
 }
 
@@ -677,10 +677,10 @@
   padding-top: 0.125rem;
   padding-bottom: 0.125rem;
   border-radius: 0.375rem;
-  background-color: rgba(245, 158, 11, 0.1);
-  color: rgb(251, 191, 36);
+  background-color: rgba(255, 176, 32, 0.1);
+  color: rgb(255, 201, 60);
   border-width: 1px;
-  border-color: rgba(245, 158, 11, 0.2);
+  border-color: rgba(255, 176, 32, 0.2);
   font-size: 12px;
   font-weight: 600;
 }
@@ -689,7 +689,7 @@
   font-size: 1.875rem;
   line-height: 2.25rem;
   font-weight: 800;
-  color: rgb(251, 191, 36);
+  color: rgb(255, 201, 60);
   letter-spacing: -0.025em;
 }
 
@@ -697,17 +697,17 @@
   width: 2.25rem;
   height: 2.25rem;
   border-radius: 0.75rem;
-  background-color: rgba(245, 158, 11, 0.15);
+  background-color: rgba(255, 176, 32, 0.15);
   border-width: 1px;
-  border-color: rgba(245, 158, 11, 0.3);
-  color: rgb(251, 191, 36);
+  border-color: rgba(255, 176, 32, 0.3);
+  color: rgb(255, 201, 60);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .dash-metric-foot-amber {
-  color: rgb(251, 191, 36);
+  color: rgb(255, 201, 60);
   font-weight: 600;
 }
 
@@ -1030,7 +1030,7 @@
 }
 
 .dash-upcoming-rel {
-  color: rgba(252, 211, 77, 0.92);
+  color: rgba(255, 215, 107, 0.92);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   font-size: 12px;
 }
@@ -1115,10 +1115,10 @@
   border-radius: 0.375rem;
   font-size: 12px;
   font-weight: 600;
-  background-color: rgb(239 68 68 / 0.15);
-  color: rgb(248, 113, 113);
+  background-color: rgb(255 81 72 / 0.15);
+  color: rgb(255, 107, 99);
   border-width: 1px;
-  border-color: rgba(239, 68, 68, 0.3);
+  border-color: rgba(255, 81, 72, 0.3);
 }
 
 .dash-metric-value-red {
@@ -1126,7 +1126,7 @@
   line-height: 2.25rem;
   font-weight: 800;
   letter-spacing: -0.025em;
-  color: rgb(248, 113, 113);
+  color: rgb(255, 107, 99);
 }
 
 .dash-metric-icon-red {
@@ -1137,9 +1137,9 @@
   align-items: center;
   justify-content: center;
   border-width: 1px;
-  background-color: rgb(239 68 68 / 0.15);
-  border-color: rgba(239, 68, 68, 0.3);
-  color: rgb(248, 113, 113);
+  background-color: rgb(255 81 72 / 0.15);
+  border-color: rgba(255, 81, 72, 0.3);
+  color: rgb(255, 107, 99);
 }
 
 .dash-metric-icon-muted {
@@ -1156,7 +1156,7 @@
 }
 
 .dash-risk-bad {
-  color: rgb(248, 113, 113);
+  color: rgb(255, 107, 99);
   font-weight: 600;
 }
 
@@ -1174,10 +1174,10 @@
   border-radius: 0.375rem;
   font-weight: 600;
   flex-shrink: 0;
-  background-color: rgba(16, 185, 129, 0.15);
+  background-color: rgba(47, 191, 109, 0.15);
   color: rgb(110 231 183);
   border-width: 1px;
-  border-color: rgba(16, 185, 129, 0.3);
+  border-color: rgba(47, 191, 109, 0.3);
 }
 
 .dash-kpi-chip-todo {
@@ -1190,10 +1190,10 @@
   border-radius: 0.375rem;
   font-weight: 600;
   flex-shrink: 0;
-  background-color: rgba(245, 158, 11, 0.15);
-  color: rgb(252, 211, 77);
+  background-color: rgba(255, 176, 32, 0.15);
+  color: rgb(255, 215, 107);
   border-width: 1px;
-  border-color: rgba(245, 158, 11, 0.3);
+  border-color: rgba(255, 176, 32, 0.3);
 }
 
 .dash-status-ok {
@@ -1209,9 +1209,9 @@
   line-height: 1rem;
   font-weight: 500;
   border-width: 1px;
-  background-color: rgba(16, 185, 129, 0.1);
+  background-color: rgba(47, 191, 109, 0.1);
   color: rgb(110 231 183);
-  border-color: rgba(16, 185, 129, 0.2);
+  border-color: rgba(47, 191, 109, 0.2);
 }
 
 .dash-status-fail {
@@ -1227,9 +1227,9 @@
   line-height: 1rem;
   font-weight: 500;
   border-width: 1px;
-  background-color: rgb(239 68 68 / 0.1);
+  background-color: rgb(255 81 72 / 0.1);
   color: rgb(252 165 165);
-  border-color: rgb(239 68 68 / 0.2);
+  border-color: rgb(255 81 72 / 0.2);
 }
 
 .dash-status-other {
@@ -1264,7 +1264,7 @@
   line-height: 1rem;
   font-weight: 500;
   background-color: rgba(2, 44, 34, 0.4);
-  color: rgb(52, 211, 153);
+  color: rgb(62, 214, 126);
   border-width: 1px;
   border-color: rgba(6, 95, 70, 0.4);
 }
@@ -1273,7 +1273,7 @@
   width: 0.375rem;
   height: 0.375rem;
   border-radius: 9999px;
-  background-color: rgb(52, 211, 153);
+  background-color: rgb(62, 214, 126);
 }
 
 .grp-health-warn {
@@ -1289,7 +1289,7 @@
   line-height: 1rem;
   font-weight: 500;
   background-color: rgb(69 26 3 / 0.4);
-  color: rgb(251 191 36);
+  color: rgb(255 201 60);
   border-width: 1px;
   border-color: rgb(146 64 14 / 0.4);
 }
@@ -1298,7 +1298,7 @@
   width: 0.375rem;
   height: 0.375rem;
   border-radius: 9999px;
-  background-color: rgb(251 191 36);
+  background-color: rgb(255 201 60);
 }
 
 .grp-health-bad {
@@ -1314,7 +1314,7 @@
   line-height: 1rem;
   font-weight: 500;
   background-color: rgb(69 10 10 / 0.4);
-  color: rgb(248 113 113);
+  color: rgb(255 107 99);
   border-width: 1px;
   border-color: rgb(153 27 27 / 0.4);
 }
@@ -1323,7 +1323,7 @@
   width: 0.375rem;
   height: 0.375rem;
   border-radius: 9999px;
-  background-color: rgb(248 113 113);
+  background-color: rgb(255 107 99);
 }
 
 .grp-health-lock {
@@ -1882,7 +1882,7 @@
 }
 
 .pdm-meta-ok {
-  color: rgb(52 211 153);
+  color: rgb(62 214 126);
   font-weight: 500;
 }
 
@@ -1897,7 +1897,7 @@
   padding-bottom: 0.125rem;
   border-radius: 0.25rem;
   border-width: 1px;
-  border-color: rgb(16 185 129 / 0.3);
+  border-color: rgb(47 191 109 / 0.3);
 }
 
 .pdm-btn-default {
@@ -2196,7 +2196,7 @@
   padding: 0.875rem;
   background-color: rgba(69, 26, 3, 0.2);
   border-width: 1px;
-  border-color: rgba(245, 158, 11, 0.3);
+  border-color: rgba(255, 176, 32, 0.3);
   border-radius: 0.75rem;
   display: flex;
   align-items: center;
@@ -2208,7 +2208,7 @@
 }
 
 .pdm-comment-ic {
-  color: rgb(251, 191, 36);
+  color: rgb(255, 201, 60);
   font-size: 1rem;
   line-height: 1.5rem;
   flex-shrink: 0;
@@ -2384,9 +2384,9 @@
 }
 
 .pdm-badge-published {
-  background-color: rgb(16 185 129 / 0.15);
-  color: rgb(52 211 153);
-  border-color: rgb(16 185 129 / 0.3);
+  background-color: rgb(47 191 109 / 0.15);
+  color: rgb(62 214 126);
+  border-color: rgb(47 191 109 / 0.3);
 }
 
 .pdm-badge-processing {
@@ -2428,7 +2428,7 @@
   width: 2rem;
   height: 2rem;
   border-radius: 0.75rem;
-  background-image: linear-gradient(to right top, rgb(245, 158, 11), rgb(239, 68, 68));
+  background-image: linear-gradient(to right top, rgb(255, 176, 32), rgb(255, 81, 72));
   color: rgb(255, 255, 255);
   display: flex;
   align-items: center;
@@ -2580,7 +2580,7 @@
 }
 
 .qcm-ic-amber {
-  color: rgb(245, 158, 11);
+  color: rgb(255, 176, 32);
 }
 
 .qcm-guide-text {
@@ -2842,7 +2842,7 @@
   font-size: 1.125rem;
   line-height: 1.75rem;
   font-weight: 700;
-  color: rgb(52, 211, 153);
+  color: rgb(62, 214, 126);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   margin-top: 0.125rem;
   display: flex;
@@ -2854,7 +2854,7 @@
   font-size: 1rem;
   line-height: 1.5rem;
   font-weight: 700;
-  color: rgb(251, 191, 36);
+  color: rgb(255, 201, 60);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   margin-top: 0.125rem;
 }
@@ -2971,12 +2971,12 @@
 }
 
 .ai-warn {
-  color: rgb(251, 191, 36);
+  color: rgb(255, 201, 60);
   font-weight: 500;
 }
 
 .ai-warn-light {
-  color: rgb(252 211 77);
+  color: rgb(255 215 107);
 }
 
 .ai-monitor-foot {
@@ -3040,12 +3040,12 @@
 
 .ai-result-ic-ok {
   margin-top: 0.125rem;
-  color: rgb(52, 211, 153);
+  color: rgb(62, 214, 126);
 }
 
 .ai-result-ic-bad {
   margin-top: 0.125rem;
-  color: rgb(248 113 113);
+  color: rgb(255 107 99);
 }
 
 .ai-break {
@@ -3063,12 +3063,12 @@
 
 .ai-key-card-exhausted {
   background-color: rgb(69 26 3 / 0.2);
-  border-color: rgb(245 158 11 / 0.3);
+  border-color: rgb(255 176 32 / 0.3);
 }
 
 .ai-key-card-invalid {
   background-color: rgb(69 10 10 / 0.2);
-  border-color: rgb(239 68 68 / 0.3);
+  border-color: rgb(255 81 72 / 0.3);
 }
 
 .ai-key-card-ok {
@@ -3088,14 +3088,14 @@
 }
 
 .ai-result-ok {
-  background-color: rgb(16 185 129 / 0.1);
-  border-color: rgb(16 185 129 / 0.3);
+  background-color: rgb(47 191 109 / 0.1);
+  border-color: rgb(47 191 109 / 0.3);
   color: rgb(110 231 183);
 }
 
 .ai-result-bad {
-  background-color: rgb(239 68 68 / 0.1);
-  border-color: rgb(239 68 68 / 0.3);
+  background-color: rgb(255 81 72 / 0.1);
+  border-color: rgb(255 81 72 / 0.3);
   color: rgb(252 165 165);
 }
 
@@ -3382,7 +3382,7 @@
   font-size: 0.75rem;
   line-height: 1rem;
   border-radius: 0.5rem;
-  background-image: linear-gradient(to right, rgb(245, 158, 11), rgb(234, 88, 12));
+  background-image: linear-gradient(to right, rgb(255, 176, 32), rgb(234, 88, 12));
   border-style: none;
   box-shadow: rgba(37, 99, 235, 0.18) 0px 4px 12px 0px;
   color: rgb(255, 255, 255);

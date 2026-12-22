@@ -216,7 +216,7 @@
 }
 
 .grp-delete-btn:hover {
-  color: rgb(248 113 113);
+  color: rgb(255 107 99);
   background-color: var(--glass-inner-hover) !important;
 }
 
@@ -369,5 +369,5 @@
 }
 
 .qfb-pack-btn:hover {
-  background-image: linear-gradient(to right, #fbbf24, #f97316);
+  background-image: linear-gradient(to right, #ffc93c, #f97316);
 }

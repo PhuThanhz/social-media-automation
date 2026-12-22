@@ -364,6 +364,8 @@ public class CampaignScheduler {
         balanceCoAdminPendingPosts(pendingPosts, now);
 
         Map<String, List<PostQueue>> byAccount = groupPendingPosts(pendingPosts);
+        Map<String, Boolean> pageAtDailyLimit = new java.util.HashMap<>();
+        Map<String, Integer> deferredByPage = new LinkedHashMap<>();
 
         for (Map.Entry<String, List<PostQueue>> entry : byAccount.entrySet()) {
             String accountKey = entry.getKey();
@@ -408,6 +410,15 @@ public class CampaignScheduler {
                         : null;
                 // Người dùng tạm dừng nick/page riêng lẻ → bỏ qua bài của connection này, xét bài kế tiếp trong làn.
                 if (laneAccount != null && Boolean.TRUE.equals(laneAccount.getPaused())) {
+                    continue;
+                }
+                // Page đã đủ số bài/ngày: dời thẳng sang ngày mai, KHÔNG chiếm lượt của nick. Trước đây mỗi bài dời
+                // tốn trọn một nhịp nghỉ 4 phút nên vài chục bài của 1 Page đủ chỉ tiêu làm mọi Page chung Via đứng im.
+                if (laneAccount != null && pageAtDailyLimit.computeIfAbsent(
+                        String.valueOf(laneAccount.getPlatformAccountId()), k -> postQueueService.isAtDailyLimit(laneAccount))) {
+                    if (postQueueService.deferToNextDay(candidatePost.getId())) {
+                        deferredByPage.merge(String.valueOf(laneAccount.getPageName()), 1, Integer::sum);
+                    }
                     continue;
                 }
                 // Làn Graph API: trần bài/giờ, nghỉ giữa bài, nghỉ do Facebook chặn tính theo PAGE, không theo nick cookie
@@ -460,6 +471,8 @@ public class CampaignScheduler {
                 break;
             }
         }
+        deferredByPage.forEach((page, count) ->
+                log.info("⏸️ Fanpage {} đã đủ số bài hôm nay — dời {} bài sang ngày mai, không chiếm lượt Page khác.", page, count));
     }
 
     static final int PENDING_PAGE_SIZE = 100;

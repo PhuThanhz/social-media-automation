@@ -121,8 +121,8 @@ const DashboardLayout = () => {
   const customImage = useBackgroundStore((s) => s.customImage);
   const shellStyle = {
     '--app-bg-image': resolveBackgroundImage(backgroundId, customImage),
-    // Nền mặc định đã tối sẵn, chỉ ảnh mới cần phủ tối để đọc được chữ
-    ...(isDarkBackground(backgroundId) ? { '--app-bg-dim': 'transparent', '--sf-card': 'rgba(118, 142, 214, 0.17)', '--glass-surface': 'rgba(118, 142, 214, 0.17)', '--sf-blur': 'blur(48px) saturate(140%)' } : {}),
+    // Nền tối có vệt rất sáng: phủ lớp xám mỏng để vệt sáng dịu lại và vùng đen bớt đen
+    ...(isDarkBackground(backgroundId) ? { '--app-bg-dim': 'rgba(34, 36, 48, 0.24)', '--nav-bg': 'rgba(38, 41, 58, 0.5)', '--sf-card': 'rgba(42, 45, 62, 0.6)', '--glass-surface': 'rgba(42, 45, 62, 0.6)', '--sf-blur': 'blur(36px) saturate(130%)' } : {}),
   } as CSSProperties;
   const [kpiSearchText, setKpiSearchText] = useState('');
   const logout = useAuthStore((state) => state.logout);
@@ -434,11 +434,11 @@ const DashboardLayout = () => {
                     !hasKpi
                       ? (totalPlanned > 0 ? '#38bdf8' : '#475569')
                       : isFullyPublished
-                        ? '#22c55e'
+                        ? '#3ed67e'
                         : isFullyScheduled
                           ? '#a855f7'
                           : scheduledPct >= 70
-                            ? '#f59e0b'
+                            ? '#ffb020'
                             : '#64748b'
                   }
                   railColor="rgba(255,255,255,0.06)"

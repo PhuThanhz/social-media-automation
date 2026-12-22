@@ -549,7 +549,7 @@ const LicenseManager: React.FC = () => {
               title={<span className="text-slate-400 text-xs font-semibold">ĐANG HOẠT ĐỘNG</span>}
               value={stats.active}
               prefix={<CheckCircleOutlined className="text-emerald-400 mr-1" />}
-              valueStyle={{ color: '#34d399', fontWeight: 800 }}
+              valueStyle={{ color: '#3ed67e', fontWeight: 800 }}
             />
           </Card>
         </Col>
@@ -559,7 +559,7 @@ const LicenseManager: React.FC = () => {
               title={<span className="text-slate-400 text-xs font-semibold">ĐANG BỊ KHÓA</span>}
               value={stats.locked}
               prefix={<StopOutlined className="text-red-400 mr-1" />}
-              valueStyle={{ color: '#f87171', fontWeight: 800 }}
+              valueStyle={{ color: '#ff6b63', fontWeight: 800 }}
             />
           </Card>
         </Col>

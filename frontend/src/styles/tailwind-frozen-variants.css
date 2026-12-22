@@ -4,11 +4,11 @@
  * ngay sau index.css trong main.tsx để giữ đúng thứ tự ưu tiên. Không thêm class mới.
  */
 .selection\:bg-blue-500\/30 *::-moz-selection {
-  background-color: rgb(59 130 246 / 0.3);
+  background-color: rgb(76 147 226 / 0.3);
 }
 
 .selection\:bg-blue-500\/30 *::selection {
-  background-color: rgb(59 130 246 / 0.3);
+  background-color: rgb(76 147 226 / 0.3);
 }
 
 .selection\:bg-indigo-500 *::-moz-selection {
@@ -32,11 +32,11 @@
 }
 
 .selection\:bg-blue-500\/30::-moz-selection {
-  background-color: rgb(59 130 246 / 0.3);
+  background-color: rgb(76 147 226 / 0.3);
 }
 
 .selection\:bg-blue-500\/30::selection {
-  background-color: rgb(59 130 246 / 0.3);
+  background-color: rgb(76 147 226 / 0.3);
 }
 
 .selection\:bg-indigo-500::-moz-selection {
@@ -116,7 +116,7 @@
 }
 
 .hover\:\!border-blue-500\/50:hover {
-  border-color: rgb(59 130 246 / 0.5) !important;
+  border-color: rgb(76 147 226 / 0.5) !important;
 }
 
 .hover\:\!border-cyan-400:hover {
@@ -126,7 +126,7 @@
 
 .hover\:\!border-sky-400:hover {
   --tw-border-opacity: 1 !important;
-  border-color: rgb(56 189 248 / var(--tw-border-opacity, 1)) !important;
+  border-color: rgb(143 188 240 / var(--tw-border-opacity, 1)) !important;
 }
 
 .hover\:\!border-slate-700:hover {
@@ -136,15 +136,15 @@
 
 .hover\:border-amber-400:hover {
   --tw-border-opacity: 1;
-  border-color: rgb(251 191 36 / var(--tw-border-opacity, 1));
+  border-color: rgb(255 201 60 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-amber-400\/60:hover {
-  border-color: rgb(251 191 36 / 0.6);
+  border-color: rgb(255 201 60 / 0.6);
 }
 
 .hover\:border-amber-500\/50:hover {
-  border-color: rgb(245 158 11 / 0.5);
+  border-color: rgb(255 176 32 / 0.5);
 }
 
 .hover\:border-blue-300:hover {
@@ -154,33 +154,33 @@
 
 .hover\:border-blue-400:hover {
   --tw-border-opacity: 1;
-  border-color: rgb(96 165 250 / var(--tw-border-opacity, 1));
+  border-color: rgb(143 188 240 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-blue-400\/50:hover {
-  border-color: rgb(96 165 250 / 0.5);
+  border-color: rgb(143 188 240 / 0.5);
 }
 
 .hover\:border-blue-500:hover {
   --tw-border-opacity: 1;
-  border-color: rgb(59 130 246 / var(--tw-border-opacity, 1));
+  border-color: rgb(76 147 226 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-blue-500\/30:hover {
-  border-color: rgb(59 130 246 / 0.3);
+  border-color: rgb(76 147 226 / 0.3);
 }
 
 .hover\:border-blue-500\/40:hover {
-  border-color: rgb(59 130 246 / 0.4);
+  border-color: rgb(76 147 226 / 0.4);
 }
 
 .hover\:border-blue-500\/50:hover {
-  border-color: rgb(59 130 246 / 0.5);
+  border-color: rgb(76 147 226 / 0.5);
 }
 
 .hover\:border-blue-600:hover {
   --tw-border-opacity: 1;
-  border-color: rgb(37 99 235 / var(--tw-border-opacity, 1));
+  border-color: rgb(46 124 214 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-cyan-400:hover {
@@ -194,24 +194,24 @@
 
 .hover\:border-emerald-400:hover {
   --tw-border-opacity: 1;
-  border-color: rgb(52 211 153 / var(--tw-border-opacity, 1));
+  border-color: rgb(62 214 126 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-emerald-400\/60:hover {
-  border-color: rgb(52 211 153 / 0.6);
+  border-color: rgb(62 214 126 / 0.6);
 }
 
 .hover\:border-emerald-500:hover {
   --tw-border-opacity: 1;
-  border-color: rgb(16 185 129 / var(--tw-border-opacity, 1));
+  border-color: rgb(47 191 109 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-emerald-500\/40:hover {
-  border-color: rgb(16 185 129 / 0.4);
+  border-color: rgb(47 191 109 / 0.4);
 }
 
 .hover\:border-emerald-500\/80:hover {
-  border-color: rgb(16 185 129 / 0.8);
+  border-color: rgb(47 191 109 / 0.8);
 }
 
 .hover\:border-indigo-400:hover {
@@ -230,11 +230,11 @@
 
 .hover\:border-purple-400:hover {
   --tw-border-opacity: 1;
-  border-color: rgb(192 132 252 / var(--tw-border-opacity, 1));
+  border-color: rgb(186 164 226 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-purple-400\/50:hover {
-  border-color: rgb(192 132 252 / 0.5);
+  border-color: rgb(186 164 226 / 0.5);
 }
 
 .hover\:border-purple-500\/40:hover {
@@ -251,24 +251,24 @@
 
 .hover\:border-red-500:hover {
   --tw-border-opacity: 1;
-  border-color: rgb(239 68 68 / var(--tw-border-opacity, 1));
+  border-color: rgb(255 81 72 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-red-500\/40:hover {
-  border-color: rgb(239 68 68 / 0.4);
+  border-color: rgb(255 81 72 / 0.4);
 }
 
 .hover\:border-rose-400\/50:hover {
-  border-color: rgb(251 113 133 / 0.5);
+  border-color: rgb(255 107 99 / 0.5);
 }
 
 .hover\:border-rose-500:hover {
   --tw-border-opacity: 1;
-  border-color: rgb(244 63 94 / var(--tw-border-opacity, 1));
+  border-color: rgb(255 81 72 / var(--tw-border-opacity, 1));
 }
 
 .hover\:border-rose-500\/60:hover {
-  border-color: rgb(244 63 94 / 0.6);
+  border-color: rgb(255 81 72 / 0.6);
 }
 
 .hover\:border-slate-500:hover {
@@ -305,12 +305,12 @@
 
 .hover\:\!bg-amber-400:hover {
   --tw-bg-opacity: 1 !important;
-  background-color: rgb(251 191 36 / var(--tw-bg-opacity, 1)) !important;
+  background-color: rgb(255 201 60 / var(--tw-bg-opacity, 1)) !important;
 }
 
 .hover\:\!bg-amber-500:hover {
   --tw-bg-opacity: 1 !important;
-  background-color: rgb(245 158 11 / var(--tw-bg-opacity, 1)) !important;
+  background-color: rgb(255 176 32 / var(--tw-bg-opacity, 1)) !important;
 }
 
 .hover\:\!bg-amber-600:hover {
@@ -320,7 +320,7 @@
 
 .hover\:\!bg-blue-500:hover {
   --tw-bg-opacity: 1 !important;
-  background-color: rgb(59 130 246 / var(--tw-bg-opacity, 1)) !important;
+  background-color: rgb(76 147 226 / var(--tw-bg-opacity, 1)) !important;
 }
 
 .hover\:\!bg-blue-700:hover {
@@ -334,7 +334,7 @@
 
 .hover\:\!bg-emerald-500:hover {
   --tw-bg-opacity: 1 !important;
-  background-color: rgb(16 185 129 / var(--tw-bg-opacity, 1)) !important;
+  background-color: rgb(47 191 109 / var(--tw-bg-opacity, 1)) !important;
 }
 
 .hover\:\!bg-indigo-700:hover {
@@ -380,24 +380,24 @@
 
 .hover\:bg-amber-400:hover {
   --tw-bg-opacity: 1;
-  background-color: rgb(251 191 36 / var(--tw-bg-opacity, 1));
+  background-color: rgb(255 201 60 / var(--tw-bg-opacity, 1));
 }
 
 .hover\:bg-amber-500:hover {
   --tw-bg-opacity: 1;
-  background-color: rgb(245 158 11 / var(--tw-bg-opacity, 1));
+  background-color: rgb(255 176 32 / var(--tw-bg-opacity, 1));
 }
 
 .hover\:bg-amber-500\/20:hover {
-  background-color: rgb(245 158 11 / 0.2);
+  background-color: rgb(255 176 32 / 0.2);
 }
 
 .hover\:bg-amber-500\/25:hover {
-  background-color: rgb(245 158 11 / 0.25);
+  background-color: rgb(255 176 32 / 0.25);
 }
 
 .hover\:bg-amber-500\/30:hover {
-  background-color: rgb(245 158 11 / 0.3);
+  background-color: rgb(255 176 32 / 0.3);
 }
 
 .hover\:bg-amber-600\/40:hover {
@@ -429,28 +429,28 @@
 
 .hover\:bg-blue-500:hover {
   --tw-bg-opacity: 1;
-  background-color: rgb(59 130 246 / var(--tw-bg-opacity, 1));
+  background-color: rgb(76 147 226 / var(--tw-bg-opacity, 1));
 }
 
 .hover\:bg-blue-500\/20:hover {
-  background-color: rgb(59 130 246 / 0.2);
+  background-color: rgb(76 147 226 / 0.2);
 }
 
 .hover\:bg-blue-500\/30:hover {
-  background-color: rgb(59 130 246 / 0.3);
+  background-color: rgb(76 147 226 / 0.3);
 }
 
 .hover\:bg-blue-500\/5:hover {
-  background-color: rgb(59 130 246 / 0.05);
+  background-color: rgb(76 147 226 / 0.05);
 }
 
 .hover\:bg-blue-600:hover {
   --tw-bg-opacity: 1;
-  background-color: rgb(37 99 235 / var(--tw-bg-opacity, 1));
+  background-color: rgb(46 124 214 / var(--tw-bg-opacity, 1));
 }
 
 .hover\:bg-blue-600\/30:hover {
-  background-color: rgb(37 99 235 / 0.3);
+  background-color: rgb(46 124 214 / 0.3);
 }
 
 .hover\:bg-blue-900\/45:hover {
@@ -485,19 +485,19 @@
 
 .hover\:bg-emerald-500:hover {
   --tw-bg-opacity: 1;
-  background-color: rgb(16 185 129 / var(--tw-bg-opacity, 1));
+  background-color: rgb(47 191 109 / var(--tw-bg-opacity, 1));
 }
 
 .hover\:bg-emerald-500\/20:hover {
-  background-color: rgb(16 185 129 / 0.2);
+  background-color: rgb(47 191 109 / 0.2);
 }
 
 .hover\:bg-emerald-500\/25:hover {
-  background-color: rgb(16 185 129 / 0.25);
+  background-color: rgb(47 191 109 / 0.25);
 }
 
 .hover\:bg-emerald-500\/30:hover {
-  background-color: rgb(16 185 129 / 0.3);
+  background-color: rgb(47 191 109 / 0.3);
 }
 
 .hover\:bg-emerald-800\/60:hover {
@@ -523,7 +523,7 @@
 
 .hover\:bg-green-500:hover {
   --tw-bg-opacity: 1;
-  background-color: rgb(34 197 94 / var(--tw-bg-opacity, 1));
+  background-color: rgb(62 214 126 / var(--tw-bg-opacity, 1));
 }
 
 .hover\:bg-indigo-500:hover {
@@ -588,11 +588,11 @@
 }
 
 .hover\:bg-red-500\/20:hover {
-  background-color: rgb(239 68 68 / 0.2);
+  background-color: rgb(255 81 72 / 0.2);
 }
 
 .hover\:bg-red-500\/25:hover {
-  background-color: rgb(239 68 68 / 0.25);
+  background-color: rgb(255 81 72 / 0.25);
 }
 
 .hover\:bg-red-600:hover {
@@ -610,19 +610,19 @@
 }
 
 .hover\:bg-rose-500\/10:hover {
-  background-color: rgb(244 63 94 / 0.1);
+  background-color: rgb(255 81 72 / 0.1);
 }
 
 .hover\:bg-rose-500\/20:hover {
-  background-color: rgb(244 63 94 / 0.2);
+  background-color: rgb(255 81 72 / 0.2);
 }
 
 .hover\:bg-rose-500\/25:hover {
-  background-color: rgb(244 63 94 / 0.25);
+  background-color: rgb(255 81 72 / 0.25);
 }
 
 .hover\:bg-rose-500\/30:hover {
-  background-color: rgb(244 63 94 / 0.3);
+  background-color: rgb(255 81 72 / 0.3);
 }
 
 .hover\:bg-rose-600:hover {
@@ -761,44 +761,44 @@
 }
 
 .hover\:\!from-amber-400:hover {
-  --tw-gradient-from: #fbbf24 var(--tw-gradient-from-position) !important;
-  --tw-gradient-to: rgb(251 191 36 / 0) var(--tw-gradient-to-position) !important;
+  --tw-gradient-from: #ffc93c var(--tw-gradient-from-position) !important;
+  --tw-gradient-to: rgb(255 201 60 / 0) var(--tw-gradient-to-position) !important;
   --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
 }
 
 .hover\:\!from-blue-500:hover {
   --tw-gradient-from: #3b82f6 var(--tw-gradient-from-position) !important;
-  --tw-gradient-to: rgb(59 130 246 / 0) var(--tw-gradient-to-position) !important;
+  --tw-gradient-to: rgb(76 147 226 / 0) var(--tw-gradient-to-position) !important;
   --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
 }
 
 .hover\:\!from-rose-500:hover {
   --tw-gradient-from: #f43f5e var(--tw-gradient-from-position) !important;
-  --tw-gradient-to: rgb(244 63 94 / 0) var(--tw-gradient-to-position) !important;
+  --tw-gradient-to: rgb(255 81 72 / 0) var(--tw-gradient-to-position) !important;
   --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
 }
 
 .hover\:from-amber-400:hover {
-  --tw-gradient-from: #fbbf24 var(--tw-gradient-from-position);
-  --tw-gradient-to: rgb(251 191 36 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-from: #ffc93c var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(255 201 60 / 0) var(--tw-gradient-to-position);
   --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
 }
 
 .hover\:from-blue-500:hover {
   --tw-gradient-from: #3b82f6 var(--tw-gradient-from-position);
-  --tw-gradient-to: rgb(59 130 246 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-to: rgb(76 147 226 / 0) var(--tw-gradient-to-position);
   --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
 }
 
 .hover\:from-emerald-400:hover {
-  --tw-gradient-from: #34d399 var(--tw-gradient-from-position);
-  --tw-gradient-to: rgb(52 211 153 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-from: #3ed67e var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(62 214 126 / 0) var(--tw-gradient-to-position);
   --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
 }
 
 .hover\:from-emerald-500:hover {
-  --tw-gradient-from: #10b981 var(--tw-gradient-from-position);
-  --tw-gradient-to: rgb(16 185 129 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-from: #2fbf6d var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(47 191 109 / 0) var(--tw-gradient-to-position);
   --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
 }
 
@@ -821,7 +821,7 @@
 }
 
 .hover\:\!to-amber-500:hover {
-  --tw-gradient-to: #f59e0b var(--tw-gradient-to-position) !important;
+  --tw-gradient-to: #ffb020 var(--tw-gradient-to-position) !important;
 }
 
 .hover\:\!to-indigo-500:hover {
@@ -882,7 +882,7 @@
 
 .hover\:\!text-amber-300:hover {
   --tw-text-opacity: 1 !important;
-  color: rgb(252 211 77 / var(--tw-text-opacity, 1)) !important;
+  color: rgb(255 215 107 / var(--tw-text-opacity, 1)) !important;
 }
 
 .hover\:\!text-cyan-300:hover {
@@ -907,12 +907,12 @@
 
 .hover\:text-amber-300:hover {
   --tw-text-opacity: 1;
-  color: rgb(252 211 77 / var(--tw-text-opacity, 1));
+  color: rgb(255 215 107 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-amber-400:hover {
   --tw-text-opacity: 1;
-  color: rgb(251 191 36 / var(--tw-text-opacity, 1));
+  color: rgb(255 201 60 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-blue-300:hover {
@@ -922,17 +922,17 @@
 
 .hover\:text-blue-400:hover {
   --tw-text-opacity: 1;
-  color: rgb(96 165 250 / var(--tw-text-opacity, 1));
+  color: rgb(143 188 240 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-blue-500:hover {
   --tw-text-opacity: 1;
-  color: rgb(59 130 246 / var(--tw-text-opacity, 1));
+  color: rgb(76 147 226 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-blue-600:hover {
   --tw-text-opacity: 1;
-  color: rgb(37 99 235 / var(--tw-text-opacity, 1));
+  color: rgb(46 124 214 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-cyan-200:hover {
@@ -952,7 +952,7 @@
 
 .hover\:text-emerald-300:hover {
   --tw-text-opacity: 1;
-  color: rgb(110 231 183 / var(--tw-text-opacity, 1));
+  color: rgb(160 214 178 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-indigo-200:hover {
@@ -972,7 +972,7 @@
 
 .hover\:text-purple-400:hover {
   --tw-text-opacity: 1;
-  color: rgb(192 132 252 / var(--tw-text-opacity, 1));
+  color: rgb(186 164 226 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-purple-600:hover {
@@ -982,7 +982,7 @@
 
 .hover\:text-red-400:hover {
   --tw-text-opacity: 1;
-  color: rgb(248 113 113 / var(--tw-text-opacity, 1));
+  color: rgb(255 107 99 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-rose-200:hover {
@@ -992,12 +992,12 @@
 
 .hover\:text-rose-300:hover {
   --tw-text-opacity: 1;
-  color: rgb(253 164 175 / var(--tw-text-opacity, 1));
+  color: rgb(240 170 164 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-rose-400:hover {
   --tw-text-opacity: 1;
-  color: rgb(251 113 133 / var(--tw-text-opacity, 1));
+  color: rgb(255 107 99 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-rose-700:hover {
@@ -1012,7 +1012,7 @@
 
 .hover\:text-sky-400:hover {
   --tw-text-opacity: 1;
-  color: rgb(56 189 248 / var(--tw-text-opacity, 1));
+  color: rgb(143 188 240 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-slate-100:hover {
@@ -1084,17 +1084,17 @@
 
 .focus\:\!border-blue-500:focus {
   --tw-border-opacity: 1 !important;
-  border-color: rgb(59 130 246 / var(--tw-border-opacity, 1)) !important;
+  border-color: rgb(76 147 226 / var(--tw-border-opacity, 1)) !important;
 }
 
 .focus\:border-blue-400:focus {
   --tw-border-opacity: 1;
-  border-color: rgb(96 165 250 / var(--tw-border-opacity, 1));
+  border-color: rgb(143 188 240 / var(--tw-border-opacity, 1));
 }
 
 .focus\:border-blue-500:focus {
   --tw-border-opacity: 1;
-  border-color: rgb(59 130 246 / var(--tw-border-opacity, 1));
+  border-color: rgb(76 147 226 / var(--tw-border-opacity, 1));
 }
 
 .focus\:border-cyan-400:focus {
@@ -1127,7 +1127,7 @@
 
 .focus\:ring-blue-500:focus {
   --tw-ring-opacity: 1;
-  --tw-ring-color: rgb(59 130 246 / var(--tw-ring-opacity, 1));
+  --tw-ring-color: rgb(76 147 226 / var(--tw-ring-opacity, 1));
 }
 
 .focus\:ring-cyan-500\/20:focus {
@@ -1196,7 +1196,7 @@
 }
 
 .group:hover .group-hover\:border-blue-500\/50 {
-  border-color: rgb(59 130 246 / 0.5);
+  border-color: rgb(76 147 226 / 0.5);
 }
 
 .group:hover .group-hover\:border-slate-500 {
@@ -1216,12 +1216,12 @@
 
 .group:hover .group-hover\:text-blue-400 {
   --tw-text-opacity: 1;
-  color: rgb(96 165 250 / var(--tw-text-opacity, 1));
+  color: rgb(143 188 240 / var(--tw-text-opacity, 1));
 }
 
 .group:hover .group-hover\:text-blue-600 {
   --tw-text-opacity: 1;
-  color: rgb(37 99 235 / var(--tw-text-opacity, 1));
+  color: rgb(46 124 214 / var(--tw-text-opacity, 1));
 }
 
 .group:hover .group-hover\:text-cyan-300 {
