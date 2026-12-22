@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Segmented } from 'antd';
 
 /**
@@ -31,8 +31,18 @@ interface AppTabsProps<T extends string> {
 }
 
 function AppTabs<T extends string>({ value, onChange, items, size = 'middle', block, className, ariaLabel }: AppTabsProps<T>) {
+  // Màn hình hẹp: thanh tab kéo ngang, tab đang chọn phải nằm trong tầm nhìn
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = ref.current;
+    const on = bar?.querySelector<HTMLElement>('.ant-segmented-item-selected');
+    if (!bar || !on || bar.scrollWidth <= bar.clientWidth) return;
+    bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+  }, [value]);
+
   return (
     <Segmented<T>
+      ref={ref}
       className={`app-tabs${className ? ` ${className}` : ''}`}
       size={size}
       block={block}

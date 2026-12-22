@@ -217,7 +217,7 @@ function PostItemEditor({
               <span>Bài viết {index + 1}</span>
               {customTarget && (
                 <Tag color="blue" className="!rounded-md !text-xs font-semibold !m-0 border-blue-300">
-                  👤 {(() => {
+                  {(() => {
                     const t = postingIdentities.find(a => accountTargetValue(a) === customTarget);
                     return (t?.pageName || customTarget).replace(/^👤\s*Nick Cá Nhân\s*\((.*)\)$/, '$1');
                   })()} · ⏰ {item.scheduledAt ? item.scheduledAt.format('HH:mm') : ''}
@@ -570,21 +570,21 @@ function PostItemEditor({
                           onClick={() => insertSnippetAtCursor(item.id, '\n\n👇 BÌNH LUẬN XUỐNG DƯỚI ĐỂ ĐƯỢC TƯ VẤN 👇\n')}
                           className="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-purple-950 text-purple-300 rounded text-left cursor-pointer"
                         >
-                          👇 Cmt tư vấn
+                          Cmt tư vấn
                         </button>
                         <button
                           type="button"
                           onClick={() => insertSnippetAtCursor(item.id, '\n\n👉 INBOX NGAY ĐỂ NHẬN ƯU ĐÃI! 🔥\n')}
                           className="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-amber-950 text-amber-300 rounded text-left cursor-pointer"
                         >
-                          🔥 Inbox ưu đãi
+                          Inbox ưu đãi
                         </button>
                         <button
                           type="button"
                           onClick={() => insertSnippetAtCursor(item.id, '\n\n📌 LƯU LẠI BÀI VIẾT ĐỂ DÙNG KHI CẦN NHÉ! ❤️\n')}
                           className="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-blue-950 text-blue-300 rounded text-left cursor-pointer"
                         >
-                          📌 Lưu bài viết
+                          Lưu bài viết
                         </button>
                       </div>
                     }
@@ -758,7 +758,7 @@ function PostItemEditor({
                             }
                           }}
                         >
-                          ⚡ Rút gọn nhanh &lt; 130 ký tự
+                          Rút gọn nhanh &lt; 130 ký tự
                         </Button>
                       )}
                     </div>
@@ -784,7 +784,7 @@ function PostItemEditor({
                         className="!p-2.5 text-xs rounded-lg border-red-700/60 bg-red-900/30 text-red-200"
                         message={
                           <div>
-                            <b>⚠️ Vượt quá 130 ký tự!</b> Facebook sẽ <b>tự động hủy phông nền đỏ</b> và biến thành bài chữ đen nhỏ nền trắng. Vui lòng bấm <b>"⚡ Rút gọn nhanh &lt; 130 ký tự"</b> hoặc tự sửa tít cho ngắn lại. Toàn bộ nội dung bài viết đã được giữ trong bình luận.
+                            <b>Vượt quá 130 ký tự!</b> Facebook sẽ <b>tự động hủy phông nền đỏ</b> và biến thành bài chữ đen nhỏ nền trắng. Vui lòng bấm <b>"⚡ Rút gọn nhanh &lt; 130 ký tự"</b> hoặc tự sửa tít cho ngắn lại. Toàn bộ nội dung bài viết đã được giữ trong bình luận.
                           </div>
                         }
                       />
@@ -952,7 +952,7 @@ function PostItemEditor({
                         <Button size="small" onClick={() => openNewsCardForItem(item, 'MANUAL')}>Tạo ảnh tin</Button>
                       </span>
                       <span className="text-xs text-amber-300 font-semibold bg-amber-950/60 px-2.5 py-0.5 rounded border border-amber-800/60">
-                        👑 Vị trí đầu tiên (#1) sẽ là Ảnh/Video Bìa chính
+                        Vị trí đầu tiên (#1) sẽ là Ảnh/Video Bìa chính
                       </span>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -976,7 +976,7 @@ function PostItemEditor({
                               <div className="absolute top-1.5 left-1.5 z-10">
                                 {isCover ? (
                                   <Tag color="gold" className="!text-xs !font-bold !m-0 !px-1.5 !py-0.5 shadow-md border-0">
-                                    👑 Bìa #1
+                                    Bìa #1
                                   </Tag>
                                 ) : (
                                   <Tag color={isVid ? 'purple' : 'blue'} className="!text-xs !font-bold !m-0 !px-1.5 !py-0.5 shadow-md border-0">
@@ -1358,17 +1358,17 @@ function PostItemEditor({
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {(preview.videoCount || 0) > 0 && (
                             <Tag color="purple" className="!m-0 !font-bold !px-2 !py-0.5">
-                              🎥 {preview.videoCount} Video
+                              {preview.videoCount} Video
                             </Tag>
                           )}
                           {(preview.imageCount || 0) > 0 && (
                             <Tag color="blue" className="!m-0 !font-bold !px-2 !py-0.5">
-                              🖼️ {preview.imageCount} Ảnh
+                              {preview.imageCount} Ảnh
                             </Tag>
                           )}
                           {(item.url.includes('tiktok.com') || preview.watermarkRemoved) && (
                             <Tag color="green" className="!m-0 !font-bold !px-2 !py-0.5 !text-emerald-300 !bg-emerald-950/80 !border-emerald-500/50">
-                              ✨ Sạch Logo TikTok
+                              Sạch Logo TikTok
                             </Tag>
                           )}
                           {(preview.reactions || 0) > 0 && <TrendBadge post={preview} />}
@@ -1430,7 +1430,7 @@ function PostItemEditor({
                                               </button>
                                               <div className="absolute top-1.5 left-1.5">
                                                 <Tag color="purple" className="!text-xs !font-bold !m-0 !px-1.5 shadow-md">
-                                                  🎥 Video #{mIdx + 1}
+                                                  Video #{mIdx + 1}
                                                 </Tag>
                                               </div>
                                             </div>
@@ -1523,7 +1523,7 @@ function PostItemEditor({
                                                   </div>
                                                   {isCover ? (
                                                     <Tag color="gold" className="!text-[11px] !font-bold !m-0 !px-1.5 shadow-md border-0">
-                                                      👑 Bìa
+                                                      Bìa
                                                     </Tag>
                                                   ) : (
                                                     <Tag color="blue" className="!text-[11px] !font-bold !m-0 !px-1.5 shadow-md border-0">
@@ -1624,7 +1624,7 @@ function PostItemEditor({
                                 + Cre: Ẩn danh
                               </Button>
                             </Tooltip>
-                            <Tooltip title="⚡ Chèn 'Cre: Member ẩn danh' vào ô Caption cho TẤT CẢ bài viết trong danh sách chỉ với 1 click">
+                            <Tooltip title="Chèn 'Cre: Member ẩn danh' vào ô Caption cho TẤT CẢ bài viết trong danh sách chỉ với 1 click">
                               <Button
                                 size="small"
                                 type="text"
@@ -1632,7 +1632,7 @@ function PostItemEditor({
                                 onClick={applyAnonymousCreditToAll}
                                 className="text-xs text-amber-300 hover:text-amber-100 bg-amber-900/60 border border-amber-600/60 rounded px-1.5 font-bold shadow-sm"
                               >
-                                ⚡ Ẩn danh (Tất cả bài)
+                                Ẩn danh (Tất cả bài)
                               </Button>
                             </Tooltip>
                             <Tooltip title={preview?.author ? `Chèn 'Cre: ${preview?.author}' vào ô caption` : "Chèn tên Tác giả gốc vào ô caption"}>
@@ -1735,7 +1735,7 @@ function PostItemEditor({
                                     }
                                   }}
                                 >
-                                  ⚡ Rút gọn nhanh &lt; 130 ký tự
+                                  Rút gọn nhanh &lt; 130 ký tự
                                 </Button>
                               )}
                             </div>
@@ -1761,7 +1761,7 @@ function PostItemEditor({
                                 className="!p-2.5 text-xs rounded-lg border-red-700/60 bg-red-900/30 text-red-200"
                                 message={
                                   <div>
-                                    <b>⚠️ Vượt quá 130 ký tự!</b> Facebook sẽ <b>tự động hủy phông nền đỏ</b> và biến thành bài chữ đen nhỏ nền trắng. Vui lòng bấm <b>"⚡ Rút gọn nhanh &lt; 130 ký tự"</b> hoặc tự sửa tít cho ngắn lại. Toàn bộ nội dung bài báo đã được giữ trong bình luận.
+                                    <b>Vượt quá 130 ký tự!</b> Facebook sẽ <b>tự động hủy phông nền đỏ</b> và biến thành bài chữ đen nhỏ nền trắng. Vui lòng bấm <b>"⚡ Rút gọn nhanh &lt; 130 ký tự"</b> hoặc tự sửa tít cho ngắn lại. Toàn bộ nội dung bài báo đã được giữ trong bình luận.
                                   </div>
                                 }
                               />

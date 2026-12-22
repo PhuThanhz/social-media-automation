@@ -207,7 +207,6 @@ public class GoogleTrendsService {
     }
 
     private static String unescape(String s) {
-        return s == null ? "" : s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
-                .replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">");
+        return s == null ? "" : RssFeedService.unescape(s);
     }
 }

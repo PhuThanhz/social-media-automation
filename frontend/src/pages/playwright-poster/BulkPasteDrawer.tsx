@@ -397,7 +397,7 @@ function BulkPasteDrawer({
     }
     setShowBatchTextInput(false);
     setBatchRawText('');
-    message.success(`⚡ Đã tạo ${parts.length} bài viết! Toàn bộ các đoạn văn và xuống dòng đều được giữ nguyên.`);
+    message.success(`Đã tạo ${parts.length} bài viết! Toàn bộ các đoạn văn và xuống dòng đều được giữ nguyên.`);
   };
 
   // Tải nhiều ảnh riêng cho 1 bài viết
@@ -457,7 +457,7 @@ function BulkPasteDrawer({
   const handlePasteFromClipboardButton = async (postId: string) => {
     try {
       if (!navigator.clipboard || !navigator.clipboard.read) {
-        message.info('💡 Bạn hãy bấm tổ hợp phím Ctrl+V (hoặc Cmd+V trên Mac) để dán ảnh trực tiếp nhé!');
+        message.info('Bạn hãy bấm tổ hợp phím Ctrl+V (hoặc Cmd+V trên Mac) để dán ảnh trực tiếp nhé!');
         return;
       }
       const clipboardItems = await navigator.clipboard.read();
@@ -497,14 +497,14 @@ function BulkPasteDrawer({
               };
             })
           );
-          message.success('📋 Đã nhận diện link ảnh và thêm vào bài!');
+          message.success('Đã nhận diện link ảnh và thêm vào bài!');
           return;
         }
       }
 
       message.warning('Bộ nhớ tạm chưa có ảnh. Hãy bấm Copy ảnh (Web, File, Zalo...) rồi bấm Dán nhé!');
     } catch {
-      message.info('💡 Bạn hãy bấm tổ hợp phím Ctrl+V (hoặc Cmd+V trên Mac) trực tiếp vào bài viết để dán ảnh!');
+      message.info('Bạn hãy bấm tổ hợp phím Ctrl+V (hoặc Cmd+V trên Mac) trực tiếp vào bài viết để dán ảnh!');
     }
   };
 
@@ -658,7 +658,7 @@ function BulkPasteDrawer({
         }
       });
 
-      message.success(`🎉 Đã tải lên và gán ${uploadedFiles.length} ảnh vào các bài viết!`);
+      message.success(`Đã tải lên và gán ${uploadedFiles.length} ảnh vào các bài viết!`);
       return updated;
     });
   };
@@ -721,7 +721,7 @@ function BulkPasteDrawer({
           if (parsed.length > 0) {
             setManualPosts(parsed);
             setActiveManualPostId(parsed[0].id);
-            message.success(`📊 Đã nhập ${parsed.length} bài viết từ Excel!`);
+            message.success(`Đã nhập ${parsed.length} bài viết từ Excel!`);
           }
         } catch (err: any) {
           message.error('Lỗi đọc Excel: ' + (err?.message || 'File lỗi'));
@@ -1141,7 +1141,7 @@ function BulkPasteDrawer({
                     className={`text-xs rounded-lg ${showBatchTextInput ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
                     title="Dán nhanh 50 bài viết phân cách bằng ---"
                   >
-                    ⚡ Dán 50 bài
+                    Dán 50 bài
                   </Button>
                 </div>
 
@@ -1290,7 +1290,7 @@ function BulkPasteDrawer({
                     className="bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/40 text-emerald-300 font-bold text-xs rounded-lg h-7 px-3"
                     title="Dán ảnh bạn vừa Copy ở ngoài vào bài này"
                   >
-                    📋 Dán ảnh (Ctrl+V)
+                    Dán ảnh (Ctrl+V)
                   </Button>
 
                   <Button

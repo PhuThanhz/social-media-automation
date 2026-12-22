@@ -65,11 +65,11 @@ function ResetFailedModal({
                 value: 'STAGGER',
               },
               {
-                label: '🌙 Xong trước 23h hôm nay',
+                label: 'Xong trước 23h hôm nay',
                 value: 'TODAY_23H',
               },
               {
-                label: '⚡ Bắt đầu ngay',
+                label: 'Bắt đầu ngay',
                 value: 'NOW',
               },
             ]}
@@ -99,13 +99,13 @@ function ResetFailedModal({
 
         {resetFailedMode === 'TODAY_23H' && (
           <div className="p-3.5 bg-indigo-950/40 border border-indigo-500/30 rounded-xl text-xs text-indigo-200">
-            🎯 Hệ thống sẽ tự động tính toán tổng thời gian từ bây giờ đến <b>22:55 tối nay</b> và chia đều khoảng cách giữa các bài viết, đảm bảo toàn bộ bài đều được xuất bản trước 23h hôm nay!
+            Hệ thống sẽ tự động tính toán tổng thời gian từ bây giờ đến <b>22:55 tối nay</b> và chia đều khoảng cách giữa các bài viết, đảm bảo toàn bộ bài đều được xuất bản trước 23h hôm nay!
           </div>
         )}
 
         {resetFailedMode === 'NOW' && (
           <div className="p-3.5 bg-amber-950/40 border border-amber-500/30 rounded-xl text-xs text-amber-200">
-            ⚡ Toàn bộ bài lỗi sẽ được chuyển sang hàng đợi và bắt đầu đăng ngay lập tức (giãn cách siêu ngắn ~15s).
+            Toàn bộ bài lỗi sẽ được chuyển sang hàng đợi và bắt đầu đăng ngay lập tức (giãn cách siêu ngắn ~15s).
           </div>
         )}
       </div>

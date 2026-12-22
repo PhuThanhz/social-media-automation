@@ -355,7 +355,7 @@ export default function HistoryPanel({
               className="bg-sky-600/25 hover:bg-sky-600/35 text-sky-200 border border-sky-500/40 font-semibold text-xs rounded-xl h-8 px-3 transition-all"
               title="Xuất danh sách link của các bài viết đã chọn"
             >
-              🔗 Xuất link đã chọn ({selectedRowKeys.length})
+              Xuất link đã chọn ({selectedRowKeys.length})
             </Button>
 
             <Button
@@ -392,7 +392,7 @@ export default function HistoryPanel({
                 className="bg-amber-500/25 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 font-bold text-xs rounded-xl h-8 px-3 transition-all cursor-pointer shadow-sm"
                 title="Tốc độ tối đa: 2 Worker song song, cách 1 phút/bài"
               >
-                ⚡ Đăng nhanh 2 Worker (1p)
+                Đăng nhanh 2 Worker (1p)
               </Button>
             </Popconfirm>
 
@@ -812,10 +812,10 @@ export default function HistoryPanel({
                                     <button
                                       type="button"
                                       disabled={prioritizingGroupId === r.key}
-                                      className="px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 cursor-pointer shrink-0 transition-colors"
+                                      className="ph-prio"
                                       title="Đẩy nhóm này lên làn ưu tiên (Fast-Lane)"
                                     >
-                                      {prioritizingGroupId === r.key ? '...' : '⚡ Ưu tiên'}
+                                      {prioritizingGroupId === r.key ? '...' : 'Ưu tiên'}
                                     </button>
                                   </Popconfirm>
                                 </span>

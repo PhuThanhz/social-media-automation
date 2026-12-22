@@ -110,7 +110,7 @@ function ViralHunterDrawer({
               onClick={handleImportHunterVideos}
               className="!bg-gradient-to-r !from-rose-600 !to-amber-600 hover:!from-rose-500 hover:!to-amber-500 !text-white font-bold rounded-xl px-6 border-0 shadow-lg"
             >
-              🚀 Chuyển {hunterSelectedIds.size} Video Vào Hàng Đợi
+              Chuyển {hunterSelectedIds.size} Video Vào Hàng Đợi
             </Button>
           </div>
         </div>
@@ -184,11 +184,11 @@ function ViralHunterDrawer({
           <div className="flex items-center gap-2 flex-wrap pt-1 text-xs">
             <span className="text-slate-400 font-medium">Gợi ý kênh hot:</span>
             {[
-              { handle: '@film.factoryyy', label: '🎬 FILM FACTORY (462k)' },
-              { handle: '@phimtalk000', label: '🎬 PhimTalk (27k)' },
-              { handle: '@bowlcrab', label: '🦀 @bowlcrab' },
-              { handle: '@tiemmeoxinh', label: '🐱 @tiemmeoxinh' },
-              { handle: '@reviewanngon', label: '🍜 @reviewanngon' },
+              { handle: '@film.factoryyy', label: 'FILM FACTORY (462k)' },
+              { handle: '@phimtalk000', label: 'PhimTalk (27k)' },
+              { handle: '@bowlcrab', label: '@bowlcrab' },
+              { handle: '@tiemmeoxinh', label: '@tiemmeoxinh' },
+              { handle: '@reviewanngon', label: '@reviewanngon' },
             ].map((item) => (
               <button
                 key={item.handle}
@@ -220,10 +220,10 @@ function ViralHunterDrawer({
                     onChange={(val) => setHunterMinViews(val)}
                     className="w-36 text-xs"
                     options={[
-                      { value: 0, label: '👁️ Tất cả lượt xem' },
-                      { value: 100000, label: '👁️ > 100K views' },
-                      { value: 500000, label: '👁️ > 500K views' },
-                      { value: 1000000, label: '🔥 > 1M views' },
+                      { value: 0, label: 'Tất cả lượt xem' },
+                      { value: 100000, label: '> 100K views' },
+                      { value: 500000, label: '> 500K views' },
+                      { value: 1000000, label: '> 1M views' },
                     ]}
                   />
 
@@ -235,7 +235,7 @@ function ViralHunterDrawer({
                     className="w-36 text-xs"
                     options={[
                       { value: 'ALL', label: '⏱️ Mọi thời lượng' },
-                      { value: 'SHORT', label: '⚡ Ngắn ≤ 60s (Reels)' },
+                      { value: 'SHORT', label: 'Ngắn ≤ 60s (Reels)' },
                       { value: 'LONG', label: '⏳ Dài > 60s' },
                     ]}
                   />
@@ -247,8 +247,8 @@ function ViralHunterDrawer({
                     onChange={(val) => setHunterSortBy(val)}
                     className="w-36 text-xs"
                     options={[
-                      { value: 'VIEWS_DESC', label: '📈 Xem nhiều nhất' },
-                      { value: 'LIKES_DESC', label: '❤️ Tim nhiều nhất' },
+                      { value: 'VIEWS_DESC', label: 'Xem nhiều nhất' },
+                      { value: 'LIKES_DESC', label: 'Tim nhiều nhất' },
                     ]}
                   />
                 </div>
@@ -264,7 +264,7 @@ function ViralHunterDrawer({
                       }`}
                     title="Tự động ẩn các video đã từng đăng hoặc đang có trong hàng đợi đăng bài"
                   >
-                    <span>🚫 Ẩn video đã đăng ({hunterResults.filter((i) => i.isAlreadyImported).length})</span>
+                    <span>Ẩn video đã đăng ({hunterResults.filter((i) => i.isAlreadyImported).length})</span>
                     <span className={`w-2 h-2 rounded-full ${hunterHideImported ? 'bg-rose-400' : 'bg-slate-500'}`} />
                   </button>
 
@@ -277,7 +277,7 @@ function ViralHunterDrawer({
                       }`}
                     title="Tự động làm nét viền và chống vỡ hạt khi đăng lên Facebook"
                   >
-                    <span>⚡ Tăng nét Ultra HD</span>
+                    <span>Tăng nét Ultra HD</span>
                     <span className={`w-2 h-2 rounded-full ${hunterUltraHD ? 'bg-amber-400 animate-pulse' : 'bg-slate-500'}`} />
                   </button>
 
@@ -409,11 +409,11 @@ function ViralHunterDrawer({
 
                         <div className="flex items-center gap-2 pt-1 flex-wrap text-xs">
                           <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-bold border border-amber-500/20">
-                            👁️ {viewStr} views
+                            {viewStr} views
                           </span>
                           {item.likes > 0 && (
                             <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 font-bold border border-rose-500/20">
-                              ❤️ {likeStr}
+                              {likeStr} thích
                             </span>
                           )}
                           {item.isAlreadyImported && (

@@ -551,7 +551,7 @@ function SwipeReviewModal({
                                 </>
                               )}
                               <span className="text-emerald-400 font-medium block mt-2 p-2 bg-emerald-500/10 rounded-lg border border-emerald-500/20">
-                                ✓ Yên tâm: Khi bấm <b>"Giữ (D)"</b>, hệ thống vẫn tự tải video gốc về máy để đăng bài bình thường.
+                                Yên tâm: Khi bấm <b>"Giữ (D)"</b>, hệ thống vẫn tự tải video gốc về máy để đăng bài bình thường.
                               </span>
                             </p>
                             <div className="flex items-center gap-2 flex-wrap justify-center">

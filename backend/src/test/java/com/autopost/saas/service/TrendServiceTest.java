@@ -75,4 +75,11 @@ class TrendServiceTest {
         assertThat(TrendService.guessCategories("Thú cưng")).containsExactly(13);
         assertThat(TrendService.normalize("Đà Nẵng – Quảng Nam")).isEqualTo("da nang quang nam");
     }
+
+    @Test
+    void decodesHexEntitiesInNewsTitles() {
+        org.assertj.core.api.Assertions.assertThat(TrendService.unescape("Th&#x1B0;&#x1EE3;ng vi&#x1EC7;n &quot;M&#7929;&quot; &amp; H&agrave; N&#x1ED9;i"))
+                .startsWith("Thượng viện \"Mỹ\" & H");
+        org.assertj.core.api.Assertions.assertThat(TrendService.unescape(null)).isNull();
+    }
 }

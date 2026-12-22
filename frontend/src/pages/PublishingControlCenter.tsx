@@ -419,7 +419,7 @@ const PublishingControlCenter: React.FC = () => {
             {record.lockedBy && record.status === 'PROCESSING' && (
               <Tooltip title={`Được chiếm lease bởi: ${record.lockedBy} (hết hạn lúc: ${record.leaseExpiresAt ? dayjs(record.leaseExpiresAt).format('HH:mm:ss') : 'N/A'})`}>
                 <Tag color="cyan" className="!text-xs mt-1 block truncate max-w-[140px]">
-                  🔒 {record.lockedBy}
+                  {record.lockedBy}
                 </Tag>
               </Tooltip>
             )}
@@ -1163,7 +1163,7 @@ const PublishingControlCenter: React.FC = () => {
                 <div className="text-xs">
                   {record.proofUrl && (
                     <a href={record.proofUrl} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline block truncate max-w-xs mb-1">
-                      🔗 Proof: {record.proofUrl}
+                      Proof: {record.proofUrl}
                     </a>
                   )}
                   {err ? (

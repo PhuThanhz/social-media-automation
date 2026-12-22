@@ -481,10 +481,6 @@ public class TrendService {
 
     static String unescape(String s) {
         if (s == null) return null;
-        Matcher m = Pattern.compile("&#(\\d+);").matcher(s);
-        StringBuilder sb = new StringBuilder();
-        while (m.find()) m.appendReplacement(sb, Matcher.quoteReplacement(new String(Character.toChars(Integer.parseInt(m.group(1))))));
-        m.appendTail(sb);
-        return sb.toString().replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+        return RssFeedService.unescape(s); // có cả dạng &#x1B0; mà Tuổi Trẻ dùng
     }
 }

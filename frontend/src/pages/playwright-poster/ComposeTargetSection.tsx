@@ -279,7 +279,7 @@ export default function ComposeTargetSection({
     });
     setClusterModalOpen(false);
     setClusterNameInput('');
-    message.success(`⭐ Đã lưu cụm "${cleanName}" (${activeSelectedGroupIds.length} nhóm, ${nextCluster.staggerMinutes}p/bài)!`);
+    message.success(`Đã lưu cụm "${cleanName}" (${activeSelectedGroupIds.length} nhóm, ${nextCluster.staggerMinutes}p/bài)!`);
   };
 
   const handleDeleteGroupCluster = (clusterId: string) => {
@@ -331,7 +331,7 @@ export default function ComposeTargetSection({
     if (activeSelectedGroupIds.length > 0) {
       setGroupDistributionMode('PAGE_PER_GROUP');
     }
-    message.success(`⚖️ Đã chọn ${vals.length} Page chia đều qua các Via để chạy song song!`);
+    message.success(`Đã chọn ${vals.length} Page chia đều qua các Via để chạy song song!`);
   };
   return (
     <section id="poster-step-2" className="poster-form-section">
@@ -992,7 +992,7 @@ export default function ComposeTargetSection({
                       </div>
                     </div>
                     <div className="text-[11px] text-slate-400 italic flex items-center gap-1">
-                      <span>💡 Mỗi bài đăng vào Nhóm cách nhau <b>{groupStaggerInterval} phút</b> (khuyên dùng 20p để tránh bị Facebook đánh dấu spam hoặc admin nhóm chặn).</span>
+                      <span>Mỗi bài đăng vào Nhóm cách nhau <b>{groupStaggerInterval} phút</b> (khuyên dùng 20p để tránh bị Facebook đánh dấu spam hoặc admin nhóm chặn).</span>
                     </div>
                   </div>
                 )}

@@ -4026,7 +4026,7 @@ export default function NewsCardStudio() {
           </div>
           <div className="text-xs text-slate-300 bg-slate-800/60 p-3 rounded-lg border border-slate-700 space-y-1">
             <div>
-              🔗 Lấy key hoàn toàn miễn phí tại:{' '}
+              Lấy key hoàn toàn miễn phí tại:{' '}
               <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-blue-400 underline font-medium">
                 aistudio.google.com/app/apikey
               </a>

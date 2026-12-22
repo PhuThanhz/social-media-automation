@@ -123,7 +123,7 @@ function ArticleBatchModal({
           onClick={() => handleBatchScrapeArticlesToForm()}
           className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 border-0 font-bold rounded-xl h-9 px-5 text-sm"
         >
-          🚀 Cào & Nạp {scrapedNewsItems.filter(i => i.selected).length > 0 ? `${scrapedNewsItems.filter(i => i.selected).length} Bài Đã Chọn` : 'Các Bài Báo'} Vào Form Đăng
+          Cào & Nạp {scrapedNewsItems.filter(i => i.selected).length > 0 ? `${scrapedNewsItems.filter(i => i.selected).length} Bài Đã Chọn` : 'Các Bài Báo'} Vào Form Đăng
         </Button>
       }
     >
@@ -157,12 +157,12 @@ function ArticleBatchModal({
                   onChange={(e) => {
                     setRadarAutoRefresh(e.target.checked);
                     if (e.target.checked) {
-                      message.info(`⚡ Đã bật Tự động quét lại toàn bộ kênh mỗi ${radarAutoRefreshMinutes} phút`);
+                      message.info(`Đã bật Tự động quét lại toàn bộ kênh mỗi ${radarAutoRefreshMinutes} phút`);
                     }
                   }}
                   className="text-xs text-blue-300 font-bold"
                 >
-                  ⚡ Quét tự động
+                  Quét tự động
                 </Checkbox>
                 <Select
                   size="small"
@@ -183,7 +183,7 @@ function ArticleBatchModal({
             <div className="flex items-center justify-between gap-2 pt-1 border-t border-blue-900/60 text-xs">
               <Input
                 size="small"
-                placeholder="🔍 Lọc tin theo từ khóa (VD: quy hoạch, chung cư, AI, giá đất...)..."
+                placeholder="Lọc tin theo từ khóa (VD: quy hoạch, chung cư, AI, giá đất...)..."
                 value={radarSearchKeyword}
                 onChange={(e) => setRadarSearchKeyword(e.target.value)}
                 allowClear
@@ -217,7 +217,7 @@ function ArticleBatchModal({
                 onClick={() => setActiveCategoryTab('pickleball')}
                 className={`text-xs font-bold rounded-xl ${activeCategoryTab === 'pickleball' ? 'bg-emerald-600 border-0 shadow-md' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
               >
-                🏓 Pickleball (Mới)
+                Pickleball (Mới)
               </Button>
               <Button
                 size="middle"
@@ -225,7 +225,7 @@ function ArticleBatchModal({
                 onClick={() => setActiveCategoryTab('finance')}
                 className={`text-xs font-bold rounded-xl ${activeCategoryTab === 'finance' ? 'bg-amber-600 border-0 shadow-md' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
               >
-                📈 Tài Chính & Kinh Tế
+                Tài Chính & Kinh Tế
               </Button>
               <Button
                 size="middle"
@@ -233,7 +233,7 @@ function ArticleBatchModal({
                 onClick={() => setActiveCategoryTab('lifestyle')}
                 className={`text-xs font-bold rounded-xl ${activeCategoryTab === 'lifestyle' ? 'bg-rose-600 border-0 shadow-md' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
               >
-                📰 Báo Lớn & Thời Sự
+                Báo Lớn & Thời Sự
               </Button>
               <Button
                 size="middle"
@@ -241,7 +241,7 @@ function ArticleBatchModal({
                 onClick={() => setActiveCategoryTab('bds')}
                 className={`text-xs font-bold rounded-xl ${activeCategoryTab === 'bds' ? 'bg-orange-600 border-0 shadow-md' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
               >
-                🏢 Bất Động Sản
+                Bất Động Sản
               </Button>
               <Button
                 size="middle"
@@ -249,7 +249,7 @@ function ArticleBatchModal({
                 onClick={() => setActiveCategoryTab('tech')}
                 className={`text-xs font-bold rounded-xl ${activeCategoryTab === 'tech' ? 'bg-purple-600 border-0 shadow-md' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
               >
-                💻 Công Nghệ & AI
+                Công Nghệ & AI
               </Button>
               <Button
                 size="middle"
@@ -257,7 +257,7 @@ function ArticleBatchModal({
                 onClick={() => setActiveCategoryTab('health')}
                 className={`text-xs font-bold rounded-xl ${activeCategoryTab === 'health' ? 'bg-teal-600 border-0 shadow-md' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
               >
-                🏥 Sức Khỏe
+                Sức Khỏe
               </Button>
               <Button
                 size="middle"
@@ -265,7 +265,7 @@ function ArticleBatchModal({
                 onClick={() => setActiveCategoryTab('custom')}
                 className={`text-xs font-bold rounded-xl ${activeCategoryTab === 'custom' ? 'bg-blue-600 border-0 shadow-md' : 'bg-slate-800 text-slate-300 border-slate-700'}`}
               >
-                🌐 Chuyên Mục Tùy Chỉnh
+                Chuyên Mục Tùy Chỉnh
               </Button>
             </div>
 
@@ -320,7 +320,7 @@ function ArticleBatchModal({
               </div>
 
               <div className="space-y-1.5 pt-2 border-t border-slate-800">
-                <span className="text-emerald-400 font-bold text-xs">📡 RSS Feed 24/7 (Cập nhật cực nhanh):</span>
+                <span className="text-emerald-400 font-bold text-xs">RSS Feed 24/7 (Cập nhật cực nhanh):</span>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs pt-1">
                   {customChannels
                     .filter((c) => c.category === activeCategoryTab && c.type === 'rss')
@@ -367,7 +367,7 @@ function ArticleBatchModal({
                 {showChannelUrlList && (
                   <div className="mt-2.5 p-3 bg-slate-950/80 rounded-xl border border-slate-800 space-y-2">
                     <div className="text-xs font-bold text-slate-200 pb-1 border-b border-slate-800/80 flex items-center justify-between">
-                      <span>🔗 ĐƯỜNG LINK KHAI BÁO CỦA CÁC KÊNH [{activeCategoryTab.toUpperCase()}]:</span>
+                      <span>ĐƯỜNG LINK KHAI BÁO CỦA CÁC KÊNH [{activeCategoryTab.toUpperCase()}]:</span>
                       <span className="text-xs text-slate-300 font-normal">Rê chuột vào nút bấm để xem nhanh</span>
                     </div>
                     <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
@@ -470,17 +470,17 @@ function ArticleBatchModal({
                   onChange={(val) => setArticleBatchAiStyle(val)}
                   className="w-full text-xs"
                   options={[
-                    { label: '🏓 [Group Pickleball] Tranh Luận & Thảo Luận Sôi Nổi (Kéo 100+ Bình Luận)', value: 'PICKLEBALL_GROUP_DEBATE' },
-                    { label: '🏓 [Group Pickleball] Chia Sẻ Kỹ Thuật, Mẹo Dink/Drop & Luật Chơi', value: 'PICKLEBALL_TIPS_TECH' },
-                    { label: '🏓 [Group Pickleball] Review Vợt Carbon, Giày & Dụng Cụ Sân Bãi', value: 'PICKLEBALL_GEAR_REVIEW' },
-                    { label: '🏓 [Group Pickleball] Tin Nóng Giải Đấu (PPA/World Cup) & Tuyển Thủ', value: 'PICKLEBALL_TOURNAMENT' },
-                    { label: '🏓 [Group Pickleball] Mẫu Bài Tìm Kèo Ghép Sân & Giao Lưu CLB', value: 'PICKLEBALL_FIND_MATCH' },
-                    { label: '🔥 Bài viết Fanpage chuyên nghiệp (Icon + Call-to-Action)', value: 'FANPAGE_POST' },
-                    { label: '🏢 Bài đăng Nhóm FB Mua Bán / Chia Sẻ Kinh Nghiệm', value: 'GROUP_SALE' },
-                    { label: '📊 Phân tích chuyên sâu cho Chuyên gia', value: 'EXPERT_ANALYSIS' },
-                    { label: '⚡ Kịch bản ngắn Tik Tok / Reels / Shorts', value: 'TIKTOK_SCRIPT' },
-                    { label: '📲 Tóm tắt tin nhanh gửi Zalo / Telegram', value: 'ZALO_TELEGRAM' },
-                    { label: '📰 Tóm tắt tin tức ngắn gọn chính xác', value: 'NEWS_SUMMARY' },
+                    { label: '[Group Pickleball] Tranh Luận & Thảo Luận Sôi Nổi (Kéo 100+ Bình Luận)', value: 'PICKLEBALL_GROUP_DEBATE' },
+                    { label: '[Group Pickleball] Chia Sẻ Kỹ Thuật, Mẹo Dink/Drop & Luật Chơi', value: 'PICKLEBALL_TIPS_TECH' },
+                    { label: '[Group Pickleball] Review Vợt Carbon, Giày & Dụng Cụ Sân Bãi', value: 'PICKLEBALL_GEAR_REVIEW' },
+                    { label: '[Group Pickleball] Tin Nóng Giải Đấu (PPA/World Cup) & Tuyển Thủ', value: 'PICKLEBALL_TOURNAMENT' },
+                    { label: '[Group Pickleball] Mẫu Bài Tìm Kèo Ghép Sân & Giao Lưu CLB', value: 'PICKLEBALL_FIND_MATCH' },
+                    { label: 'Bài viết Fanpage chuyên nghiệp (Icon + Call-to-Action)', value: 'FANPAGE_POST' },
+                    { label: 'Bài đăng Nhóm FB Mua Bán / Chia Sẻ Kinh Nghiệm', value: 'GROUP_SALE' },
+                    { label: 'Phân tích chuyên sâu cho Chuyên gia', value: 'EXPERT_ANALYSIS' },
+                    { label: 'Kịch bản ngắn Tik Tok / Reels / Shorts', value: 'TIKTOK_SCRIPT' },
+                    { label: 'Tóm tắt tin nhanh gửi Zalo / Telegram', value: 'ZALO_TELEGRAM' },
+                    { label: 'Tóm tắt tin tức ngắn gọn chính xác', value: 'NEWS_SUMMARY' },
                   ]}
                 />
               </div>
@@ -516,7 +516,7 @@ function ArticleBatchModal({
         <div className="lg:col-span-7 p-4 bg-slate-900/90 rounded-2xl border border-slate-800 space-y-3 flex flex-col h-full shadow-md">
           <div className="flex items-center justify-between pb-2 border-b border-slate-800">
             <label className="block text-xs font-bold text-slate-200 flex items-center gap-2 uppercase tracking-wider">
-              <span>📋 Danh sách bài báo đã cào (cộng dồn liên tục):</span>
+              <span>Danh sách bài báo đã cào (cộng dồn liên tục):</span>
               {scrapedNewsItems.length > 0 && (
                 <>
                   <Tag color="blue" className="font-bold border-0 text-xs px-2.5 py-0.5 rounded-lg">
@@ -599,7 +599,7 @@ function ArticleBatchModal({
                     >
                       {item.imported && (
                         <div className="absolute -top-2 -right-2 z-10 bg-emerald-600 text-white text-xs font-bold px-2 py-0.5 rounded-full shadow-md border border-emerald-400/60">
-                          ✓ Đã nạp
+                          Đã nạp
                         </div>
                       )}
                       <div className="space-y-2.5">
@@ -617,7 +617,7 @@ function ArticleBatchModal({
                           </div>
                         ) : (
                           <div className="w-full h-20 bg-slate-900/80 rounded-xl border border-slate-800/60 flex items-center justify-center text-slate-600 font-mono text-xs">
-                            📰 Bài viết Tin tức / Báo chí
+                            Bài viết Tin tức / Báo chí
                           </div>
                         )}
 
@@ -628,7 +628,7 @@ function ArticleBatchModal({
                               {item.source || 'Tin Tức'}
                             </Tag>
                             <span className="text-xs font-mono text-emerald-300 bg-emerald-950/80 border border-emerald-800/60 px-2 py-0.5 rounded-md flex items-center gap-1">
-                              🕒 {item.publishedTime || 'Mới xuất bản 24h'}
+                              {item.publishedTime || 'Mới xuất bản 24h'}
                             </span>
                           </div>
                           <Checkbox
@@ -662,7 +662,7 @@ function ArticleBatchModal({
                           onClick={(e) => e.stopPropagation()}
                           className="text-slate-300 hover:text-blue-400 truncate max-w-[200px] flex items-center gap-1"
                         >
-                          🌐 Xem bài gốc
+                          Xem bài gốc
                         </a>
                         <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${item.selected ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'}`}>
                           {item.selected ? '✓ Được chọn' : 'Đã bỏ chọn'}
@@ -693,7 +693,7 @@ function ArticleBatchModal({
               onClick={() => handleBatchScrapeArticlesToForm()}
               className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 border-0 font-bold rounded-xl h-11 px-6 text-sm shadow-lg"
             >
-              🚀 Cào & Nạp {scrapedNewsItems.filter(i => i.selected).length > 0 ? `${scrapedNewsItems.filter(i => i.selected).length} Bài Đã Chọn` : 'Các Bài Báo'} Vào Form Đăng
+              Cào & Nạp {scrapedNewsItems.filter(i => i.selected).length > 0 ? `${scrapedNewsItems.filter(i => i.selected).length} Bài Đã Chọn` : 'Các Bài Báo'} Vào Form Đăng
             </Button>
           </div>
         </div>

@@ -100,7 +100,7 @@ const PasteLinkInput: React.FC<PasteLinkInputProps> = ({
         if (text && text.trim()) {
           const cleaned = autoCleanParams ? cleanSocialUrl(text) : text.trim();
           onChange?.(cleaned);
-          message.success('📋 Đã dán link thành công!');
+          message.success('Đã dán link thành công!');
           return;
         }
       } catch {
@@ -175,7 +175,7 @@ const PasteLinkInput: React.FC<PasteLinkInputProps> = ({
           if (modalText.trim()) {
             const cleaned = autoCleanParams ? cleanSocialUrl(modalText) : modalText.trim();
             onChange?.(cleaned);
-            message.success('📋 Đã dán link thành công!');
+            message.success('Đã dán link thành công!');
           }
           setModalVisible(false);
         }}

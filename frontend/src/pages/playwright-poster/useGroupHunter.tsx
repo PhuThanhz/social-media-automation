@@ -167,7 +167,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
       }
       const updated = [...prev, { name: groupName, url: normalizedUrl }];
       localStorage.setItem('toolzutter_favorite_groups', JSON.stringify(updated));
-      message.success(`⭐ Đã lưu nhóm "${groupName}" vào Danh Sách Yêu Thích!`);
+      message.success(`Đã lưu nhóm "${groupName}" vào Danh Sách Yêu Thích!`);
       return updated;
     });
   };
@@ -190,7 +190,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
 
   const handleRenameFavoriteGroup = (urlToRename: string, currentName: string) => {
     Modal.confirm({
-      title: '✏️ Đổi tên gợi nhớ tuyến nội dung cho Group',
+      title: 'Đổi tên gợi nhớ tuyến nội dung cho Group',
       content: (
         <div className="pt-2 space-y-2">
           <div className="text-xs text-slate-400">Nhập tên gợi nhớ tuyến nội dung để dễ nhận biết (VD: Tuyển Dụng, Mẹ & Bé, Nấu Ăn...):</div>
@@ -209,7 +209,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
         setFavoriteGroups((prev) => {
           const updated = prev.map((g) => (g.url === urlToRename ? { ...g, name: newName } : g));
           localStorage.setItem('toolzutter_favorite_groups', JSON.stringify(updated));
-          message.success(`✅ Đã đổi tên nhóm thành "${newName}"`);
+          message.success(`Đã đổi tên nhóm thành "${newName}"`);
           return updated;
         });
       },
@@ -287,9 +287,9 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
             6,
           );
         } else if (importedCount > 0) {
-          message.success(`🎯 Quét xong ${items.length} bài thô! Đã tự động lọc bỏ ${importedCount} bài trùng & chọn đúng ${autoSelectedItems.length} bài MỚI chưa đăng.`);
+          message.success(`Quét xong ${items.length} bài thô! Đã tự động lọc bỏ ${importedCount} bài trùng & chọn đúng ${autoSelectedItems.length} bài MỚI chưa đăng.`);
         } else {
-          message.success(`🎯 Đã quét thành công ${autoSelectedItems.length} bài viết MỚI từ "${res.data.groupName || 'Group'}"!`);
+          message.success(`Đã quét thành công ${autoSelectedItems.length} bài viết MỚI từ "${res.data.groupName || 'Group'}"!`);
         }
       } else {
         message.error(res.data?.error || 'Không tìm thấy bài viết nào');
@@ -309,7 +309,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
     const geminiKey = getStoredGeminiKeys();
     setGroupHunterAiCurating(true);
     message.loading({
-      content: '💎 Đang dùng Gemini AI thẩm định nội dung, chấm điểm chất lượng (1-100) và lọc bài rác...',
+      content: 'Đang dùng Gemini AI thẩm định nội dung, chấm điểm chất lượng (1-100) và lọc bài rác...',
       key: 'gemini-curate-group',
       duration: 6,
     });
@@ -331,7 +331,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
           setGroupHunterSelectedIds(new Set(highQualityIds));
         }
         message.success({
-          content: `💎 Gemini đã thẩm định xong ${curatedList.length} bài! Đã gắn điểm chất lượng & lọc bỏ bài rác.`,
+          content: `Gemini đã thẩm định xong ${curatedList.length} bài! Đã gắn điểm chất lượng & lọc bỏ bài rác.`,
           key: 'gemini-curate-group',
         });
       } else {
@@ -366,7 +366,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
         return p;
       })
     );
-    message.success('🎣 Đã chèn Hook mở đầu của Gemini vào bài viết!');
+    message.success('Đã chèn Hook mở đầu của Gemini vào bài viết!');
   };
 
   const handleCleanSpamFromSelectedPosts = () => {
@@ -402,7 +402,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
         };
       })
     );
-    message.success(`🧹 Đã làm sạch số điện thoại, link quảng cáo & STK cho ${selected.length} bài viết! (Đã bóc rác ở ${cleanedCount} bài)`);
+    message.success(`Đã làm sạch số điện thoại, link quảng cáo & STK cho ${selected.length} bài viết! (Đã bóc rác ở ${cleanedCount} bài)`);
   };
 
   const handleExecuteGroupHunterBatchAi = async () => {
@@ -454,7 +454,7 @@ export function useGroupHunter({ setBulkText, setBulkDrawerPreviews, formatMulti
 
     setGroupHunterBatchAiLoading(false);
     setGroupHunterBatchAiOpen(false);
-    message.success(`🎉 Gemini đã xào xong ${updatedCount} bài viết theo phong cách chọn!`);
+    message.success(`Gemini đã xào xong ${updatedCount} bài viết theo phong cách chọn!`);
   };
 
   const filteredGroupHunterPosts = useMemo(() => {

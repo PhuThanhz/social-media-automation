@@ -40,7 +40,7 @@ function ManagePresetsModal({
       footer={
         <div className="flex items-center justify-between w-full">
           <span className="text-xs text-slate-400">
-            💡 Bấm "Cập nhật" để ghi đè cấu hình bằng các Nhóm và Page đang chọn trên màn hình
+            Bấm "Cập nhật" để ghi đè cấu hình bằng các Nhóm và Page đang chọn trên màn hình
           </span>
           <Button onClick={() => setManagePresetsModalOpen(false)} className="rounded-lg">
             Đóng
@@ -73,10 +73,10 @@ function ManagePresetsModal({
                     </div>
                     <div className="flex items-center gap-2.5 text-xs text-slate-300 mt-1 flex-wrap">
                       <Tag color="gold" className="!text-xs !m-0 !rounded-md">
-                        👥 {p.selectedGroupIds?.length > 0 ? `${p.selectedGroupIds.length} Nhóm` : 'Tự chọn Nhóm'}
+                        {p.selectedGroupIds?.length > 0 ? `${p.selectedGroupIds.length} Nhóm` : 'Tự chọn Nhóm'}
                       </Tag>
                       <Tag color="blue" className="!text-xs !m-0 !rounded-md">
-                        📄 {p.selectedFanpageIds?.length || 0} Page/Nick
+                        {p.selectedFanpageIds?.length || 0} Page/Nick
                       </Tag>
                       <span className="text-xs text-slate-300 font-mono">
                         {p.postMode === 'GROUP_ONLY' ? 'Chỉ đăng Group' : p.postMode === 'FANPAGE_ONLY' ? 'Chỉ Fanpage' : 'Cả Page & Group'}

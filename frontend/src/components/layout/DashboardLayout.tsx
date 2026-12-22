@@ -451,7 +451,7 @@ const DashboardLayout = () => {
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {/* Badge đã đăng */}
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md">
-                      ✓ {actual} đã đăng
+                      {actual} đã đăng
                     </span>
 
                     {/* Badge chờ đăng */}

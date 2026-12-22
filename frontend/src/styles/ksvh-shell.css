@@ -434,3 +434,114 @@ body .dashboard-shell :is(.app-page-head, .ov-head, .ov-header, .vh-mode-row) { 
 body .dashboard-shell .vh-mode-row > :not(.ant-segmented), body .dashboard-shell .vh-mode-row > :not(.ant-segmented) * { color: #fff !important; }
 .auth-simple-shell { --sf-card: rgba(150, 175, 235, 0.16); --sf-blur: blur(22px) saturate(140%); }
 body .dashboard-shell .ap-item.is-dim { opacity: 0.8; }
+
+/* ==========================================================================
+   ĐỒNG BỘ TOÀN APP. Mọi trang theo đúng một bộ:
+   ô nhập và nút cao 36 / 30 / 44, bo 10 (cỡ nhỏ 8); khối trong thẻ là lớp trắng mờ, không có khối đen;
+   chữ nhỏ nhất 12px, không VIẾT HOA, một phông chữ (trừ khung log).
+   ========================================================================== */
+/* Ô nhập, ô chọn */
+body :is(.dashboard-shell .dashboard-content, .ant-modal, .ant-drawer) :is(.ant-input-affix-wrapper, input.ant-input, .ant-select:not(.ant-select-borderless), .ant-input-number, .ant-picker):not(.ant-input-affix-wrapper *):not(.ant-input-number *):not(.ant-select *):not(.ant-pagination *) {
+  min-height: 36px !important;
+  border: 1px solid transparent !important;
+  border-radius: 10px !important;
+  background: var(--sf-field) !important;
+  box-shadow: none !important;
+  font-size: 14px;
+}
+body :is(.dashboard-shell .dashboard-content, .ant-modal, .ant-drawer) :is(.ant-input-affix-wrapper-sm, input.ant-input-sm, .ant-select-sm, .ant-input-number-sm, .ant-picker-small):not(.ant-input-affix-wrapper *):not(.ant-input-number *):not(.ant-select *):not(.ant-pagination *) { min-height: 30px !important; height: auto; border-radius: 8px !important; font-size: 13px; }
+body :is(.dashboard-shell .dashboard-content, .ant-modal, .ant-drawer) :is(.ant-input-affix-wrapper, input.ant-input, .ant-select, .ant-input-number, .ant-picker):not(.ant-input-affix-wrapper *):is(:focus-within, .ant-select-open) { border-color: #409cff !important; }
+body :is(.dashboard-shell .dashboard-content, .ant-modal, .ant-drawer) :is(.ant-input-affix-wrapper, .ant-select, .ant-input-number) :is(input, .ant-select-selector) { border: 0 !important; background: transparent !important; box-shadow: none !important; }
+body :is(.dashboard-shell .dashboard-content, .ant-modal, .ant-drawer) textarea.ant-input { border: 1px solid transparent !important; border-radius: 10px !important; background: var(--sf-field) !important; }
+
+/* Nút */
+body .ant-btn, body .poster-history-card .ph-btn.ant-btn { font-weight: 500 !important; }
+body .dashboard-shell .dashboard-content .ant-btn.ant-btn-sm:not(.ant-btn-link) { height: 30px !important; border-radius: 8px !important; }
+body .dashboard-shell .dashboard-content .ant-btn.ant-btn-lg { height: 44px !important; font-size: 15px !important; border-radius: 10px !important; }
+body .dashboard-shell .dashboard-content .ant-btn.ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) { border-color: transparent !important; background: #0a84ff !important; color: #fff !important; }
+body .dashboard-shell .dashboard-content .ant-btn.ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):hover { background: #409cff !important; }
+body .poster-history-card .ph-btn-warn.ant-btn, body .poster-history-card .ph-btn-warn.ant-btn:not(:disabled):hover { border-color: transparent !important; background: var(--btn-bg) !important; color: var(--sf-text) !important; }
+
+/* Tab: một chiều cao; đứng thẳng trên ảnh nền thì là kính như thẻ */
+body .ant-segmented:not(.ant-segmented-sm) .ant-segmented-item-label { min-height: 32px !important; line-height: 32px !important; padding: 0 13px !important; font-size: 14px !important; }
+body .ant-segmented.ant-segmented-sm .ant-segmented-item-label { min-height: 26px !important; line-height: 26px !important; padding: 0 10px !important; font-size: 13px !important; }
+body .dashboard-shell .dashboard-content .ant-segmented { border: 0 !important; border-radius: 10px !important; background: rgba(255, 255, 255, 0.1) !important; }
+body .dashboard-shell .dashboard-content > * > .ant-segmented, body .dashboard-shell .dashboard-content :is(.ch-top, .vh-mode-row, .ov-head, .ov-header, .ov-toolbar, .ov-actions) :is(.ant-segmented, .ant-select, .ant-btn-color-default), body .dashboard-shell .app-topbar :is(.topbar-icon-btn.ant-btn, .topbar-status) { background: var(--sf-card) !important; backdrop-filter: var(--sf-blur) !important; -webkit-backdrop-filter: var(--sf-blur) !important; }
+body .dashboard-shell .app-topbar :is(.topbar-icon-btn.ant-btn, .topbar-status) { border: 0.5px solid var(--sf-line) !important; }
+
+/* Khối tối còn sót từ giao diện cũ */
+body :is(.dashboard-shell .dashboard-content, .ant-modal, .ant-drawer) :is(div, section, aside, li, label, tr, td, th, header, footer):is([class^='bg-slate-9'], [class*=' bg-slate-9'], [class^='bg-slate-8'], [class*=' bg-slate-8'], [class*=' bg-black/40'], [class*=' bg-black/30'], [class*=' bg-black/20'], [class*=' bg-blue-950'], [class*=' bg-emerald-950'], [class*=' bg-amber-950'], [class*=' bg-rose-950'], [class*=' bg-gradient-to']):not(.ant-segmented):not(.ant-card):not(.ant-select) { border-color: var(--sf-line) !important; background: var(--sf-raise) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; }
+body .dashboard-shell .dashboard-content :is(.poster-history-card, .graph-api-page .ant-card, .graph-api-notice, .grp-toolbar) { border: 0.5px solid var(--sf-line) !important; border-radius: var(--glass-radius) !important; background: var(--sf-card) !important; background-image: none !important; box-shadow: var(--glass-shadow-soft) !important; backdrop-filter: var(--sf-blur) !important; -webkit-backdrop-filter: var(--sf-blur) !important; }
+body .dashboard-shell .ant-table-wrapper .ant-table-thead > tr > th, body .poster-history-card .ant-table-thead > tr > th { background: var(--sf-raise) !important; color: var(--sf-text-2) !important; }
+
+/* Đăng tự động › Hàng đợi & lịch sử */
+.ph-status-tabs { display: inline-flex; gap: 0; padding: 2px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.1); max-width: 100%; }
+.ph-status-tab { height: 32px; margin: 0; padding: 0 13px; border: 0; border-radius: 8px; font-size: 14px; font-weight: 500; color: var(--sf-text-2); }
+.ph-status-tab.is-active { background: rgba(255, 255, 255, 0.26); color: #fff; }
+.ph-prio { height: 26px; padding: 0 9px; border: 0; border-radius: 7px; background: var(--btn-bg); color: var(--sf-text); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.ph-prio:hover { background: var(--btn-bg-hover); }
+
+/* Graph API */
+body .dashboard-shell .graph-api-preview, body .dashboard-shell .graph-api-preview > div { border-color: var(--sf-line); background: var(--sf-raise); }
+body .dashboard-shell .graph-api-page small { font-family: inherit !important; font-size: 12px !important; }
+body .dashboard-shell .graph-api-preview span { font-size: 12px; color: var(--sf-text-3); }
+body .dashboard-shell .dashboard-content .ant-tag { border-color: transparent !important; border-radius: 7px; background: rgba(255, 255, 255, 0.12); font-weight: 500; }
+body .dashboard-shell .dashboard-content .ant-tag.ant-tag-processing { background: rgba(64, 156, 255, 0.22) !important; color: #a9d2ff !important; }
+
+/* Nhóm Facebook */
+body .dashboard-shell .grp-id { font-family: inherit !important; font-size: 12.5px !important; color: var(--sf-text-3) !important; font-variant-numeric: tabular-nums; }
+body .dashboard-shell :is(.grp-health-ok, .grp-health-warn, .grp-health-bad, .grp-health-lock, .grp-health-none) { padding: 0 !important; border: 0 !important; background: none !important; color: var(--sf-text-2) !important; font-weight: 400 !important; }
+
+/* Chữ: không viết hoa, không dưới 12px */
+body .dashboard-shell .dashboard-content :is(.uppercase, .aip-kicker, .gt-head > i, .tr-news-src, .ant-table-thead th, .ph-stats b, .poster-history-card b), body .dashboard-shell .dashboard-content .vh-uppercase { text-transform: none !important; letter-spacing: 0 !important; }
+body .dashboard-shell .dashboard-content :is([class*='text-[10'], [class*='text-[11'], .aip-kicker, .gt-head > i, .gt-badge, .gt-rank, .gt-traffic, .tr-tag, .poster-history-card em, .poster-history-card small) { font-size: 12px !important; }
+.aip-kicker, .gt-head > i { font-weight: 500 !important; }
+
+/* Kho nguồn: ô dán link rộng nhất, tên gợi nhớ vừa đủ, nút cuối hàng */
+.vh-target-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.vh-target-url { flex: 1 1 320px; min-width: 0; }
+.vh-target-name { flex: 0 1 240px; min-width: 0; }
+@media (max-width: 720px) { .vh-target-row > * { flex: 1 1 100%; } }
+body .dashboard-shell .dashboard-content .vh-empty { display: flex !important; flex-direction: column; align-items: center; gap: 6px; padding: 44px 20px !important; text-align: center; }
+body .dashboard-shell .vh-empty :is(h4, p) { width: auto; max-width: 460px; margin: 0; text-align: center; }
+body .dashboard-shell .vh-empty h4 { font-size: 16px; font-weight: 600; color: var(--sf-text); }
+body .dashboard-shell .vh-empty p { font-size: 13.5px; color: var(--sf-text-2); }
+/* Thanh đầu trang Đăng tự động */
+body .dashboard-shell .dashboard-content .poster-workspace-head { border: 0.5px solid var(--sf-line) !important; background: var(--sf-card) !important; background-image: none !important; backdrop-filter: var(--sf-blur) !important; -webkit-backdrop-filter: var(--sf-blur) !important; }
+body .dashboard-shell .dashboard-content :is(.vh-src-row.is-head, .vh-keyword-ideas > span, .ch-fact > i, .ch-lane-kws > i, .ph-group-row, [style*='uppercase']) { text-transform: none !important; letter-spacing: 0 !important; }
+body .dashboard-shell .ant-pagination .ant-select { height: 30px !important; border: 1px solid transparent !important; border-radius: 8px !important; background: var(--sf-field) !important; }
+body .dashboard-shell .dashboard-content .ant-btn.ant-btn-sm:not(.ant-btn-link):not(#_) { border-radius: 8px !important; }
+
+/* Mọi thẻ ngoài cùng đều phải có lớp kính, không thì chữ chìm vào ảnh nền */
+body .dashboard-shell .dashboard-content :is(.aip-card, .group-hunter-setup, .vh-empty, .group-hunter-content > .rounded-2xl, .group-hunter-content > section:not(.group-hunter-setup) > .rounded-2xl, .group-hunter-results > .rounded-2xl, .logs-page > :not(.app-page-head):not(.logs-terminal-shell)) {
+  border: 0.5px solid var(--sf-line) !important;
+  border-radius: var(--glass-radius) !important;
+  background: var(--sf-card) !important;
+  box-shadow: var(--glass-shadow-soft) !important;
+  backdrop-filter: var(--sf-blur) !important;
+  -webkit-backdrop-filter: var(--sf-blur) !important;
+}
+body .dashboard-shell .dashboard-content .ch-top > :last-child:not(:first-child) { text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
+
+/* Thẻ kết quả nằm sâu một lớp cũng cần kính */
+body .dashboard-shell .dashboard-content .group-hunter-setup ~ section > .rounded-2xl, body .dashboard-shell .dashboard-content section > .rounded-2xl.px-6.py-10 { border: 0.5px solid var(--sf-line) !important; background: var(--sf-card) !important; backdrop-filter: var(--sf-blur) !important; -webkit-backdrop-filter: var(--sf-blur) !important; }
+/* Nút chỉ còn biểu tượng trên màn hình hẹp: chữ ẩn, biểu tượng phải còn */
+.logs-toolbar-actions > .ant-btn .ant-btn-icon, .logs-toolbar-actions > .ant-dropdown-trigger .ant-btn-icon { display: inline-flex !important; }
+@media (max-width: 720px) {
+  body .dashboard-shell .grp-header { flex-wrap: wrap !important; }
+  body .dashboard-shell .grp-header > * { min-width: 0; max-width: 100%; }
+  body .dashboard-shell .grp-header .ant-space, body .dashboard-shell .grp-header > div { flex-wrap: wrap !important; }
+  body .dashboard-shell .graph-api-notice { grid-template-columns: auto minmax(0, 1fr); }
+  body .dashboard-shell .graph-api-notice > :nth-child(n + 3) { grid-column: 1 / -1; justify-self: start; width: auto; margin: 0; }
+  .ph-status-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .ph-status-tab { flex: none; }
+}
+@media (max-width: 720px) {
+  /* Thanh tab dài thì kéo ngang được, không tràn ra ngoài màn hình */
+  body .dashboard-shell .dashboard-content .ant-segmented { max-width: 100% !important; overflow-x: auto !important; scrollbar-width: none; }
+  body .dashboard-shell .dashboard-content .ant-segmented::-webkit-scrollbar { display: none; }
+  body .dashboard-shell .dashboard-content .ant-segmented .ant-segmented-item { flex: none; }
+  body .dashboard-shell .dashboard-content .vh-mode-row { min-width: 0; max-width: 100%; }
+  body .dashboard-shell .dashboard-content .ant-card-body > .flex > .ant-flex { flex-wrap: wrap; }
+}
+body .dashboard-shell .dashboard-content section:not(#_) > div.rounded-2xl.backdrop-blur-xl { background: var(--sf-card) !important; backdrop-filter: var(--sf-blur) !important; -webkit-backdrop-filter: var(--sf-blur) !important; }

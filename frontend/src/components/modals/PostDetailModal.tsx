@@ -427,12 +427,12 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
               <div className="pdm-section-meta">
                 {videoUrls.length > 0 && (
                   <Tag color="purple" className="pdm-tag-bold">
-                    🎥 {videoUrls.length} Video
+                    {videoUrls.length} Video
                   </Tag>
                 )}
                 {photoUrls.length > 0 && (
                   <Tag color="blue" className="pdm-tag-bold">
-                    🖼️ {photoUrls.length} Ảnh
+                    {photoUrls.length} Ảnh
                   </Tag>
                 )}
               </div>

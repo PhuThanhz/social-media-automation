@@ -144,7 +144,7 @@ const LicenseManager: React.FC = () => {
         },
       });
       if (res.data?.success) {
-        message.success(`🎉 Đã tạo key thành công: ${res.data.licenseKey}`);
+        message.success(`Đã tạo key thành công: ${res.data.licenseKey}`);
         navigator.clipboard.writeText(res.data.licenseKey);
         message.info('Đã tự động copy mã key vào bộ nhớ tạm để gửi cho khách!');
         setCreateModalOpen(false);
@@ -326,12 +326,12 @@ const LicenseManager: React.FC = () => {
       className: 'whitespace-nowrap',
       render: (_: any, r: LicenseItem) => {
         if (r.status === 'LOCKED') {
-          return <Tag color="error" icon={<StopOutlined />} className="px-2 py-0.5 text-xs font-semibold whitespace-nowrap">🔴 ĐÃ KHÓA (Kill-Switch)</Tag>;
+          return <Tag color="error" icon={<StopOutlined />} className="px-2 py-0.5 text-xs font-semibold whitespace-nowrap">ĐÃ KHÓA (Kill-Switch)</Tag>;
         }
         if (r.status === 'EXPIRED') {
           return <Tag color="default" className="px-2 py-0.5 text-xs whitespace-nowrap">⌛ Hết hạn</Tag>;
         }
-        return <Tag color="success" icon={<CheckCircleOutlined />} className="px-2 py-0.5 text-xs font-semibold whitespace-nowrap">🟢 Hoạt Động</Tag>;
+        return <Tag color="success" icon={<CheckCircleOutlined />} className="px-2 py-0.5 text-xs font-semibold whitespace-nowrap">Hoạt Động</Tag>;
       },
     },
     {
@@ -450,15 +450,15 @@ const LicenseManager: React.FC = () => {
             <SafetyCertificateOutlined />
           </div>
           <Title level={4} className="!text-white !mb-1">
-            Khu Vực Quản Trị Viên (Admin Master)
+            Dành cho quản trị viên
           </Title>
           <Text className="text-slate-400 text-xs block mb-6">
-            Trang này chỉ dành riêng cho bạn (Chủ phần mềm) để cấp key và khóa app khách từ xa. Khách hàng sử dụng sẽ không thể truy cập vào đây.
+            Nơi cấp key và khoá app khách từ xa. Khách hàng không vào được trang này.
           </Text>
 
           <form onSubmit={handleAdminLogin} className="space-y-4">
             <Input.Password
-              placeholder="Nhập Mật Khẩu Admin Secret..."
+              placeholder="Mật khẩu quản trị"
               value={adminPasswordInput}
               onChange={(e) => setAdminPasswordInput(e.target.value)}
               size="large"
@@ -466,7 +466,7 @@ const LicenseManager: React.FC = () => {
               autoFocus
             />
             <Button type="primary" htmlType="submit" size="large" block className="bg-amber-600 hover:bg-amber-500 font-bold border-none">
-              Mở Khóa Bảng Quản Trị
+              Mở khoá
             </Button>
           </form>
         </Card>
@@ -522,7 +522,7 @@ const LicenseManager: React.FC = () => {
           </Col>
           <Col xs={24} md={12} className="md:text-right">
             <Tag color="gold" className="text-xs px-3 py-1 font-semibold">
-              👑 Quyền Hạn: Admin Master (Chủ Sở Hữu Phần Mềm)
+              Quyền: chủ phần mềm
             </Tag>
             <div className="text-xs text-slate-400 mt-1">
               Bạn có toàn quyền tạo key, thu hồi quyền truy cập và khóa app từ xa bất kỳ lúc nào.
@@ -594,9 +594,9 @@ const LicenseManager: React.FC = () => {
               style={{ width: 140 }}
               options={[
                 { value: 'ALL', label: 'Tất cả' },
-                { value: 'ACTIVE', label: '🟢 Hoạt động' },
-                { value: 'LOCKED', label: '🔴 Đã khóa' },
-                { value: 'ONLINE', label: '⚡ Đang online' },
+                { value: 'ACTIVE', label: 'Hoạt động' },
+                { value: 'LOCKED', label: 'Đã khóa' },
+                { value: 'ONLINE', label: 'Đang online' },
               ]}
             />
           </Space>
@@ -613,7 +613,7 @@ const LicenseManager: React.FC = () => {
       </Card>
 
       {/* Nhật ký Audit Logs */}
-      <Card title={<span className="text-sm font-bold text-slate-200">📋 Nhật Ký Hoạt Động (Audit Logs)</span>} className="bg-slate-900/60 border-white/10">
+      <Card title={<span className="text-sm font-bold text-slate-200">Nhật Ký Hoạt Động (Audit Logs)</span>} className="bg-slate-900/60 border-white/10">
         <div className="max-h-56 overflow-y-auto space-y-2 font-mono text-xs pr-2">
           {logs.length === 0 ? (
             <div className="text-slate-500 text-center py-4">Chưa có nhật ký nào</div>

@@ -187,8 +187,8 @@ export default function ScheduleSettingsDrawer({ open, onClose }: { open: boolea
             <InputNumber min={1} max={60} value={gapMinutes} onChange={(v) => { setGapMinutes(typeof v === 'number' ? v : 1); change(); }} suffix="phút" style={{ width: 125 }} />
             <div className="flex items-center gap-1 flex-wrap">
               {[
-                { mins: 1, label: '⚡ 1p (2 Worker)' },
-                { mins: 2, label: '⚡ 2p (Nhanh)' },
+                { mins: 1, label: '1p (2 Worker)' },
+                { mins: 2, label: '2p (Nhanh)' },
                 { mins: 5, label: '5p' },
                 { mins: 10, label: '10p' },
                 { mins: 20, label: '20p (An toàn)' },
@@ -214,9 +214,9 @@ export default function ScheduleSettingsDrawer({ open, onClose }: { open: boolea
           </div>
           <span className="schedule-settings-help">
             {gapMinutes === 1 ? (
-              <span className="text-amber-300 font-semibold">⚡ Chế độ 2 Worker: Đăng song song liên tục, mỗi phút 2 bài.</span>
+              <span className="text-amber-300 font-semibold">Chế độ 2 Worker: Đăng song song liên tục, mỗi phút 2 bài.</span>
             ) : gapMinutes === 2 ? (
-              <span className="text-emerald-300 font-semibold">⚡ Chế độ nhanh: Đăng an toàn (~1 bài/phút).</span>
+              <span className="text-emerald-300 font-semibold">Chế độ nhanh: Đăng an toàn (~1 bài/phút).</span>
             ) : (
               <span>Giãn cách khuyến nghị: 20 phút khi đăng cùng 1 Page/Group; 1–2 phút khi chạy cụm 2 Worker chia đều các nhóm.</span>
             )}
@@ -267,7 +267,7 @@ export default function ScheduleSettingsDrawer({ open, onClose }: { open: boolea
             }}
           >
             <Button className="border-amber-500/50 text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer font-bold">
-              ⚡ Đăng nhanh 2 Worker (1p/bài)
+              Đăng nhanh 2 Worker (1p/bài)
             </Button>
           </Popconfirm>
 

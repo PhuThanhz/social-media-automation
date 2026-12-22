@@ -332,11 +332,11 @@ const PlaywrightPoster = () => {
     const raw: string = err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi cào nội dung bài viết!';
     if (/cookie.*(hết hạn|không hợp lệ|đăng xuất|checkpoint)|đăng nhập lại|redirect sang trang khác/i.test(raw)) {
       message.warning(
-        `🔒 Cookie Facebook đang dùng để cào bài đã hết hạn hoặc phiên đăng nhập bị đăng xuất. Vui lòng vào trang "Quản lý kết nối" cập nhật lại Cookie mới (c_user + xs).`,
+        `Cookie Facebook đang dùng để cào bài đã hết hạn hoặc phiên đăng nhập bị đăng xuất. Vui lòng vào trang "Quản lý kết nối" cập nhật lại Cookie mới (c_user + xs).`,
         10
       );
     } else if (raw.includes('đã bị xóa') || raw.includes('riêng tư') || raw.includes('không còn tồn tại')) {
-      message.warning(`⚠️ ${raw}`, 8);
+      message.warning(`${raw}`, 8);
     } else {
       message.error(raw, 6);
     }
@@ -1069,7 +1069,7 @@ const PlaywrightPoster = () => {
         localStorage.removeItem('toolzutter_prefill_playwright_urls');
         setBulkText((prev) => (prev ? `${prev}\n${prefill}` : prefill));
         setBulkModalVisible(true);
-        message.success('🎯 Đã nhận danh sách bài từ Săn Bài Viral! Mời bạn kiểm tra và hẹn giờ đăng.');
+        message.success('Đã nhận danh sách bài từ Săn Bài Viral! Mời bạn kiểm tra và hẹn giờ đăng.');
       }
     } catch {}
   }, []);
@@ -1314,7 +1314,7 @@ const PlaywrightPoster = () => {
       await Promise.all(changed.map(([socialAccountId, value]) =>
         setTargetMutation.mutateAsync({ socialAccountId: Number(socialAccountId), targetCount: value })
       ));
-      message.success('🎯 Đã lưu KPI hôm nay!');
+      message.success('Đã lưu KPI hôm nay!');
       queryClient.invalidateQueries({ queryKey: ['postTargets'] });
       setKpiModalOpen(false);
     } catch {
@@ -1739,7 +1739,7 @@ const PlaywrightPoster = () => {
     setMultiSelectedTargets(vals);
     setDistributionStrategy('ROUND_ROBIN');
     setGroupDistributionMode('PAGE_PER_GROUP');
-    message.success(`⚡ Đã bật chia đều bài cho 2 Via chính: ${names} (Chạy song song siêu tốc)!`);
+    message.success(`Đã bật chia đều bài cho 2 Via chính: ${names} (Chạy song song siêu tốc)!`);
   }, [twoMainVias, twoMainViasDisplayNames, form, message]);
 
   const handleQuickSelectAllVias = useCallback(() => {
@@ -1753,7 +1753,7 @@ const PlaywrightPoster = () => {
     setMultiSelectedTargets(vals);
     setDistributionStrategy('ROUND_ROBIN');
     setGroupDistributionMode('PAGE_PER_GROUP');
-    message.success(`👥 Đã chọn chia đều bài cho tất cả ${validPersonalVias.length} Via cá nhân!`);
+    message.success(`Đã chọn chia đều bài cho tất cả ${validPersonalVias.length} Via cá nhân!`);
   }, [validPersonalVias, form, message]);
 
   const handleQuickSelectAllPages = useCallback(() => {
@@ -1767,7 +1767,7 @@ const PlaywrightPoster = () => {
     setMultiSelectedTargets(vals);
     setDistributionStrategy('ROUND_ROBIN');
     setGroupDistributionMode('PAGE_PER_GROUP');
-    message.success(`📄 Đã chọn chia đều bài cho tất cả ${playwrightAccounts.length} Fanpage!`);
+    message.success(`Đã chọn chia đều bài cho tất cả ${playwrightAccounts.length} Fanpage!`);
   }, [playwrightAccounts, form, message]);
 
   // Danh sách các Page đang được chọn mà có từ 2 Via trở lên cùng quản lý (Co-admin)
@@ -1817,7 +1817,7 @@ const PlaywrightPoster = () => {
     setMultiSelectedTargets(result);
     setDistributionStrategy('ROUND_ROBIN');
     setGroupDistributionMode('PAGE_PER_GROUP');
-    message.success('⚡ Đã bật chia đều qua cả 2 Via để 2 Worker chạy song song chống spam!');
+    message.success('Đã bật chia đều qua cả 2 Via để 2 Worker chạy song song chống spam!');
   }, [activeSelectedFanpageIds, selectedCoAdminPageNames, playwrightAccounts, form, message]);
 
   const handleResetToSingleTarget = useCallback(() => {
@@ -2272,7 +2272,7 @@ const PlaywrightPoster = () => {
         setBulkModalVisible(true);
       }
       message.destroy();
-      message.info(`🎯 Đang lên bài bù KPI cho nhóm "${groupName || targetGroupId}"${missing ? ` (còn thiếu ${missing} bài hôm nay)` : ''}`, 6);
+      message.info(`Đang lên bài bù KPI cho nhóm "${groupName || targetGroupId}"${missing ? ` (còn thiếu ${missing} bài hôm nay)` : ''}`, 6);
       setSearchParams({}, { replace: true });
     } else if (targetFanpageId) {
       if (mode) setPostMode(mode);
@@ -2285,7 +2285,7 @@ const PlaywrightPoster = () => {
         setBulkModalVisible(true);
       }
       message.destroy();
-      message.info(`🎯 Đang lên bài bù KPI cho Fanpage "${groupName || targetFanpageId}"${missing ? ` (còn thiếu ${missing} bài hôm nay)` : ''}`, 6);
+      message.info(`Đang lên bài bù KPI cho Fanpage "${groupName || targetFanpageId}"${missing ? ` (còn thiếu ${missing} bài hôm nay)` : ''}`, 6);
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, form, playwrightAccounts, setSearchParams, message]);
@@ -3015,7 +3015,7 @@ const PlaywrightPoster = () => {
   const handleBulkPublishNow = async () => {
     if (selectedRowKeys.length === 0) return;
     setIsBulkProcessing(true);
-    message.loading(`🚀 Đang kích hoạt xuất bản ${selectedRowKeys.length} bài viết...`, 0);
+    message.loading(`Đang kích hoạt xuất bản ${selectedRowKeys.length} bài viết...`, 0);
     let count = 0;
     for (const key of selectedRowKeys) {
       try {
@@ -3026,7 +3026,7 @@ const PlaywrightPoster = () => {
       }
     }
     message.destroy();
-    message.success(`🚀 Đã kích hoạt đăng thành công ${count}/${selectedRowKeys.length} bài viết!`);
+    message.success(`Đã kích hoạt đăng thành công ${count}/${selectedRowKeys.length} bài viết!`);
     setSelectedRowKeys([]);
     setIsBulkProcessing(false);
     queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
@@ -3080,7 +3080,7 @@ const PlaywrightPoster = () => {
         const body = ids && ids.length > 0 ? { ids: ids.map((k) => Number(k)) } : {};
         const res = await api.post('/queue/spread-groups', body);
         const finish = res.data?.estimatedFinishAt ? dayjs(res.data.estimatedFinishAt).format('HH:mm DD/MM') : '';
-        message.success(`🎯 Đã rải đều ${res.data?.updated ?? 0} bài cho ${res.data?.groupCount ?? 0} nhóm${finish ? `, dự kiến xong lúc ${finish}` : ''}.`, 5);
+        message.success(`Đã rải đều ${res.data?.updated ?? 0} bài cho ${res.data?.groupCount ?? 0} nhóm${finish ? `, dự kiến xong lúc ${finish}` : ''}.`, 5);
         setSelectedRowKeys([]);
         queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
         queryClient.invalidateQueries({ queryKey: POSTING_WINDOW_QUERY_KEY });
@@ -3095,7 +3095,7 @@ const PlaywrightPoster = () => {
       return;
     }
     modal.confirm({
-      title: '🎯 Rải đều bài của toàn bộ các nhóm cả ngày?',
+      title: 'Rải đều bài của toàn bộ các nhóm cả ngày?',
       content: 'Hệ thống sẽ gom các bài theo từng nhóm, tự động xếp xen kẽ so le xoay vòng và giãn cách đều đặn suốt cả ngày, không bị dồn cục vào 1 khung giờ.',
       okText: 'Rải đều',
       cancelText: 'Hủy',
@@ -3110,7 +3110,7 @@ const PlaywrightPoster = () => {
     try {
       const numericIds = selectedRowKeys.map((k) => Number(k)).filter((n) => !isNaN(n));
       await api.post('/queue/batch-delete', { ids: numericIds });
-      message.success(`🗑️ Đã xóa thành công ${numericIds.length} bài viết!`);
+      message.success(`Đã xóa thành công ${numericIds.length} bài viết!`);
       setSelectedRowKeys([]);
     } catch (e: any) {
       message.error('Không thể xóa bài viết: ' + (e.message || 'Lỗi hệ thống'));
@@ -3281,7 +3281,7 @@ const PlaywrightPoster = () => {
       message.success(`Đã tải lên thành công ${rawFiles.length} tệp!`);
     } catch (err: any) {
       if (err?.response?.status === 413) {
-        message.error('❌ Tệp quá lớn (vượt quá giới hạn server). Vui lòng chọn ảnh/video nhỏ hơn 100MB.');
+        message.error('Tệp quá lớn (vượt quá giới hạn server). Vui lòng chọn ảnh/video nhỏ hơn 100MB.');
       } else {
         message.error(err?.response?.data?.message || err?.message || 'Lỗi khi tải tệp lên');
       }
@@ -3322,7 +3322,7 @@ const PlaywrightPoster = () => {
     const files = extractMediaFilesFromClipboard(e);
     if (files.length > 0) {
       await handleUploadMedia(itemId, files);
-      message.success(`📋 Đã tự động nhận diện và tải lên ${files.length} ảnh/video từ bộ nhớ tạm!`);
+      message.success(`Đã tự động nhận diện và tải lên ${files.length} ảnh/video từ bộ nhớ tạm!`);
       const pastedText = e.clipboardData.getData('text');
       if (!pastedText || !pastedText.trim() || pastedText.startsWith('data:image/') || pastedText.includes('blob:http')) {
         e.preventDefault();
@@ -3334,7 +3334,7 @@ const PlaywrightPoster = () => {
   const handlePasteFromClipboardButton = async (itemId: string) => {
     try {
       if (!navigator.clipboard || !navigator.clipboard.read) {
-        message.info('💡 Bạn hãy bấm tổ hợp phím Ctrl+V (hoặc Cmd+V) khi đang ở ô soạn thảo hoặc ô Media để dán ảnh!');
+        message.info('Bạn hãy bấm tổ hợp phím Ctrl+V (hoặc Cmd+V) khi đang ở ô soạn thảo hoặc ô Media để dán ảnh!');
         return;
       }
       const items = await navigator.clipboard.read();
@@ -3351,12 +3351,12 @@ const PlaywrightPoster = () => {
       }
       if (mediaFiles.length > 0) {
         await handleUploadMedia(itemId, mediaFiles);
-        message.success(`📋 Đã tải lên thành công ${mediaFiles.length} ảnh từ bộ nhớ tạm!`);
+        message.success(`Đã tải lên thành công ${mediaFiles.length} ảnh từ bộ nhớ tạm!`);
       } else {
         message.warning('Không tìm thấy hình ảnh nào trong bộ nhớ tạm. Hãy Copy / Chụp ảnh trước rồi bấm dán hoặc bấm Ctrl+V!');
       }
     } catch (err: any) {
-      message.info('💡 Bạn hãy bấm tổ hợp phím Ctrl+V (hoặc Cmd+V) khi đang mở bài viết để dán ảnh trực tiếp!');
+      message.info('Bạn hãy bấm tổ hợp phím Ctrl+V (hoặc Cmd+V) khi đang mở bài viết để dán ảnh trực tiếp!');
     }
   };
 
@@ -3559,24 +3559,24 @@ const PlaywrightPoster = () => {
   // Bật/tắt "Không cmt" hàng loạt cho TOÀN BỘ danh sách hiện tại, thay vì phải tick từng dòng một
   const applyDisableAllComments = () => {
     setLinkItems((prev) => prev.map((item) => ({ ...item, skipComment: true })));
-    message.success(`🚫 Đã tắt bình luận cho toàn bộ ${linkItems.length} bài viết!`);
+    message.success(`Đã tắt bình luận cho toàn bộ ${linkItems.length} bài viết!`);
   };
 
   const applyEnableAllComments = () => {
     setLinkItems((prev) => prev.map((item) => ({ ...item, skipComment: false })));
-    message.success(`💬 Đã bật lại bình luận tự động cho toàn bộ ${linkItems.length} bài viết!`);
+    message.success(`Đã bật lại bình luận tự động cho toàn bộ ${linkItems.length} bài viết!`);
   };
 
   // Bật/tắt hàng loạt "Bình luận trong Nhóm" — mặc định TẮT cho từng bài, dùng nút này để mở/tắt
   // đồng loạt cho cả danh sách thay vì phải tick từng dòng một.
   const applyEnableAllGroupComments = () => {
     setLinkItems((prev) => prev.map((item) => ({ ...item, groupCommentEnabled: true })));
-    message.success(`💬 Đã bật bình luận trong Nhóm cho toàn bộ ${linkItems.length} bài viết!`);
+    message.success(`Đã bật bình luận trong Nhóm cho toàn bộ ${linkItems.length} bài viết!`);
   };
 
   const applyDisableAllGroupComments = () => {
     setLinkItems((prev) => prev.map((item) => ({ ...item, groupCommentEnabled: false })));
-    message.success(`🚫 Đã tắt bình luận trong Nhóm cho toàn bộ ${linkItems.length} bài viết!`);
+    message.success(`Đã tắt bình luận trong Nhóm cho toàn bộ ${linkItems.length} bài viết!`);
   };
 
   // Xử lý khi dán nhiều link từ Drawer (tự động loại bỏ link trùng lặp trong đợt dán và trùng với Lịch sử)
@@ -3593,7 +3593,7 @@ const PlaywrightPoster = () => {
     const filteredUrls = bulkPasteSummary.finalUrls;
 
     if (filteredUrls.length === 0) {
-      message.warning(`⚠️ Tất cả ${rawUrls.length} link bạn dán đều bị trùng lặp! Bật "Giữ link đã đăng" hoặc dán link mới.`);
+      message.warning(`Tất cả ${rawUrls.length} link bạn dán đều bị trùng lặp! Bật "Giữ link đã đăng" hoặc dán link mới.`);
       return;
     }
 
@@ -3746,7 +3746,7 @@ const PlaywrightPoster = () => {
       }, 50);
     }
 
-    message.success(`⚡ Đã tạo thành công ${newItems.length} bài tự soạn kèm ảnh!`);
+    message.success(`Đã tạo thành công ${newItems.length} bài tự soạn kèm ảnh!`);
 
     if (andOpenSwipe) {
       setTimeout(() => {
@@ -4076,7 +4076,7 @@ const PlaywrightPoster = () => {
       notifySkippedDuplicates(data);
       const cachedCount = data?.cachedUrls?.length || 0;
       if (cachedCount > 0) {
-        message.info(`♻️ ${cachedCount} link dùng lại kết quả cào gần đây (chưa tới 6h trước) thay vì cào lại từ đầu. Tick "Cào lại từ đầu" nếu bài gốc vừa thay đổi.`, 6);
+        message.info(`${cachedCount} link dùng lại kết quả cào gần đây (chưa tới 6h trước) thay vì cào lại từ đầu. Tick "Cào lại từ đầu" nếu bài gốc vừa thay đổi.`, 6);
       }
       setIsPosting(false);
       setProgressPercent(0);
@@ -4286,7 +4286,7 @@ const PlaywrightPoster = () => {
       return response.data;
     },
     onSuccess: () => {
-      message.success('🗓️ Đã đổi giờ đăng thành công!');
+      message.success('Đã đổi giờ đăng thành công!');
       queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
       queryClient.invalidateQueries({ queryKey: ['postTargets'] });
       queryClient.invalidateQueries({ queryKey: POSTING_WINDOW_QUERY_KEY });
@@ -4306,7 +4306,7 @@ const PlaywrightPoster = () => {
       return response.data;
     },
     onSuccess: () => {
-      message.success('🚀 Đã đăng bài ngay lập tức!');
+      message.success('Đã đăng bài ngay lập tức!');
       queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
       queryClient.invalidateQueries({ queryKey: ['postTargets'] });
       queryClient.invalidateQueries({ queryKey: POSTING_WINDOW_QUERY_KEY });
@@ -4327,7 +4327,7 @@ const PlaywrightPoster = () => {
       return response.data;
     },
     onSuccess: () => {
-      message.success('🚀 Đã kích hoạt đăng lại bài viết thành công!');
+      message.success('Đã kích hoạt đăng lại bài viết thành công!');
       setRepostingId(null);
       queryClient.invalidateQueries({ queryKey: ['postQueuePlaywright'] });
       queryClient.invalidateQueries({ queryKey: ['postTargets'] });
@@ -4386,9 +4386,9 @@ const PlaywrightPoster = () => {
       if (result.total === 0) {
         message.info('Bài này không còn Group lỗi để thử lại.');
       } else if (result.success) {
-        message.success(`✅ Đã thử lại thành công ${result.succeeded}/${result.total} Group, không đăng lại Page.`);
+        message.success(`Đã thử lại thành công ${result.succeeded}/${result.total} Group, không đăng lại Page.`);
       } else {
-        message.warning(`⚠️ Đã thử lại ${result.total} Group: thành công ${result.succeeded}, còn lỗi ${result.failed}.`);
+        message.warning(`Đã thử lại ${result.total} Group: thành công ${result.succeeded}, còn lỗi ${result.failed}.`);
       }
       setGroupRetryProgress({
         total: result.total,
@@ -5455,7 +5455,7 @@ const PlaywrightPoster = () => {
                 rel="noreferrer"
                 className="text-xs text-cyan-300 hover:text-cyan-200 font-bold flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-700 px-3 py-1 rounded-lg border border-slate-700 transition-colors"
               >
-                <span>🔗 Mở ảnh gốc trong tab mới</span>
+                <span>Mở ảnh gốc trong tab mới</span>
                 <LinkOutlined className="text-xs" />
               </a>
             )}
@@ -6113,11 +6113,11 @@ const PlaywrightPoster = () => {
               onChange={(val) => setNewChannelCategory(val)}
               className="w-full text-xs"
               options={[
-                { label: '🏠 Bất Động Sản', value: 'bds' },
-                { label: '💻 Công Nghệ & AI', value: 'tech' },
-                { label: '📈 Tài Chính & Kinh Tế', value: 'finance' },
-                { label: '🏥 Sức Khỏe & Đời Sống', value: 'health' },
-                { label: '🌐 Lĩnh vực Khác / Tùy chỉnh', value: 'other' },
+                { label: 'Bất Động Sản', value: 'bds' },
+                { label: 'Công Nghệ & AI', value: 'tech' },
+                { label: 'Tài Chính & Kinh Tế', value: 'finance' },
+                { label: 'Sức Khỏe & Đời Sống', value: 'health' },
+                { label: 'Lĩnh vực Khác / Tùy chỉnh', value: 'other' },
               ]}
             />
           </div>

@@ -2178,8 +2178,8 @@ export default function ViralHunter() {
               </div>
 
               {/* Hàng nhập liệu chính + Nút Cào bài đồng bộ */}
-              <div className="flex flex-col md:flex-row items-stretch gap-2.5">
-                <div className="flex-1 relative">
+              <div className="vh-target-row">
+                <div className="vh-target-url">
                   <Input
                     size="large"
                                         onPressEnter={() => handleScanTargetSource()}
@@ -2193,7 +2193,7 @@ export default function ViralHunter() {
                   />
                 </div>
 
-                <div className="w-full md:w-56">
+                <div className="vh-target-name">
                   <Input
                     size="large"
                     placeholder="Tên gợi nhớ (tùy chọn)..."
@@ -2520,8 +2520,11 @@ export default function ViralHunter() {
 
             <div className="flex flex-col md:flex-row items-stretch gap-2.5">
               {/* Chọn nền tảng */}
-              <div className="shrink-0 flex items-center p-1 rounded-xl bg-slate-900/80 border border-slate-800 gap-1">
-                {[
+              <Segmented
+                className="shrink-0"
+                value={platformFilter}
+                onChange={(v) => setPlatformFilter(v as any)}
+                options={[
                   { label: 'Tất cả', value: 'ALL' },
                   { label: 'Báo', value: 'NEWS' },
                   { label: 'Facebook', value: 'FACEBOOK' },
@@ -2529,21 +2532,8 @@ export default function ViralHunter() {
                   { label: 'YouTube', value: 'YOUTUBE' },
                   { label: 'Reddit', value: 'REDDIT' },
                   { label: 'TikTok', value: 'TIKTOK' },
-                ].map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    onClick={() => setPlatformFilter(item.value as any)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                      platformFilter === item.value
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+                ]}
+              />
 
               {/* Ô Nhập Keyword Chính */}
               <div className="flex-1 relative">
@@ -3212,19 +3202,19 @@ export default function ViralHunter() {
 
       {/* Empty State khi chưa có bài trong mode HUNT_POSTS hoặc TARGET_SOURCES */}
       {(hunterMode === 'HUNT_POSTS' || hunterMode === 'TARGET_SOURCES') && filteredPosts.length === 0 && !loading && (
-        <div className="group-hunter-empty mt-6">
+        <div className="group-hunter-empty vh-empty mt-6">
           <div className="group-hunter-empty-icon">
             {hunterMode === 'TARGET_SOURCES' ? <AimOutlined /> : <SearchOutlined />}
           </div>
           <h4>
             {hunterMode === 'TARGET_SOURCES'
-              ? 'Chưa có bài viết nào được cào từ nguồn mục tiêu'
-              : 'Chưa có bài viết nào được quét'}
+              ? 'Chưa có bài nào từ nguồn này'
+              : 'Chưa có bài nào'}
           </h4>
           <p>
             {hunterMode === 'TARGET_SOURCES'
-              ? 'Dán link Facebook Group hoặc Fanpage mục tiêu ở trên và bấm "Bắt Đầu Cào Bài Mới Nhất"!'
-              : 'Chọn 1 Group ở chế độ "Tìm Group / Cộng Đồng Hay" hoặc nhập từ khoá ở trên và bấm Săn Bài Viral!'}
+              ? 'Dán link group hoặc fanpage ở trên rồi bấm Cào bài.'
+              : 'Nhập từ khoá ở trên rồi bấm Săn bài, hoặc chọn một nhóm bên tab Tìm nguồn mới.'}
           </p>
           <div className="mt-4">
             <Button

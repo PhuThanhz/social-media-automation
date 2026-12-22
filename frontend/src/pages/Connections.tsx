@@ -1232,7 +1232,7 @@ const Connections = () => {
                   }}
                   className="text-xs"
                 >
-                  📋 Dán tự động điền các ô
+                  Dán tự động điền các ô
                 </Button>
               </div>
 
@@ -1305,7 +1305,7 @@ const Connections = () => {
                 items={[
                   {
                     key: 'extra',
-                    label: <span className="text-xs text-slate-300 font-semibold">⚙️ Thông số phụ (locale, vpd, dpr, khác...)</span>,
+                    label: <span className="text-xs text-slate-300 font-semibold">Thông số phụ (locale, vpd, dpr, khác...)</span>,
                     children: (
                       <div className="grid grid-cols-2 gap-2 pt-1">
                         <Form.Item name="locale" label={<span className="text-xs text-slate-400">locale</span>} className="!mb-1">
@@ -1474,7 +1474,7 @@ const Connections = () => {
                     label={<span className="font-medium text-slate-300">{accountIdLabel}</span>}
                     extra={!isThreads && !isTikTok && (
                       <span className="text-xs text-slate-500">
-                        💡 Hỗ trợ dán thẳng link Fanpage (vd: <code>https://facebook.com/...</code>) hoặc Page ID dạng số.
+                        Hỗ trợ dán thẳng link Fanpage (vd: <code>https://facebook.com/...</code>) hoặc Page ID dạng số.
                       </span>
                     )}
                     rules={[{ required: true, message: `Vui lòng nhập ${accountIdLabel}!` }]}
@@ -1518,7 +1518,7 @@ const Connections = () => {
                           <Form.Item
                             name="postingIdentityAccountId"
                             label={<span className="font-medium text-slate-300">Gắn vào Via cá nhân sở hữu</span>}
-                            extra={<span className="text-xs text-slate-400">💡 Chọn Via có sẵn để tự động kế thừa Cookie, khi Via đổi cookie thì Page này cũng tự cập nhật.</span>}
+                            extra={<span className="text-xs text-slate-400">Chọn Via có sẵn để tự động kế thừa Cookie, khi Via đổi cookie thì Page này cũng tự cập nhật.</span>}
                           >
                             <Select
                               placeholder="Chọn Via sở hữu..."
@@ -2264,7 +2264,7 @@ const Connections = () => {
             <ol className="text-[13px] text-slate-200 space-y-1.5 pl-6 m-0 list-decimal">
               <li>Mở bất kỳ Chrome Profile nào bạn đang đăng nhập Facebook.</li>
               <li>Bấm vào icon <b>ToolZutter (⚡)</b> trên thanh công cụ của Chrome.</li>
-              <li>Chuyển sang tab <b>🔑 Cookie FB</b>.</li>
+              <li>Chuyển sang tab <b>Cookie FB</b>.</li>
               <li>Bấm nút <b>"⚡ Đồng Bộ Nick Này Sang ToolZutter (1-Chạm)"</b>.</li>
             </ol>
             <div className="p-2 rounded-lg bg-emerald-950/40 border border-emerald-800/50 text-xs text-emerald-300 flex items-center gap-2 mt-2">

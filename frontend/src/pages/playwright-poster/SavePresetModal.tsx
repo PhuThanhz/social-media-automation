@@ -47,7 +47,7 @@ function SavePresetModal({
       <div className="py-3 space-y-3.5">
         <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300 leading-relaxed space-y-1.5">
           <div className="font-semibold text-slate-100 flex items-center gap-1.5">
-            <span>🎯 Cấu hình được lưu trong Combo này:</span>
+            <span>Cấu hình được lưu trong Combo này:</span>
           </div>
           <div className="flex items-center justify-between text-xs text-slate-300">
             <span>Nhóm nhận bài:</span>

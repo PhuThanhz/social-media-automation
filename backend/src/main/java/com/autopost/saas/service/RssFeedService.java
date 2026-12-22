@@ -325,7 +325,7 @@ public class RssFeedService {
             Map.entry("lsquo", "‘"), Map.entry("rsquo", "’"), Map.entry("ldquo", "“"), Map.entry("rdquo", "”"));
     private static final Pattern ENTITY = Pattern.compile("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);");
 
-    private static String unescape(String s) {
+    static String unescape(String s) {
         Matcher m = ENTITY.matcher(s);
         StringBuilder sb = new StringBuilder();
         while (m.find()) {

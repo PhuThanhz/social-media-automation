@@ -150,7 +150,7 @@ function DiagnosticsDrawer({
                 }}
                 className="font-bold shadow"
               >
-                🔑 Cập nhật Cookie ngay
+                Cập nhật Cookie ngay
               </Button>
             )}
 
@@ -161,7 +161,7 @@ function DiagnosticsDrawer({
                 onClick={() => navigate('/dashboard/connections?tab=groups')}
                 className="!bg-emerald-600 hover:!bg-emerald-500 font-bold shadow"
               >
-                👥 Mở Quản lý Nhóm để Xin vào nhóm
+                Mở Quản lý Nhóm để Xin vào nhóm
               </Button>
             )}
 
@@ -172,7 +172,7 @@ function DiagnosticsDrawer({
               onClick={handleRetryPost}
               className="!bg-gradient-to-r !from-sky-500 !to-indigo-600 font-bold shadow"
             >
-              🚀 Thử đăng lại ngay
+              Thử đăng lại ngay
             </Button>
 
             <Button

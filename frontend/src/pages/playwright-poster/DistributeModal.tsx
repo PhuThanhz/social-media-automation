@@ -43,7 +43,7 @@ function DistributeModal({
       open={distributeModalOpen}
       onCancel={() => setDistributeModalOpen(false)}
       onOk={applyEqualDistributionToPosts}
-      okText={`⚡ Áp dụng chia đều cho ${linkItems.length} bài`}
+      okText={`Áp dụng chia đều cho ${linkItems.length} bài`}
       cancelText="Hủy"
       okButtonProps={{
         className: '!bg-emerald-600 hover:!bg-emerald-500 font-bold border-none shadow-sm h-10 px-5 text-sm rounded-xl',

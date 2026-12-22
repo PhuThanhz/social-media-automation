@@ -104,7 +104,7 @@
 
 .graph-api-preview span,
 .graph-api-preview b { display: block; }
-.graph-api-preview span { margin-bottom: 4px; color: rgba(235, 235, 245, 0.5); font-size: 11px; }
+.graph-api-preview span { margin-bottom: 4px; color: rgba(235, 235, 245, 0.5); font-size: 12px; }
 .graph-api-preview b { overflow: hidden; color: #fff; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 
 .graph-api-progress { margin: 0 0 14px; }
@@ -151,7 +151,7 @@
 .graph-api-page-copy b,
 .graph-api-page-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .graph-api-page-copy b { margin-bottom: 3px; color: #f7f8fb; font-size: 13px; }
-.graph-api-page-copy small { color: rgba(235, 235, 245, 0.48); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; }
+.graph-api-page-copy small { color: rgba(235, 235, 245, 0.48); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; }
 .graph-api-selected-icon { color: #69a8ff; font-size: 17px; }
 
 .graph-api-history-head { align-items: flex-start; margin-bottom: 8px; }
@@ -237,9 +237,9 @@
   border-color: rgba(56, 189, 248, 0.65);
   background: rgba(14, 116, 144, 0.28);
 }
-.graph-api-upcoming-pill span { color: rgba(186, 230, 253, 0.8); font-size: 11px; }
+.graph-api-upcoming-pill span { color: rgba(186, 230, 253, 0.8); font-size: 12px; }
 .graph-api-upcoming-pill b { color: #f0f9ff; font-size: 13px; }
-.graph-api-upcoming-pill small { color: rgba(148, 163, 184, 0.95); font-size: 11px; }
+.graph-api-upcoming-pill small { color: rgba(148, 163, 184, 0.95); font-size: 12px; }
 .graph-api-autocontinue { gap: 6px; }
 .graph-api-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
 .graph-api-autocontinue .ant-checkbox-wrapper { color: rgba(235, 235, 245, 0.88); font-size: 13px; }
@@ -248,7 +248,7 @@
   display: inline-block;
   margin-top: 2px;
   color: #38bdf8;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 .graph-api-page-queue:hover { text-decoration: underline; }
@@ -307,7 +307,7 @@
   height: 22px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.08);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
 }
 .graph-link-error { margin: 0; color: #ff9c9c; font-size: 12px; line-height: 1.5; }
@@ -336,7 +336,7 @@
   border-radius: 5px;
   color: #fff;
   background: rgba(0, 0, 0, 0.7);
-  font-size: 10px;
+  font-size: 12px;
   cursor: pointer;
 }
 .graph-link-thumb button:disabled { cursor: not-allowed; opacity: 0.5; }
@@ -356,4 +356,4 @@
 .graph-api-failures li { display: grid; gap: 2px; }
 .graph-api-failures b { color: #fff; font-weight: 650; }
 .graph-api-failures span { color: #ff9c9c; }
-.graph-api-history-preview small { display: block; margin-top: 2px; color: #ff9c9c; font-size: 11px; white-space: normal; }
+.graph-api-history-preview small { display: block; margin-top: 2px; color: #ff9c9c; font-size: 12px; white-space: normal; }

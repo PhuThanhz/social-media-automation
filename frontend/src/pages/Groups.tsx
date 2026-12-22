@@ -693,7 +693,7 @@ const Groups = () => {
                   label: (
                     <Flex align="center" gap={6} className="px-2 py-1">
                       <SafetyCertificateOutlined className="text-blue-400" />
-                      <span className="font-semibold text-xs">📋 Nhập Từng Ô Phân Tầng (Khuyên dùng)</span>
+                      <span className="font-semibold text-xs">Nhập Từng Ô Phân Tầng (Khuyên dùng)</span>
                     </Flex>
                   ),
                 },
@@ -702,7 +702,7 @@ const Groups = () => {
                   label: (
                     <Flex align="center" gap={6} className="px-2 py-1">
                       <ThunderboltOutlined className="text-amber-400" />
-                      <span className="font-semibold text-xs">⚡ Dán Nhanh Hàng Loạt (Từ Excel)</span>
+                      <span className="font-semibold text-xs">Dán Nhanh Hàng Loạt (Từ Excel)</span>
                     </Flex>
                   ),
                 },
@@ -752,7 +752,7 @@ const Groups = () => {
                   />
                 </Form.Item>
                 <div className="text-xs text-slate-300">
-                  💡 Tên hiển thị để bạn dễ dàng nhận biết khi chọn nơi đăng bài và xem báo cáo.
+                  Tên hiển thị để bạn dễ dàng nhận biết khi chọn nơi đăng bài và xem báo cáo.
                 </div>
               </div>
 
@@ -772,7 +772,7 @@ const Groups = () => {
                   />
                 </Form.Item>
                 <div className="text-xs text-slate-300">
-                  🎯 Giúp bot Playwright điều hướng trực tiếp vào đúng nhóm 100%, không bị nhầm lẫn giữa các nhóm trùng tên.
+                  Giúp bot Playwright điều hướng trực tiếp vào đúng nhóm 100%, không bị nhầm lẫn giữa các nhóm trùng tên.
                 </div>
               </div>
 
@@ -794,7 +794,7 @@ const Groups = () => {
                   />
                 </Form.Item>
                 <div className="text-xs text-slate-300">
-                  🛡️ Khi đăng bài vào nhóm này mà bị kiểm duyệt hoặc bị kick, hệ thống sẽ tự động đổi bài sang nhóm dự phòng này.
+                  Khi đăng bài vào nhóm này mà bị kiểm duyệt hoặc bị kick, hệ thống sẽ tự động đổi bài sang nhóm dự phòng này.
                 </div>
               </div>
 
@@ -811,9 +811,9 @@ const Groups = () => {
                   {structuredPageName.trim() && structuredPlatformAccountId.trim() ? (
                     <Tag color="success" className="font-semibold m-0">🟢 100% HOÀN HẢO (ĐÃ ĐỦ)</Tag>
                   ) : structuredPageName.trim() ? (
-                    <Tag color="warning" className="font-semibold m-0">🟡 ĐỦ CƠ BẢN (NÊN THÊM LINK/ID)</Tag>
+                    <Tag color="warning" className="font-semibold m-0">ĐỦ CƠ BẢN (NÊN THÊM LINK/ID)</Tag>
                   ) : (
-                    <Tag color="default" className="m-0">⚪ CHƯA NHẬP THÔNG TIN</Tag>
+                    <Tag color="default" className="m-0">CHƯA NHẬP THÔNG TIN</Tag>
                   )}
                 </div>
                 <div className="text-xs text-slate-200 leading-relaxed">
@@ -888,7 +888,7 @@ const Groups = () => {
                 <div className="rounded-xl border border-slate-700/80 bg-slate-900/80 overflow-hidden">
                   <div className="px-3 py-2 bg-slate-800/60 border-b border-slate-700/80 flex items-center justify-between text-[13px]">
                     <span className="font-semibold text-slate-100">
-                      👀 Xem trước kết quả bóc tách ({parsedBulkList.length} nhóm):
+                      Xem trước kết quả bóc tách ({parsedBulkList.length} nhóm):
                     </span>
                     <Tag color="cyan" className="m-0 !text-xs">Tự động phân tầng</Tag>
                   </div>
@@ -903,11 +903,11 @@ const Groups = () => {
                         </div>
                         <div>
                           {item.isFull ? (
-                            <Tag color="success" className="m-0 !text-xs">✅ Đủ Tên & ID</Tag>
+                            <Tag color="success" className="m-0 !text-xs">Đủ Tên & ID</Tag>
                           ) : item.hasIdOnly ? (
-                            <Tag color="processing" className="m-0 !text-xs">⚠️ Đã có Link/ID</Tag>
+                            <Tag color="processing" className="m-0 !text-xs">Đã có Link/ID</Tag>
                           ) : (
-                            <Tag color="warning" className="m-0 !text-xs">⚠️ Chỉ có tên</Tag>
+                            <Tag color="warning" className="m-0 !text-xs">Chỉ có tên</Tag>
                           )}
                         </div>
                       </div>

@@ -138,7 +138,7 @@ function ReassignNickModal({
 
           {reassignSelectedNicks.length > 0 && (
             <div className="text-xs text-purple-200 bg-purple-500/10 border border-purple-500/20 rounded-xl p-3">
-              💡 {reassignSelectedNicks.length === 1 ? (
+              {reassignSelectedNicks.length === 1 ? (
                 <span>Toàn bộ <b>{selectedRowKeys.length} bài</b> sẽ được chuyển sang nick đã chọn.</span>
               ) : (
                 <span>

@@ -310,12 +310,12 @@ export default function ExportPendingLinksModal({
         <div className="text-xs space-y-0.5 max-w-[150px]">
           {record.targetGroupNames ? (
             <div className="truncate text-slate-300" title={record.targetGroupNames}>
-              👥 {record.targetGroupNames}
+              {record.targetGroupNames}
             </div>
           ) : null}
           {record.targetFanpageId ? (
             <div className="truncate text-slate-400 text-[11px]" title={record.targetFanpageId}>
-              📄 {record.targetFanpageId}
+              {record.targetFanpageId}
             </div>
           ) : null}
         </div>
@@ -513,7 +513,7 @@ export default function ExportPendingLinksModal({
               }`}
             >
               <VideoCameraOutlined />
-              <span>🎬 Video ({mediaCounts.video})</span>
+              <span>Video ({mediaCounts.video})</span>
             </button>
 
             <button
@@ -526,7 +526,7 @@ export default function ExportPendingLinksModal({
               }`}
             >
               <PictureOutlined />
-              <span>🖼️ Ảnh ({mediaCounts.image})</span>
+              <span>Ảnh ({mediaCounts.image})</span>
             </button>
 
             <button
@@ -539,7 +539,7 @@ export default function ExportPendingLinksModal({
               }`}
             >
               <FileTextOutlined />
-              <span>📝 Text ({mediaCounts.text})</span>
+              <span>Text ({mediaCounts.text})</span>
             </button>
           </div>
 
