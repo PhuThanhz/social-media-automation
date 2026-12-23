@@ -28,4 +28,10 @@ public interface SocialAccountRepository extends JpaRepository<SocialAccount, Lo
     /** Tên đang lưu trong DB (không lấy từ bản ghi đang sửa trong bộ nhớ). */
     @org.springframework.data.jpa.repository.Query("select a.pageName from SocialAccount a where a.id = :id")
     String findPageNameById(@org.springframework.data.repository.query.Param("id") Long id);
+
+    /** Đánh dấu token hỏng, chỉ khi token chưa bị thay — người dùng có thể vừa dán token mới trong lúc đang lấy số liệu. */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("UPDATE SocialAccount a SET a.tokenStatus = 'EXPIRED' WHERE a.id = :id AND a.accessToken = :token")
+    int markTokenExpired(@org.springframework.data.repository.query.Param("id") Long id, @org.springframework.data.repository.query.Param("token") String token);
 }

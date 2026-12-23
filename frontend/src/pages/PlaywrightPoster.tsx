@@ -25,6 +25,7 @@ import {
   LoadingOutlined,
   RedoOutlined,
   HistoryOutlined,
+  CalendarOutlined,
   DeleteOutlined,
   ThunderboltOutlined,
   ScheduleOutlined,
@@ -83,6 +84,7 @@ const ArticleBatchModal = lazy(() => import('./playwright-poster/ArticleBatchMod
 const BulkPasteDrawer = lazy(() => import('./playwright-poster/BulkPasteDrawer'));
 import PerPostTimesModal, { isComposableItem, autoTimeOf } from './playwright-poster/PerPostTimesModal';
 import AppTabs from '../components/common/AppTabs';
+const CalendarPanel = lazy(() => import('./playwright-poster/CalendarPanel'));
 const DistributeModal = lazy(() => import('./playwright-poster/DistributeModal'));
 const GroupHunterDrawer = lazy(() => import('./playwright-poster/GroupHunterDrawer'));
 const SwipeReviewModal = lazy(() => import('./playwright-poster/SwipeReviewModal'));
@@ -293,6 +295,8 @@ const EstimatedPostProgress: React.FC<{
 
 type LinkDupInfo = { summary: string; items: Array<{ status?: string; targetName?: string; targetGroupNames?: string; publishedAt?: string; scheduledAt?: string }> };
 export type LinkDupDetail = { url: string; state: 'PUBLISHED' | 'QUEUED'; where: string; at: string; count: number };
+
+type WorkspaceTab = 'compose' | 'history' | 'calendar';
 
 const PlaywrightPoster = () => {
   const { message, modal } = App.useApp();
@@ -1046,20 +1050,29 @@ const PlaywrightPoster = () => {
   const [historyOpen, setHistoryOpen] = useState(true);
   const [historyTablePage, setHistoryTablePage] = useState({ current: 1, pageSize: 10 });
   // Trang chia 2 tab: Soạn bài / Hàng đợi & lịch sử. Nhớ tab lần cuối vì người dùng hay quay lại để kiểm tra.
-  const [workspaceTab, setWorkspaceTab] = useState<'compose' | 'history'>(() =>
-    localStorage.getItem('poster_workspace_tab') === 'history' ? 'history' : 'compose');
-  const switchWorkspaceTab = (tab: 'compose' | 'history') => {
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>(() => {
+    const saved = localStorage.getItem('poster_workspace_tab');
+    return saved === 'history' || saved === 'calendar' ? saved : 'compose';
+  });
+  const [calendarVia, setCalendarVia] = useState('');
+  const switchWorkspaceTab = (tab: WorkspaceTab) => {
     setWorkspaceTab(tab);
     localStorage.setItem('poster_workspace_tab', tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   // Mở thẳng tab Hàng đợi khi đi từ ô "Hàng đợi" trên thanh trên cùng (?tab=history)
   useEffect(() => {
-    if (searchParams.get('tab') === 'history') {
-      setWorkspaceTab('history');
-      localStorage.setItem('poster_workspace_tab', 'history');
+    const tab = searchParams.get('tab');
+    if (tab === 'history' || tab === 'calendar') {
+      setWorkspaceTab(tab);
+      localStorage.setItem('poster_workspace_tab', tab);
       const next = new URLSearchParams(searchParams);
       next.delete('tab');
+      // "Xem lịch" ở Quản lý kết nối gửi kèm Via cần xem
+      if (tab === 'calendar') {
+        setCalendarVia(searchParams.get('via') || '');
+        next.delete('via');
+      }
       setSearchParams(next, { replace: true });
     }
   }, [searchParams, setSearchParams]);
@@ -4820,7 +4833,7 @@ const PlaywrightPoster = () => {
   return (
     <div className="poster-page space-y-5">
       <section className="poster-workspace-head">
-        <AppTabs<'compose' | 'history'>
+        <AppTabs<WorkspaceTab>
           ariaLabel="Khu vực làm việc"
           value={workspaceTab}
           onChange={switchWorkspaceTab}
@@ -4842,11 +4855,12 @@ const PlaywrightPoster = () => {
                   : null,
               tone: postCounts.failed > 0 ? 'error' : 'live',
             },
+            { value: 'calendar', icon: <CalendarOutlined />, label: 'Lịch tháng' },
           ]}
         />
 
         {/* Tab Hàng đợi đã có hàng tab trạng thái riêng (vừa đếm vừa lọc) nên chỉ hiện dải này ở tab Soạn bài */}
-        {workspaceTab !== 'history' && (
+        {workspaceTab === 'compose' && (
         <div className="poster-status-chips" aria-label="Trạng thái hàng đợi">
           {[
             { key: 'PROCESSING', label: 'Đang đăng', value: postCounts.processing, tone: 'live' },
@@ -5746,6 +5760,11 @@ const PlaywrightPoster = () => {
       )}
 
       {/* BẢNG LỊCH SỬ ĐĂNG BÀI VỚI BỘ LỌC THÔNG MINH */}
+      {workspaceTab === 'calendar' && (
+        <Suspense fallback={null}>
+          <CalendarPanel via={calendarVia} onViaChange={setCalendarVia} />
+        </Suspense>
+      )}
       {workspaceTab === 'history' && (
         <HistoryPanel
           selectedRowKeys={selectedRowKeys}

@@ -35,8 +35,17 @@ public interface ViralInboxItemRepository extends JpaRepository<ViralInboxItem, 
     /** Ghi riêng payload (không đụng status) — dùng cho bước làm giàu bài chạy nền sau khi lưu. */
     @Modifying
     @Transactional
-    @Query("update ViralInboxItem i set i.payload = :payload where i.id = :id")
-    int updatePayload(@org.springframework.data.repository.query.Param("id") Long id, @org.springframework.data.repository.query.Param("payload") String payload);
+    @Query("update ViralInboxItem i set i.payload = :payload, i.updatedAt = :now where i.id = :id")
+    int updatePayloadAt(@org.springframework.data.repository.query.Param("id") Long id, @org.springframework.data.repository.query.Param("payload") String payload,
+                        @org.springframework.data.repository.query.Param("now") LocalDateTime now);
+
+    default int updatePayload(Long id, String payload) {
+        return updatePayloadAt(id, payload, LocalDateTime.now());
+    }
+
+    /** Bài thêm / đổi từ một mốc (mọi trạng thái) → Hộp bài đang mở chỉ tải phần này. */
+    @Query("select i.id, i.status, i.sourceId, i.sourceName, i.foundAt, length(i.payload) from ViralInboxItem i where i.updatedAt > :since order by i.foundAt desc")
+    List<Object[]> findLiteHeadsChangedSince(@org.springframework.data.repository.query.Param("since") LocalDateTime since, org.springframework.data.domain.Pageable pageable);
 
     /** Hộp bài lite: lấy cột nhẹ + độ dài payload để biết bài nào cache còn đúng, khỏi đọc cả payload. */
     @Query("select i.id, i.status, i.sourceId, i.sourceName, i.foundAt, length(i.payload) from ViralInboxItem i where i.status = :status and i.foundAt > :after order by i.foundAt desc")

@@ -11,6 +11,7 @@ import {
   Empty,
   Input,
   InputNumber,
+  Pagination,
   Progress,
   Segmented,
   Select,
@@ -72,6 +73,7 @@ type SendProgress = {
 
 const receiptUrl = '/facebook-schedules';
 const displayFormat = 'DD/MM/YYYY HH:mm';
+const HISTORY_PAGE_SIZE = 20;
 
 function tokenLabel(page: GraphPage) {
   if (page.paused) return { color: 'default', text: 'Đang tạm dừng' };
@@ -81,14 +83,22 @@ function tokenLabel(page: GraphPage) {
   return { color: 'processing', text: 'Chưa kiểm tra token' };
 }
 
-function receiptLabel(receipt: Receipt) {
-  if (receipt.state === 'PUBLISHED') return { color: 'success', text: 'Đã đăng' };
-  if (receipt.state === 'CONFIRMED' && receipt.publishAt > dayjs().unix()) {
-    return { color: 'processing', text: 'Meta đã nhận lịch' };
-  }
-  if (receipt.state === 'REJECTED') return { color: 'error', text: 'Meta từ chối' };
-  return { color: 'warning', text: 'Cần kiểm tra' };
+type ReceiptStatus = 'UPCOMING' | 'WAITING' | 'CHECK' | 'PUBLISHED' | 'REJECTED';
+
+/** Nhãn và bộ lọc dùng chung một cách tính, để lọc ra đúng những dòng đang hiện nhãn đó. */
+function receiptStatus(receipt: Receipt, nowUnix: number): ReceiptStatus {
+  if (receipt.state === 'PUBLISHED' || receipt.state === 'REJECTED') return receipt.state;
+  if (receipt.state === 'CONFIRMED') return receipt.publishAt > nowUnix ? 'UPCOMING' : 'WAITING';
+  return 'CHECK';
 }
+
+const receiptLabels: Record<ReceiptStatus, { color: string; text: string }> = {
+  UPCOMING: { color: 'processing', text: 'Chờ đăng' },
+  WAITING: { color: 'default', text: 'Chưa xác nhận' },
+  CHECK: { color: 'warning', text: 'Cần kiểm tra' },
+  PUBLISHED: { color: 'success', text: 'Đã đăng' },
+  REJECTED: { color: 'error', text: 'Meta từ chối' },
+};
 
 export default function GraphApiScheduler() {
   const navigate = useNavigate();
@@ -109,8 +119,9 @@ export default function GraphApiScheduler() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
   const [progress, setProgress] = useState<SendProgress | null>(null);
-  const [historyFilter, setHistoryFilter] = useState<'ALL' | 'UPCOMING' | Receipt['state']>('ALL');
+  const [historyFilter, setHistoryFilter] = useState<'ALL' | ReceiptStatus>('ALL');
   const [historyPageFilter, setHistoryPageFilter] = useState<number | 'ALL'>('ALL');
+  const [historyPaging, setHistoryPaging] = useState({ key: '', page: 1 });
   const historySectionRef = useRef<HTMLDivElement | null>(null);
 
   const accounts = useQuery({
@@ -120,6 +131,7 @@ export default function GraphApiScheduler() {
   const history = useQuery({
     queryKey: ['facebook-schedules'],
     queryFn: async () => (await api.get<Receipt[]>(receiptUrl)).data,
+    refetchInterval: 60_000,
   });
 
   const graphPages = useMemo(() => (accounts.data || [])
@@ -233,18 +245,26 @@ export default function GraphApiScheduler() {
   }, [start, posts.length, selectedPages, intervalMinutes, pageOffsetMinutes, autoContinue, occupiedByPage, latestByPage]);
 
   const lastSchedule = schedulePlan.lastSchedule;
-  const filteredHistory = useMemo(() => {
+  const { filteredHistory, statusCounts } = useMemo(() => {
     const nowUnix = dayjs().unix();
-    return (history.data || []).filter((row) => {
-      const matchState = historyFilter === 'ALL'
-        ? true
-        : historyFilter === 'UPCOMING'
-          ? row.state !== 'REJECTED' && row.publishAt > nowUnix
-          : row.state === historyFilter;
-      const matchPage = historyPageFilter === 'ALL' || row.accountId === historyPageFilter;
-      return matchState && matchPage;
-    });
+    const counts: Record<ReceiptStatus, number> = { UPCOMING: 0, WAITING: 0, CHECK: 0, PUBLISHED: 0, REJECTED: 0 };
+    const rows = (history.data || [])
+      .filter((row) => historyPageFilter === 'ALL' || row.accountId === historyPageFilter)
+      .map((row) => ({ ...row, status: receiptStatus(row, nowUnix) }));
+    rows.forEach((row) => { counts[row.status] += 1; });
+    // Bài chờ: sắp đăng trước lên đầu; còn lại: mới nhất lên đầu
+    const direction = historyFilter === 'UPCOMING' ? 1 : -1;
+    return {
+      statusCounts: counts,
+      filteredHistory: rows
+        .filter((row) => historyFilter === 'ALL' || row.status === historyFilter)
+        .sort((a, b) => direction * (a.publishAt - b.publishAt) || b.id - a.id),
+    };
   }, [history.data, historyFilter, historyPageFilter]);
+  // Đổi bộ lọc thì về trang 1; danh sách co lại sau khi tải lại thì lùi về trang cuối còn bài
+  const historyKey = `${historyFilter}|${historyPageFilter}`;
+  const historyPage = Math.min(historyPaging.key === historyKey ? historyPaging.page : 1,
+    Math.max(1, Math.ceil(filteredHistory.length / HISTORY_PAGE_SIZE)));
 
   function viewPageHistory(accountId: number) {
     setHistoryPageFilter(accountId);
@@ -408,8 +428,9 @@ export default function GraphApiScheduler() {
       await api.post(`${receiptUrl}/${receipt.id}/check`);
       await history.refetch();
       message.success('Đã cập nhật trạng thái từ Meta');
-    } catch {
-      message.error('Không kiểm tra được lịch này trên Meta');
+    } catch (error) {
+      const reason = (error as { response?: { data?: { message?: string } } }).response?.data?.message;
+      message.error(reason || 'Không kiểm tra được lịch này trên Meta');
     }
   }
 
@@ -718,7 +739,7 @@ export default function GraphApiScheduler() {
         </Card>
       </div>
 
-      <div ref={historySectionRef}>
+      <div ref={historySectionRef} className="graph-api-history-anchor">
       <Card className="graph-api-history" variant="borderless">
         <div className="graph-api-history-head">
           <div className="graph-api-section-title">
@@ -726,8 +747,9 @@ export default function GraphApiScheduler() {
               <h2>Lịch Meta đã gửi</h2>
               <p>
                 {historyPageFilter === 'ALL'
-                  ? `Đang hiển thị ${filteredHistory.length} lịch gần nhất.`
+                  ? `${filteredHistory.length} lịch gần nhất.`
                   : `${(occupiedByPage.get(historyPageFilter) || []).length} bài chờ · ${filteredHistory.length} lịch của Page đang chọn.`}
+                {statusCounts.WAITING > 0 && ` ${statusCounts.WAITING} lịch đã qua giờ chưa được Meta xác nhận.`}
               </p>
             </div>
             <CalendarOutlined />
@@ -753,11 +775,8 @@ export default function GraphApiScheduler() {
               onChange={setHistoryFilter}
               options={[
                 { value: 'ALL', label: 'Tất cả trạng thái' },
-                { value: 'UPCOMING', label: `Đang chờ đăng (${upcomingStats.total})` },
-                { value: 'CONFIRMED', label: 'Meta đã nhận lịch' },
-                { value: 'PUBLISHED', label: 'Đã đăng' },
-                { value: 'UNKNOWN', label: 'Cần kiểm tra' },
-                { value: 'REJECTED', label: 'Meta từ chối' },
+                ...(Object.keys(receiptLabels) as ReceiptStatus[])
+                  .map((value) => ({ value, label: `${receiptLabels[value].text} (${statusCounts[value]})` })),
               ]}
             />
             <Tooltip title="Tải lại danh sách">
@@ -771,8 +790,8 @@ export default function GraphApiScheduler() {
           <Alert type="error" showIcon message="Không tải được lịch Graph API. Kiểm tra đăng nhập và máy chủ." />
         ) : filteredHistory.length === 0 ? <Empty description="Chưa có lịch phù hợp" /> : (
           <div className="graph-api-history-list">
-            {filteredHistory.map((receipt) => {
-              const status = receiptLabel(receipt);
+            {filteredHistory.slice((historyPage - 1) * HISTORY_PAGE_SIZE, historyPage * HISTORY_PAGE_SIZE).map((receipt) => {
+              const status = receiptLabels[receipt.status];
               return (
                 <div className="graph-api-history-row" key={receipt.id}>
                   <span className="graph-api-history-time"><ClockCircleOutlined />{dayjs.unix(receipt.publishAt).format(displayFormat)}</span>
@@ -789,6 +808,22 @@ export default function GraphApiScheduler() {
               );
             })}
           </div>
+        )}
+        {!history.isLoading && !history.isError && filteredHistory.length > HISTORY_PAGE_SIZE && (
+          <Pagination
+            className="graph-api-history-pages"
+            align="end"
+            size="small"
+            current={historyPage}
+            pageSize={HISTORY_PAGE_SIZE}
+            total={filteredHistory.length}
+            showSizeChanger={false}
+            showTotal={(total, [from, to]) => `${from}–${to} trong ${total} lịch`}
+            onChange={(page) => {
+              setHistoryPaging({ key: historyKey, page });
+              historySectionRef.current?.scrollIntoView({ block: 'start' });
+            }}
+          />
         )}
       </Card>
       </div>

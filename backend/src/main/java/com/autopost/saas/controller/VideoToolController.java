@@ -36,13 +36,13 @@ public class VideoToolController {
     /** Săn bài chia đều 3001/3002 (trước cố định 3001 → săn tay xếp hàng sau vòng quét nền). */
     private final com.autopost.saas.service.WorkerRouterService workerRouterService;
 
-    /** Săn theo từ khoá ở Báo / YouTube / Reddit (không cần worker). body: {keyword, platforms:[NEWS,YOUTUBE,REDDIT], limit} */
+    /** Săn theo từ khoá ở Báo / Reddit (không cần worker). body: {keyword, platforms:[NEWS,REDDIT], limit} */
     @PostMapping("/hunt-keyword-web")
     public ResponseEntity<Map<String, Object>> huntKeywordWeb(@RequestBody Map<String, Object> body) {
         String kw = body.get("keyword") == null ? "" : body.get("keyword").toString().trim();
         if (kw.isEmpty()) return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Thiếu từ khoá"));
         List<String> platforms = body.get("platforms") instanceof List<?> l
-                ? l.stream().map(String::valueOf).toList() : List.of("NEWS", "YOUTUBE", "REDDIT");
+                ? l.stream().map(String::valueOf).toList() : List.of("NEWS", "REDDIT");
         int limit = body.get("limit") instanceof Number n ? n.intValue() : 10;
         var r = keywordWebHuntService.hunt(kw, platforms, limit);
         Map<String, Object> out = new HashMap<>();

@@ -322,6 +322,7 @@ public class ViralSourceController {
                 body.get("username") != null ? body.get("username").toString() : null);
         if (body.get("cookie") != null && !body.get("cookie").toString().isBlank()) redditService.saveCookie(body.get("cookie").toString());
         if (Boolean.TRUE.equals(body.get("clearCookie"))) redditService.saveCookie("");
+        scanService.resetBackoff("REDDIT"); // vừa kết nối lại → quét ở lượt kế tiếp, không chờ hết hạn nghỉ
         if (body.get("includeVideo") != null) redditService.setIncludeVideo(Boolean.parseBoolean(body.get("includeVideo").toString()));
         return redditService.getConfig();
     }
@@ -428,12 +429,39 @@ public class ViralSourceController {
         return ResponseEntity.ok(inboxMaps(rows));
     }
 
+    /** Đổi nhiều hơn ngần này thì tải lại cả hộp còn nhanh hơn gộp từng bài. */
+    private static final int MAX_CHANGES = 5000;
+    private static final int MAX_CHANGES_AGE_HOURS = 24;
+
+    /**
+     * Phần thay đổi của Hộp bài từ mốc since: items = bài mới / vừa đổi, removedIds = bài đã dùng hoặc bỏ qua.
+     * full = true: mốc quá cũ hoặc đổi quá nhiều, trang nên tải lại cả hộp.
+     */
+    @GetMapping("/inbox/changes")
+    public ResponseEntity<?> inboxChanges(@RequestParam String since) {
+        java.time.LocalDateTime from;
+        try {
+            from = java.time.LocalDateTime.parse(since);
+        } catch (java.time.format.DateTimeParseException e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "since không hợp lệ"));
+        }
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        List<Object[]> heads = from.isBefore(now.minusHours(MAX_CHANGES_AGE_HOURS)) ? null
+                : inboxRepository.findLiteHeadsChangedSince(from, org.springframework.data.domain.PageRequest.of(0, MAX_CHANGES + 1));
+        boolean full = heads == null || heads.size() > MAX_CHANGES;
+        List<Object[]> live = full ? List.of() : heads.stream().filter(h -> "NEW".equals(h[1])).toList();
+        List<Object> removed = full ? List.of() : heads.stream().filter(h -> !"NEW".equals(h[1])).map(h -> h[0]).toList();
+        String json = "{\"serverTime\":" + jsonStr(now.toString()) + ",\"full\":" + full
+                + ",\"removedIds\":" + removed + ",\"items\":" + liteJson(live) + "}";
+        return ResponseEntity.ok().contentType(org.springframework.http.MediaType.APPLICATION_JSON).body(json);
+    }
+
     /** Các trường lấy từ cột DB (không cache, đổi được: trạng thái, tuyến của nguồn…). */
     private static final List<String> DYNAMIC_KEYS = List.of("inboxId", "status", "sourceGroup", "foundAt", "sourceId", "laneId");
 
     /** Bỏ trường giao diện không dùng; toàn văn chỉ gửi độ dài (mở bài mới tải /inbox/{id}/content). */
     private static void toLite(Map<String, Object> m) {
-        for (String k : List.of("id", "isAlreadyImported", "isViral", "publishedAt", "viralScore", "videoUrl", "status")) m.remove(k);
+        for (String k : List.of("id", "isAlreadyImported", "isViral", "publishedAt", "viralScore", "status")) m.remove(k);
         if (m.get("postedAt") != null) m.remove("postedTime");
         Object content = m.remove("content");
         if (content instanceof String c && !c.isEmpty()) m.put("contentLen", c.length());
@@ -460,6 +488,12 @@ public class ViralSourceController {
                 }
             }
         }
+        return liteJson(heads);
+    }
+
+    /** heads: [id, status, sourceId, sourceName, foundAt, độ dài payload] → mảng JSON bài bản lite. */
+    private String liteJson(List<Object[]> heads) {
+        if (heads.isEmpty()) return "[]";
         Map<Long, Long> laneBySourceId = new HashMap<>();
         Map<String, Long> sourceIdByName = new HashMap<>();
         for (ViralSource src : sourceRepository.findAll()) {

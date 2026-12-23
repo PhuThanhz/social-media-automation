@@ -13,6 +13,8 @@ export interface GoogleTrend {
   news: { title: string; url: string; source: string }[];
 }
 
+const NON_LATIN = /[^\P{L}\p{Script=Latin}]/u;
+
 /** "Đang hot trên Google": từ khoá người Việt đang tìm nhiều nhất (Google Trends VN), bấm là săn. */
 const GoogleTrendsStrip = ({ onPick }: { onPick: (keyword: string) => void }) => {
   const [items, setItems] = useState<GoogleTrend[]>([]);
@@ -23,7 +25,8 @@ const GoogleTrendsStrip = ({ onPick }: { onPick: (keyword: string) => void }) =>
     setLoading(true);
     try {
       const res = await api.get('/viral-sources/google-trends');
-      setItems(Array.isArray(res.data?.items) ? res.data.items : []);
+      // Google VN lẫn cả từ khoá chữ Hàn, Hoa… săn không ra bài tiếng Việt → bỏ
+      setItems((Array.isArray(res.data?.items) ? res.data.items as GoogleTrend[] : []).filter((t) => !NON_LATIN.test(t.keyword)));
       setError(res.data?.success === false ? res.data?.error || 'Không đọc được Google Trends' : '');
     } catch (e: any) {
       setError(e?.message || 'Không đọc được Google Trends');

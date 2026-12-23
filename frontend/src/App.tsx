@@ -14,7 +14,7 @@ const Home = lazy(() => import('./pages/Home'));
 const About = lazy(() => import('./pages/About'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Connections = lazy(() => import('./pages/Connections'));
-const PageMonitor = lazy(() => import('./pages/PageMonitor'));
+const PageMonitor = lazy(() => import('./pages/page-monitor/PageDashboard'));
 const PostStory = lazy(() => import('./pages/PostStory'));
 const PlaywrightPoster = lazy(() => import('./pages/PlaywrightPoster'));
 const GraphApiScheduler = lazy(() => import('./pages/GraphApiScheduler'));

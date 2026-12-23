@@ -99,7 +99,12 @@ public class FacebookScheduleController {
 
     @GetMapping
     public List<FacebookSchedule> history(Principal principal) {
-        return receipts.findTop500ByOwnerIdOrderByIdDesc(owner(principal));
+        Long user = owner(principal);
+        // Bài còn chờ phải trả đủ (giao diện dựa vào đó để tránh trùng giờ), bài cũ thì lấy 500 lịch gần nhất
+        Map<Long, FacebookSchedule> rows = new LinkedHashMap<>();
+        receipts.findByOwnerIdAndPublishAtGreaterThan(user, Instant.now().getEpochSecond()).forEach(r -> rows.put(r.getId(), r));
+        receipts.findTop500ByOwnerIdOrderByIdDesc(user).forEach(r -> rows.putIfAbsent(r.getId(), r));
+        return new ArrayList<>(rows.values());
     }
 
     @PostMapping
@@ -165,9 +170,22 @@ public class FacebookScheduleController {
         FacebookSchedule row = receipts.findByIdAndOwnerId(id, user)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (row.getRemoteId() == null) return row;
-        SocialAccount account = page(row.getAccountId(), user);
+        SocialAccount account;
+        try {
+            account = page(row.getAccountId(), user);
+        } catch (ResponseStatusException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Token của page đã hết hạn hoặc bị gỡ, dán token mới rồi kiểm tra lại");
+        }
         if (!row.getPageId().equals(account.getPlatformAccountId())) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        return verify(row, account);
+        try {
+            row.setState(graph.check(row.getRemoteId(), account.getAccessToken(), row.getPublishAt(), "VIDEO".equals(row.getKind())));
+        } catch (HttpClientErrorException e) {
+            // Không hỏi được Meta thì giữ nguyên trạng thái cũ và nói rõ lý do
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Meta trả lời: " + metaError(e));
+        } catch (RuntimeException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Không kết nối được tới Meta");
+        }
+        return receipts.save(row);
     }
 
     private FacebookSchedule verify(FacebookSchedule row, SocialAccount account) {

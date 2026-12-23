@@ -166,4 +166,60 @@ class ContinuousScanTest {
         assertThat(service.effectiveParallel(9)).isEqualTo(3);
         assertThat(service.effectiveParallel(9)).isEqualTo(1);
     }
+
+    private void settings(Map<String, String> on) {
+        when(appSettingRepository.findById(anyString())).thenAnswer(i -> Optional.ofNullable(on.get((String) i.getArgument(0)))
+                .map(v -> new AppSetting(i.getArgument(0), v)));
+    }
+
+    @Test
+    void scheduledLaneScanLeavesNewsToFastLoopButManualDoesNot() throws Exception {
+        settings(Map.of(ViralSourceScanService.KEY_ENABLED, "true"));
+        ViralSource news = ViralSource.builder().id(7L).name("Báo").url("https://bao.vn/rss").type("RSS").autoScan(true).build();
+        ViralSource hub = ViralSource.builder().id(8L).name("Hub").url("http://localhost:1200/telegram/channel/x").type("RSS").autoScan(true).build();
+        when(sourceRepository.findByLaneId(5L)).thenReturn(List.of(news, hub));
+        when(rssFeedService.fetch(anyString(), anyInt())).thenReturn(List.of());
+        com.autopost.saas.entity.ContentLane lane = com.autopost.saas.entity.ContentLane.builder().id(5L).name("T").autoScan(true).build();
+        assertThat(service.startScanLane(lane, "định kỳ tuyến")).isTrue();
+        verify(rssFeedService, timeout(3000)).fetch(eq(hub.getUrl()), anyInt());
+        for (int i = 0; i < 50 && service.isRunning(); i++) Thread.sleep(50);
+        verify(rssFeedService, never()).fetch(eq(news.getUrl()), anyInt());
+        assertThat(service.startScanLane(lane, "bấm tay")).isTrue();
+        verify(rssFeedService, timeout(3000)).fetch(eq(news.getUrl()), anyInt());
+    }
+
+    @Test
+    void quietTargetIsSkippedByScheduleButNotByHand() {
+        settings(Map.of(ViralSourceScanService.KEY_TARGET_MINUTES, "15"));
+        ViralSource s = scannedBefore();
+        when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(s));
+        when(videoToolController.huntFacebookGroup(any())).thenAnswer(i -> ResponseEntity.ok(body("REACHED_KNOWN", 5, 5)));
+        service.scanSourceNow(s);
+        service.scanSourceNow(s);
+        assertThat(service.startTargetScan("định kỳ")).isTrue();
+        verify(videoToolController, after(700).times(2)).huntFacebookGroup(any());
+        assertThat(service.startTargetScan("bấm tay")).isTrue();
+        verify(videoToolController, timeout(3000).times(3)).huntFacebookGroup(any());
+    }
+
+    private ViralInboxItem rescanUnderNewLink(int oldLikes, int newLikes) {
+        ViralInboxItem old = ViralInboxItem.builder().id(99L).status("NEW").postUrl("https://www.facebook.com/s1/posts/pfbidOLD")
+                .payload("{\"caption\":\"" + CAPTION + "\",\"reactions\":" + oldLikes + ",\"previewCover\":\"/uploads/viral/a.jpg\"}").build();
+        when(inboxRepository.findBySourceIdOrderByFoundAtDesc(eq(1L), any())).thenReturn(List.of(old));
+        when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
+        when(inboxRepository.findById(99L)).thenReturn(Optional.of(old));
+        hunterReturns(Map.of("url", "https://www.facebook.com/s1/posts/pfbidNEW", "caption", CAPTION, "reactions", newLikes, "isKnown", true));
+        assertThat(service.scanSourceNow(source(1, "PAGE", true))).isZero();
+        return old;
+    }
+
+    @Test
+    void knownPostUnderNewLinkRefreshesOldStats() {
+        assertThat(rescanUnderNewLink(10, 500).getPayload()).contains("\"reactions\":500").contains("statsAt");
+    }
+
+    @Test
+    void repostWithFewerReactionsDoesNotLowerStats() {
+        assertThat(rescanUnderNewLink(500, 3).getPayload()).contains("\"reactions\":500").doesNotContain("statsAt");
+    }
 }

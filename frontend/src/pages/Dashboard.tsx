@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { PostsOverTime, StatusDonut } from './dashboard-charts';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import 'dayjs/locale/vi';
@@ -176,7 +177,6 @@ const Dashboard = () => {
     });
   }, [period, periodPosts, range]);
 
-  const chartMax = Math.max(1, ...chartData.map((item) => item.total));
 
   // Thống kê KPI tổng
   const kpiSummary = useMemo(() => {
@@ -240,8 +240,6 @@ const Dashboard = () => {
     { key: 'fail', label: 'Lỗi', value: counts.failed, color: '#ff5148' },
   ];
   const donutTotal = donutSlices.reduce((sum, d) => sum + d.value, 0);
-  const DONUT_R = 54;
-  const DONUT_C = 2 * Math.PI * DONUT_R;
 
   // Top kênh theo số bài trong kỳ
   const topChannels = useMemo(() => {
@@ -366,19 +364,7 @@ const Dashboard = () => {
           {periodPosts.length === 0 ? (
             <div className="ov-chart-empty">Chưa có dữ liệu bài đăng trong khoảng thời gian này</div>
           ) : (
-            <div className="ov-chart">
-              {chartData.map((item, index) => (
-                <div className="ov-chart-col" key={`${item.label}-${index}`}>
-                  <Tooltip title={`${item.label}: ${item.published}/${item.total} bài đã đăng`}>
-                    <div className="ov-chart-bar">
-                      <div className="ov-chart-rest" style={{ height: `${((item.total - item.published) / chartMax) * 100}%` }} />
-                      <div className="ov-chart-done" style={{ height: `${(item.published / chartMax) * 100}%` }} />
-                    </div>
-                  </Tooltip>
-                  <span className="ov-chart-label">{item.label}</span>
-                </div>
-              ))}
-            </div>
+            <PostsOverTime data={chartData} />
           )}
         </div>
 
@@ -394,32 +380,7 @@ const Dashboard = () => {
           ) : (
             <div className="ov-donut">
               <div className="ov-donut-ring">
-                <svg viewBox="0 0 140 140" role="img" aria-label="Cơ cấu trạng thái bài đăng">
-                  <circle cx="70" cy="70" r={DONUT_R} className="ov-donut-track" />
-                  {(() => {
-                    let offset = 0;
-                    return donutSlices.filter((d) => d.value > 0).map((d) => {
-                      const len = (d.value / donutTotal) * DONUT_C;
-                      const el = (
-                        <circle
-                          key={d.key}
-                          cx="70"
-                          cy="70"
-                          r={DONUT_R}
-                          fill="none"
-                          stroke={d.color}
-                          strokeWidth="14"
-                          strokeLinecap="butt"
-                          strokeDasharray={`${Math.max(0, len - 2)} ${DONUT_C - Math.max(0, len - 2)}`}
-                          strokeDashoffset={-offset}
-                          transform="rotate(-90 70 70)"
-                        />
-                      );
-                      offset += len;
-                      return el;
-                    });
-                  })()}
-                </svg>
+                <StatusDonut slices={donutSlices} />
                 <div className="ov-donut-center">
                   <b>{donutTotal}</b>
                   <span>bài</span>

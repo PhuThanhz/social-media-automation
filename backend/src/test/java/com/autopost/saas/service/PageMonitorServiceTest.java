@@ -61,19 +61,41 @@ class PageMonitorServiceTest {
     }
 
     @Test
-    void summarizeSplitsLastSevenDaysFromPreviousSeven() {
-        LocalDate today = LocalDate.of(2026, 12, 14);
-        List<PageDailyStat> rows = new ArrayList<>();
-        for (int i = 1; i <= 14; i++) {
-            rows.add(PageDailyStat.builder().graphPageId("g").statDate(today.minusDays(i))
-                    .views(i <= 7 ? 100L : 50L).engagements(10L).newFollows(3).unfollows(1).build());
-        }
-        rows.add(PageDailyStat.builder().graphPageId("g").statDate(today).followers(24202).build());
-        Map<String, Object> s = PageMonitorService.summarize(rows, today);
-        assertThat(s.get("views7")).isEqualTo(700L);
-        assertThat(s.get("viewsPrev7")).isEqualTo(350L);
-        assertThat(s.get("followDelta7")).isEqualTo(14L);
-        assertThat(s.get("followers")).isEqualTo(24202);
+    void fetchContinuesFromLastDayAndBackfillsShortHistoryOnce() {
+        LocalDate today = LocalDate.of(2026, 12, 23);
+        assertThat(PageMonitorService.daysToFetch(null, null, today, true)).isEqualTo(89);
+        // lịch sử ngắn: lấy bù 1 lần, sau đó chỉ nối tiếp
+        assertThat(PageMonitorService.daysToFetch(today.minusDays(30), today.minusDays(7), today, false)).isEqualTo(89);
+        assertThat(PageMonitorService.daysToFetch(today.minusDays(30), today.minusDays(7), today, true)).isEqualTo(9);
+        assertThat(PageMonitorService.daysToFetch(today.minusDays(80), today.minusDays(1), today, false)).isEqualTo(3);
+        assertThat(PageMonitorService.daysToFetch(today.minusDays(88), today.minusDays(88), today, true)).isEqualTo(89);
+    }
+
+    @Test
+    void postingMergesEveryViaOfThePageAndTakesLatestTime() {
+        LocalDateTime t = LocalDateTime.of(2026, 12, 20, 9, 0);
+        Map<String, PageMonitorService.Posting> by = PageMonitorService.postingByPage(List.of(
+                new Object[]{"999:PERSONAL_COOKIE:1", java.sql.Date.valueOf("2026-12-20"), 3L, t},
+                new Object[]{"999:PERSONAL_COOKIE:2", LocalDate.of(2026, 12, 20), 2L, t.plusHours(5)},
+                new Object[]{"888", LocalDate.of(2026, 12, 19), 7L, t.minusDays(1)}));
+        PageMonitorService.Posting p = by.get("999");
+        assertThat(p.byDay()).containsExactly(Map.entry(LocalDate.of(2026, 12, 20), 5));
+        assertThat(p.lastAt()).isEqualTo(t.plusHours(5));
+        assertThat(p.targets()).hasSize(2);
+    }
+
+    @Test
+    void pageWithoutTokenHasNullMetricsNotZero() {
+        Map<String, Object> out = PageMonitorService.buildOverview(PageMonitorService.buildEntries(List.of(
+                cookie(1L, "111", "Chưa có token", null, null))), List.of(), List.of(), List.of(), LocalDateTime.of(2026, 12, 22, 9, 0));
+        Map<?, ?> page = (Map<?, ?>) ((List<?>) out.get("pages")).get(0);
+        assertThat(page.get("followers")).isNull();
+        assertThat(page.get("dataEnd")).isNull();
+        assertThat(((Map<?, ?>) page.get("growth")).get("d7")).isNull();
+        assertThat((List<?>) page.get("spark")).isEmpty();
+        Map<?, ?> total = (Map<?, ?>) out.get("total");
+        assertThat(total.get("followers")).isNull();
+        assertThat(((Map<?, ?>) total.get("d7")).get("views")).isNull();
     }
 
     @Test

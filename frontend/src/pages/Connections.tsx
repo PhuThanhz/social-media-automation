@@ -46,7 +46,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../config/axios';
 import TelegramBotPanel from '../components/connections/TelegramBotPanel';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import QuickUpdateCookieModal from '../components/modals/QuickUpdateCookieModal';
 import FacebookBrowserLoginModal from '../components/modals/FacebookBrowserLoginModal';
 import PageAvatarModal from '../components/modals/PageAvatarModal';
@@ -174,6 +174,7 @@ const parseCookieString = (accessToken?: string) => {
 const Connections = () => {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Search & Filter state
@@ -1010,6 +1011,9 @@ const Connections = () => {
                   </div>
                 </div>
                 <div className="cb-via-actions">
+                  <Button onClick={() => navigate(`/dashboard/playwright?tab=calendar&via=${selectedVia.viaAccount.id}`)}>
+                    Xem lịch
+                  </Button>
                   <Button onClick={() => setFbLoginModal({ account: selectedVia.viaAccount, mode: 'audit' })}>
                     Kiểm kê Page
                   </Button>

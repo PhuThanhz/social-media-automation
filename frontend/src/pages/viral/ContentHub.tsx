@@ -38,6 +38,7 @@ import { OLD_PROVINCES, PROVINCES, PROVINCE_REGIONS, provinceBodies, provinceKey
 import SourceLogo, { sourceKindLabel } from './SourceLogo';
 import ContinuousSources from './ContinuousSources';
 import SwipeReview, { type SwipePost } from './SwipeReview';
+import { groupSameTitle, mergeInbox, newestFoundAt, shiftServerTime, type InboxChanges } from './inboxSync';
 import HotNewsView, { type HotEvent } from './HotNewsView';
 import { isTauri } from '../../services/license.service';
 import { setKeepAwake } from '../../services/keepAwake';
@@ -268,6 +269,9 @@ const fetchInbox = (days: number | null) => {
   return promise;
 };
 
+/** Lần đầu mở trang chỉ chờ bài của ngần này ngày. */
+const FIRST_DAYS = 1;
+
 const withMedia = (p: InboxPost): InboxPost => ({
   ...p,
   // Bản gọn (lite) bỏ ảnh bìa khi trùng ảnh đầu → lấy lại từ images
@@ -410,6 +414,13 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   const [sourceFilter, setSourceFilter] = useState<number | null>(null);
   /** Lúc hộp bài được tải lần gần nhất — bấm vào nguồn khi dữ liệu đã cũ thì tự tải lại (nguồn có thể vừa quét xong). */
   const inboxLoadedAt = useRef(0);
+  /** Mốc giờ máy chủ của lần đồng bộ gần nhất → lần sau chỉ xin phần thay đổi. null = chưa tải đủ hộp. */
+  const syncedAt = useRef<string | null>(null);
+  /** Lượt tải cả hộp mới nhất — lượt cũ về trễ thì bỏ. */
+  const loadSeq = useRef(0);
+  /** Bài vừa xử lý trong 1 phút qua: dữ liệu máy chủ dựng trước lúc bấm có thể vẫn còn chúng. */
+  const justRemoved = useRef<Map<number, number>>(new Map());
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const [query, setQuery] = useState('');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
@@ -574,11 +585,27 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   };
 
   /* ── Tải dữ liệu ── */
+  const recentlyRemoved = () => {
+    const now = Date.now();
+    justRemoved.current.forEach((at, id) => { if (now - at > 60_000) justRemoved.current.delete(id); });
+    return new Set(justRemoved.current.keys());
+  };
+  const applyFull = (data: unknown) => {
+    const gone = recentlyRemoved();
+    const list = (Array.isArray(data) ? (data as InboxPost[]) : []).filter((p) => !gone.has(p.inboxId)).map(withMedia);
+    setPosts(list);
+    syncedAt.current = newestFoundAt(list);
+    inboxLoadedAt.current = Date.now();
+  };
+
   const loadAll = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    // Lần đầu mở trang: hiện bài 1 ngày gần đây trước, phần còn lại tải nền
+    const quickFirst = syncedAt.current === null;
     setLoading(true);
     try {
       const [inbox, src, scan, laneRes] = await Promise.all([
-        fetchInbox(inboxDays),
+        fetchInbox(quickFirst ? FIRST_DAYS : inboxDays),
         api.get('/viral-sources'),
         api.get('/viral-sources/auto-scan').catch(() => null),
         api.get('/content-lanes').catch(() => ({ data: [] })),
@@ -590,20 +617,30 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
         laneList = migrated;
         // nguồn + bài vừa được gán tuyến ở backend → tải lại để có laneId
         const [inbox2, src2] = await Promise.all([fetchInbox(inboxDays), api.get('/viral-sources')]);
-        setPosts(Array.isArray(inbox2.data) ? inbox2.data.map(withMedia) : []);
-        inboxLoadedAt.current = Date.now();
+        if (seq !== loadSeq.current) return;
+        applyFull(inbox2.data);
         setSources(Array.isArray(src2.data) ? src2.data : []);
       } else {
-        setPosts(Array.isArray(inbox.data) ? inbox.data.map(withMedia) : []);
-        inboxLoadedAt.current = Date.now();
+        if (seq !== loadSeq.current) return;
+        applyFull(inbox.data);
         setSources(srcList);
       }
       setLanes(laneList);
       if (scan?.data) setAutoScan(scan.data);
+      if (quickFirst && !migrated) {
+        syncedAt.current = null; // mới có 1 ngày, chưa được xin phần thay đổi
+        setLoading(false);
+        setLoadingMore(true);
+        const rest = await fetchInbox(inboxDays);
+        if (seq === loadSeq.current) applyFull(rest.data);
+      }
     } catch {
-      message.error('Không tải được hộp bài. Kiểm tra backend đang chạy.');
+      if (seq === loadSeq.current) message.error('Không tải được hộp bài. Kiểm tra backend đang chạy.');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inboxDays]);
@@ -616,12 +653,41 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     } catch { /* giữ danh sách cũ */ }
   }, []);
 
-  /** Tải lại hộp bài + nguồn (trạng thái quét) sau khi quét 1 nguồn — không tải lại tuyến/cài đặt. */
+  /** Xin phần thay đổi của hộp bài; false = máy chủ bảo tải lại cả hộp hoặc không trả lời được. */
+  const syncChanges = async (): Promise<boolean> => {
+    const from = syncedAt.current;
+    if (!from) return false;
+    const seq = loadSeq.current;
+    try {
+      // Lùi 2 phút: bài lưu dở lúc đồng bộ trước không bị hụt (gộp lại lần nữa cũng không trùng)
+      const { data } = await api.get<InboxChanges<InboxPost>>('/viral-sources/inbox/changes', { params: { since: shiftServerTime(from, 120_000) } });
+      if (data.full || !Array.isArray(data.items)) return false;
+      if (seq !== loadSeq.current) return true; // đang có lượt tải cả hộp mới hơn
+      const gone = recentlyRemoved();
+      data.removedIds.forEach((id) => gone.add(id));
+      setPosts((prev) => mergeInbox(prev, data.items.map(withMedia), gone, inboxDays));
+      syncedAt.current = data.serverTime;
+      inboxLoadedAt.current = Date.now();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** Cập nhật hộp bài (chỉ phần thay đổi) + nguồn sau khi quét — không tải lại tuyến/cài đặt. */
   const reloadInboxAndSources = useCallback(async () => {
     try {
-      const [inbox, src] = await Promise.all([fetchInbox(inboxDays), api.get('/viral-sources')]);
-      setPosts(Array.isArray(inbox.data) ? inbox.data.map(withMedia) : []);
-      inboxLoadedAt.current = Date.now();
+      const inboxJob = async () => {
+        if (await syncChanges()) return;
+        const seq = ++loadSeq.current;
+        const inbox = await fetchInbox(inboxDays);
+        if (seq === loadSeq.current) {
+          applyFull(inbox.data);
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      };
+      const [, src] = await Promise.all([inboxJob(), api.get('/viral-sources')]);
       setSources(Array.isArray(src.data) ? src.data : []);
     } catch {
       message.error('Không tải lại được hộp bài.');
@@ -1089,7 +1155,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     return c;
   }, [scoped]);
 
-  const visible = useMemo(() => {
+  const { list: visible, dups } = useMemo(() => {
     const q = query.trim().toLowerCase();
     const since = timeFilter === 'ALL' ? 0 : dayjs().subtract(Number(timeFilter), 'day').valueOf();
     const list = scoped.filter((p) => {
@@ -1104,7 +1170,8 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     });
     // Tab "Tất cả": bài tiếng Việt lên trước, bài nước ngoài xếp sau
     if (view === 'TELEGRAM') {
-      return list.sort((a, b) => (b.tgBatchAt || '').localeCompare(a.tgBatchAt || '') || (a.tgIndex ?? 0) - (b.tgIndex ?? 0));
+      list.sort((a, b) => (b.tgBatchAt || '').localeCompare(a.tgBatchAt || '') || (a.tgIndex ?? 0) - (b.tgIndex ?? 0));
+      return { list, dups: new Map<number, InboxPost[]>() };
     }
     const groupForeign = originFilter === 'ALL';
     const key = sortBy === 'VIRAL' ? 'score' : sortBy === 'TRENDING' ? 'trend' : 'time';
@@ -1113,10 +1180,13 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       const db = derivedOf(b);
       if (groupForeign && da.foreign !== db.foreign) return da.foreign ? 1 : -1;
       // Đang lên: tương tác mỗi giờ × độ mới; Viral: điểm = tương tác × hệ số tin cậy nguồn; Mới nhất: giờ bài đăng
-      return db[key] - da[key];
+      // Tin báo không có số tương tác nên bằng điểm nhau → bài mới hơn lên trước
+      return db[key] - da[key] || db.time - da.time;
     });
-    return list;
-  }, [scoped, query, mediaFilter, originFilter, derivedOf, minReactions, timeFilter, sortBy, view]);
+    return groupSameTitle(list, laneOfPost, trustOfPost);
+  }, [scoped, query, mediaFilter, originFilter, derivedOf, minReactions, timeFilter, sortBy, view, laneOfPost, trustOfPost]);
+  /** Bài đang hiện + các bản trùng tiêu đề đã gộp vào nó → xử lý 1 bài là xong cả nhóm. */
+  const idsWithDups = (ids: number[]) => [...new Set(ids.flatMap((id) => [id, ...(dups.get(id) || []).map((d) => d.inboxId)]))];
 
   useEffect(() => setLimit(PAGE_SIZE), [laneFilter, sourceFilter, query, mediaFilter, originFilter, minReactions, timeFilter, sortBy]);
 
@@ -1236,6 +1306,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   /* ── Hành động ── */
   const removeLocal = (ids: number[]) => {
     const done = new Set(ids);
+    ids.forEach((id) => justRemoved.current.set(id, Date.now()));
     const idx = visible.findIndex((p) => p.inboxId === activeId);
     const nextActive = visible.slice(idx + 1).find((p) => !done.has(p.inboxId)) || visible.find((p) => !done.has(p.inboxId));
     setPosts((prev) => prev.filter((p) => !done.has(p.inboxId)));
@@ -1244,7 +1315,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   };
 
   const mark = async (list: InboxPost[], status: 'QUEUED' | 'DISMISSED') => {
-    const ids = list.map((p) => p.inboxId);
+    const ids = idsWithDups(list.map((p) => p.inboxId));
     if (ids.length === 0) return;
     try {
       const res = await api.post('/viral-sources/inbox/mark', { ids, status });
@@ -1314,7 +1385,16 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   });
   const endSwipe = (picked: number[], dismissed: number[], queue: boolean) => {
     setSwipeOpen(false);
-    if (dismissed.length > 0) removeLocal(dismissed);
+    if (dismissed.length > 0) {
+      const all = idsWithDups(dismissed);
+      const own = new Set(dismissed);
+      const extra = all.filter((id) => !own.has(id)); // bài chính đã lưu ngay lúc quẹt, còn các bản trùng
+      if (extra.length > 0) {
+        api.post('/viral-sources/inbox/mark', { ids: extra, status: 'DISMISSED' })
+          .catch(() => message.error('Chưa bỏ qua được các bản trùng, chúng sẽ hiện lại lần sau.'));
+      }
+      removeLocal(all);
+    }
     setChecked(new Set(picked));
     if (queue) {
       const ids = new Set(picked);
@@ -1584,6 +1664,8 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   const renderSource = (s: Source) => {
   const isErr = isSourceErr(s);
   const isRetry = s.lastScanStatus === 'RETRY';
+  // Đọc được nhưng cần xem lại (báo ngừng cập nhật link, có thể sót bài)
+  const warning = !s.lastScanError && s.lastScanNote ? s.lastScanNote : '';
   return (
     <div key={s.id} className={`ch-source ${sourceFilter === s.id ? 'is-active' : ''}`}>
       <button type="button" className="ch-source-main" onClick={() => {
@@ -1591,10 +1673,10 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
         setSourceFilter(next);
         // Hộp bài tải đã hơn 2 phút → nguồn có thể vừa quét thêm bài: tải lại nền (bản lite có cache, nhanh)
         if (next !== null && Date.now() - inboxLoadedAt.current > 120_000) reloadInboxAndSources();
-      }} title={s.lastScanError ? `${s.name}\n${isRetry ? 'Tạm hoãn' : 'Lỗi quét'}: ${s.lastScanError}` : s.name}>
+      }} title={s.lastScanError ? `${s.name}\n${isRetry ? 'Tạm hoãn' : 'Lỗi quét'}: ${s.lastScanError}` : warning ? `${s.name}\n${warning}` : s.name}>
         <span className="ch-source-logo">
           <SourceLogo url={s.url} type={s.type} logoUrl={s.logoUrl} name={s.name} size={26} />
-          <i className={`ch-dot ${isErr ? 'is-err' : isRetry ? 'is-retry' : s.autoScan ? 'is-ok' : ''}`} />
+          <i className={`ch-dot ${isErr ? 'is-err' : isRetry || warning ? 'is-retry' : s.autoScan ? 'is-ok' : ''}`} />
         </span>
         {/* "Báo · Chuyên mục": tên báo dòng trên, chuyên mục dòng dưới → các mục cùng báo không bị trông giống hệt nhau */}
         <span className="ch-source-name">
@@ -1986,7 +2068,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                     size="small"
                     icon={<ReloadOutlined />}
                     onClick={view === 'HOT' ? loadHot : view === 'TELEGRAM' ? loadTg : loadAll}
-                    loading={view === 'HOT' ? hotLoading : loading}
+                    loading={view === 'HOT' ? hotLoading : loading || loadingMore}
                   />
                 </Tooltip>
               </div>
@@ -2096,6 +2178,11 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                               <SourceLogo {...logoOf(p)} size={16} />
                               <span>{srcName(p) || 'Không rõ nguồn'}</span>
                             </span>
+                            {dups.has(p.inboxId) && (
+                              <Tooltip title={`Cùng tiêu đề: ${[...new Set(dups.get(p.inboxId)!.map((d) => d.author || srcName(d)))].slice(0, 8).join(', ')}`}>
+                                <span className="ch-card-dups">+{dups.get(p.inboxId)!.length} bản trùng</span>
+                              </Tooltip>
+                            )}
                             <span>{whenOf(p)}</span>
                           </div>
                         </div>

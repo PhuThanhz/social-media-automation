@@ -176,7 +176,7 @@ export default function GraphPageImportModal({ open, onClose, onDone }: Props) {
             spellCheck={false}
           />
           <ol className="gpi-steps">
-            <li>Mở Graph API Explorer, chọn app của bạn, cấp quyền <code>pages_show_list</code>, <code>pages_manage_posts</code>, <code>pages_read_engagement</code> → Generate Access Token.</li>
+            <li>Mở Graph API Explorer, chọn app của bạn, cấp quyền <code>pages_show_list</code>, <code>pages_manage_posts</code>, <code>pages_read_engagement</code>, <code>read_insights</code> (để xem lượt xem, tăng trưởng) → Generate Access Token.</li>
             <li>Muốn token không hết hạn: dán vào Access Token Debugger → bấm <b>Extend Access Token</b>, dùng token dài hạn đó; hoặc nhập App ID + App Secret bên dưới để app tự đổi.</li>
             <li>Business Manager: tạo System User, gán các page, tạo token với các quyền trên — token này không hết hạn.</li>
           </ol>

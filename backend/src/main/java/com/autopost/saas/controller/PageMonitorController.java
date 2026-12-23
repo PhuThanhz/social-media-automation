@@ -36,6 +36,15 @@ public class PageMonitorController {
         }
     }
 
+    @GetMapping("/detail/posts")
+    public ResponseEntity<Map<String, Object>> detailPosts(@RequestParam String key, Authentication authentication) {
+        try {
+            return ResponseEntity.ok(pageMonitorService.detailPosts(resolveUser(authentication).getId(), key));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
     /** Lấy số liệu Facebook ngay (chạy nền); số liệu tự cập nhật mỗi 6 giờ. */
     @PostMapping("/refresh")
     public ResponseEntity<Map<String, Object>> refresh() {

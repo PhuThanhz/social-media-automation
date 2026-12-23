@@ -900,7 +900,8 @@ public class CampaignScheduler {
                 LocalDateTime expiresAt = null;
 
                 if (debug.isEmpty()) {
-                    status = "UNKNOWN";
+                    // Token đã biết chắc là hỏng thì không tự hỏi được chính nó → giữ EXPIRED, đừng trả về "chưa kiểm tra"
+                    status = "EXPIRED".equals(account.getTokenStatus()) ? "EXPIRED" : "UNKNOWN";
                 } else if (Boolean.FALSE.equals(debug.get("is_valid"))) {
                     status = "EXPIRED";
                 } else {

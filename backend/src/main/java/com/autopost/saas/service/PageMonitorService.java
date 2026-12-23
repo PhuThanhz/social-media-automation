@@ -4,11 +4,13 @@ import com.autopost.saas.entity.PageDailyStat;
 import com.autopost.saas.entity.PostQueue;
 import com.autopost.saas.entity.SocialAccount;
 import com.autopost.saas.repository.PageDailyStatRepository;
+import com.autopost.saas.repository.PostQueueRepository;
 import com.autopost.saas.repository.SocialAccountRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +23,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -30,7 +34,7 @@ import java.util.stream.Collectors;
  * bài trong hàng đợi hôm nay của tool.
  *
  * Meta đã bỏ page_impressions / page_fans / post_impressions (2025) — chỉ dùng các chỉ số còn sống (đã dò thật
- * 13/12/2026): page_media_view, page_total_media_view_unique, page_post_engagements, page_daily_follows_unique,
+ * 13/12/2026): page_follows, page_media_view, page_total_media_view_unique, page_post_engagements, page_daily_follows_unique,
  * page_daily_unfollows_unique, page_views_total; bài: post_media_view, post_total_media_view_unique.
  */
 @Service
@@ -38,27 +42,38 @@ import java.util.stream.Collectors;
 @Slf4j
 public class PageMonitorService {
 
-    static final String GRAPH = "https://graph.facebook.com/v21.0";
+    static final String GRAPH = "https://graph.facebook.com/v24.0";
     static final String PAGE_METRICS = "page_media_view,page_total_media_view_unique,page_post_engagements,"
             + "page_daily_follows_unique,page_daily_unfollows_unique,page_views_total";
+    /** Số người theo dõi từng ngày (thay page_fans) — cho phép lấy bù cả những ngày app không chạy. */
+    static final String FOLLOWERS_METRIC = "page_follows";
+    /** Facebook chỉ cho xem tối đa 90 ngày mỗi lần gọi. */
+    static final int HISTORY_DAYS = 89;
     static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
     static final String GRAPH_SUFFIX = " (Graph API)";
 
     private final SocialAccountRepository socialAccountRepository;
     private final PageDailyStatRepository statRepository;
     private final PostQueueService postQueueService;
+    private final PostQueueRepository postQueueRepository;
+    private final SocialAccountService socialAccountService;
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final AtomicBoolean collecting = new AtomicBoolean(false);
-    private volatile LocalDateTime lastCollectFinishedAt;
+    private volatile CollectResult lastCollect;
+    /** Page đã thử lấy bù cả quãng dài trong lần chạy này — mỗi page chỉ thử 1 lần sau mỗi lần khởi động. */
+    private final Set<String> backfilled = ConcurrentHashMap.newKeySet();
+
+    /** Kết quả lượt lấy số liệu gần nhất — để màn hình không báo "vừa cập nhật" khi thật ra không page nào lấy được. */
+    public record CollectResult(LocalDateTime finishedAt, int ok, int total, int deadTokens, String error) {}
 
     // ====================================================================== gom page
 
     /** 1 page trên trang theo dõi = mọi kết nối cookie cùng page + kết nối token Graph của nó (nếu khớp rõ ràng). */
     public record PageEntry(String key, String name, String cookiePageId, String graphPageId, List<Long> connectionIds,
                             String mode, boolean hasToken, String tokenStatus, String cookieStatus,
-                            boolean paused, boolean ambiguous) {}
+                            boolean paused, boolean ambiguous, boolean cookieAlive) {}
 
     static List<PageEntry> buildEntries(List<SocialAccount> accounts) {
         Map<String, SocialAccount> tokens = new LinkedHashMap<>();
@@ -97,7 +112,9 @@ public class PageMonitorService {
                     token != null, token != null ? token.getTokenStatus() : null,
                     worstStatus(conns.stream().map(SocialAccount::getTokenStatus).toList()),
                     conns.stream().allMatch(c -> Boolean.TRUE.equals(c.getPaused())),
-                    ambiguous));
+                    ambiguous,
+                    conns.stream().anyMatch(c -> !Boolean.TRUE.equals(c.getPaused())
+                            && !"EXPIRED".equals(c.getTokenStatus()) && !"CHECKPOINT".equals(c.getTokenStatus()))));
         }
         for (Map.Entry<String, SocialAccount> t : tokens.entrySet()) {
             if (usedTokens.contains(t.getKey())) continue;
@@ -106,7 +123,7 @@ public class PageMonitorService {
             SocialAccount tok = t.getValue();
             out.add(new PageEntry("g:" + t.getKey(), cleanName(tok.getPageName(), t.getKey()), null, t.getKey(),
                     List.of(tok.getId()), "TOKEN_ONLY", true, tok.getTokenStatus(), null,
-                    Boolean.TRUE.equals(tok.getPaused()), ambiguous));
+                    Boolean.TRUE.equals(tok.getPaused()), ambiguous, false));
         }
         return out;
     }
@@ -126,7 +143,7 @@ public class PageMonitorService {
 
     // ====================================================================== thu thập số liệu Facebook
 
-    /** Mỗi 6 giờ (lần đầu 2 phút sau khi bật): page chưa có số liệu lấy 30 ngày, page đã có lấy 3 ngày gần nhất. */
+    /** Mỗi 6 giờ (lần đầu 2 phút sau khi bật): lấy từ ngày cuối đã có; page thiếu lịch sử thì lấy bù tối đa 89 ngày. */
     @Scheduled(fixedDelay = 6 * 3600_000L, initialDelay = 120_000L)
     public void scheduledCollect() {
         collectAll();
@@ -141,25 +158,52 @@ public class PageMonitorService {
                     .filter(a -> !"EXPIRED".equalsIgnoreCase(a.getTokenStatus()))
                     .toList();
             int ok = 0;
+            String error = null;
+            List<SocialAccount> dead = new ArrayList<>();
             for (SocialAccount t : tokens) {
+                if (FacebookGraphApiService.isAppRateLimited()) {
+                    error = "App Meta đang hết hạn mức gọi, lượt sau sẽ lấy tiếp";
+                    break;
+                }
                 try {
-                    int days = statRepository.existsByGraphPageId(t.getPlatformAccountId()) ? 3 : 30;
-                    collectPage(t, days);
+                    collectPage(t);
                     ok++;
                     Thread.sleep(400);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                     break;
+                } catch (GraphError e) {
+                    error = e.getMessage();
+                    if (e.code == 4) FacebookGraphApiService.markAppRateLimited();
+                    if (e.code == 190) {
+                        dead.add(t);
+                        socialAccountRepository.markTokenExpired(t.getId(), t.getAccessToken());
+                    }
+                    log.warn("[PageMonitor] Không lấy được số liệu page {}: {}", t.getPageName(), e.getMessage());
                 } catch (Exception e) {
+                    error = e.getMessage();
                     log.warn("[PageMonitor] Không lấy được số liệu page {}: {}", t.getPageName(), e.getMessage());
                 }
             }
-            lastCollectFinishedAt = LocalDateTime.now();
+            alertDeadTokens(dead);
+            lastCollect = new CollectResult(LocalDateTime.now(), ok, tokens.size(), dead.size(), error);
             log.info("[PageMonitor] Đã cập nhật số liệu {}/{} page", ok, tokens.size());
             return true;
         } finally {
             collecting.set(false);
         }
+    }
+
+    /** Nhiều token cùng hỏng (đổi mật khẩu) → gộp 1 tin nhắn, không nhắn từng page. */
+    private void alertDeadTokens(List<SocialAccount> dead) {
+        if (dead.isEmpty()) return;
+        SocialAccount first = dead.get(0);
+        String names = dead.stream().limit(5).map(a -> cleanName(a.getPageName(), a.getPlatformAccountId()))
+                .collect(Collectors.joining(", "));
+        String title = dead.size() == 1 ? names : dead.size() + " page (" + names + (dead.size() > 5 ? "…" : "") + ")";
+        socialAccountService.publishGraphTokenAlert(SocialAccount.builder().id(first.getId()).pageName(title)
+                .platformAccountId(first.getPlatformAccountId()).build(), "EXPIRED",
+                "Facebook đã huỷ phiên đăng nhập của token");
     }
 
     public void collectAllAsync() {
@@ -172,37 +216,61 @@ public class PageMonitorService {
         return collecting.get();
     }
 
-    void collectPage(SocialAccount tokenAcc, int days) throws Exception {
+    /** Số ngày cần lấy: nối tiếp ngày cuối đã có; lịch sử chưa đủ 60 ngày thì thử lấy bù cả quãng 1 lần. */
+    static int daysToFetch(LocalDate firstWithViews, LocalDate lastWithViews, LocalDate today, boolean alreadyBackfilled) {
+        if (lastWithViews == null) return HISTORY_DAYS;
+        boolean shortHistory = firstWithViews.isAfter(today.minusDays(60));
+        if (shortHistory && !alreadyBackfilled) return HISTORY_DAYS;
+        long gap = java.time.temporal.ChronoUnit.DAYS.between(lastWithViews, today) + 2;
+        return (int) Math.max(3, Math.min(HISTORY_DAYS, gap));
+    }
+
+    void collectPage(SocialAccount tokenAcc) throws Exception {
         String pid = tokenAcc.getPlatformAccountId().trim();
         String token = tokenAcc.getAccessToken();
-        long until = Instant.now().getEpochSecond();
-        long since = Instant.now().minus(Duration.ofDays(Math.min(days, 90))).getEpochSecond();
-        JsonNode res = get(pid + "/insights", Map.of("metric", PAGE_METRICS, "period", "day",
-                "since", String.valueOf(since), "until", String.valueOf(until)), token);
-        Map<LocalDate, PageDailyStat> byDate = new TreeMap<>();
+        LocalDate today = LocalDate.now(VN);
         Long userId = tokenAcc.getUser() != null ? tokenAcc.getUser().getId() : null;
+        Map<LocalDate, PageDailyStat> stored = new HashMap<>();
+        for (PageDailyStat r : statRepository.findByGraphPageIdAndStatDateBetweenOrderByStatDateAsc(
+                pid, today.minusDays(HISTORY_DAYS + 2L), today)) stored.put(r.getStatDate(), r);
+        List<LocalDate> withViews = stored.values().stream().filter(r -> r.getViews() != null)
+                .map(PageDailyStat::getStatDate).sorted().toList();
+        int days = daysToFetch(withViews.isEmpty() ? null : withViews.get(0),
+                withViews.isEmpty() ? null : withViews.get(withViews.size() - 1), today, backfilled.contains(pid));
+
+        long until = Instant.now().getEpochSecond();
+        long since = Instant.now().minus(Duration.ofDays(days)).getEpochSecond();
+        JsonNode res;
+        try {
+            res = insights(pid, PAGE_METRICS + "," + FOLLOWERS_METRIC, since, until, token);
+        } catch (GraphError e) {
+            if (e.code != 100) throw e;
+            res = insights(pid, PAGE_METRICS, since, until, token); // page không hỗ trợ page_follows
+        }
+        backfilled.add(pid);
+        Map<LocalDate, PageDailyStat> changed = new TreeMap<>();
+        Function<LocalDate, PageDailyStat> rowOf = d -> changed.computeIfAbsent(d, x -> stored.getOrDefault(x,
+                PageDailyStat.builder().graphPageId(pid).statDate(x).userId(userId).build()));
         for (JsonNode metric : res.path("data")) {
             String name = metric.path("name").asText();
             for (JsonNode v : metric.path("values")) {
                 LocalDate date = statDateOf(v.path("end_time").asText(null));
                 if (date == null || !v.path("value").isNumber()) continue;
-                PageDailyStat row = byDate.computeIfAbsent(date, d -> statRepository.findByGraphPageIdAndStatDate(pid, d)
-                        .orElseGet(() -> PageDailyStat.builder().graphPageId(pid).statDate(d).userId(userId).build()));
-                applyMetric(row, name, v.path("value").asLong());
+                applyMetric(rowOf.apply(date), name, v.path("value").asLong());
             }
         }
         JsonNode page = get(pid, Map.of("fields", "followers_count"), token);
         if (page.hasNonNull("followers_count")) {
-            LocalDate today = LocalDate.now(VN);
-            PageDailyStat row = byDate.computeIfAbsent(today, d -> statRepository.findByGraphPageIdAndStatDate(pid, d)
-                    .orElseGet(() -> PageDailyStat.builder().graphPageId(pid).statDate(d).userId(userId).build()));
-            row.setFollowers(page.get("followers_count").asInt());
+            rowOf.apply(today).setFollowers(page.get("followers_count").asInt());
         }
         LocalDateTime now = LocalDateTime.now();
-        for (PageDailyStat row : byDate.values()) {
-            row.setUpdatedAt(now);
-            statRepository.save(row);
-        }
+        changed.values().forEach(r -> r.setUpdatedAt(now));
+        statRepository.saveAll(changed.values());
+    }
+
+    private JsonNode insights(String pid, String metrics, long since, long until, String token) throws Exception {
+        return get(pid + "/insights", Map.of("metric", metrics, "period", "day",
+                "since", String.valueOf(since), "until", String.valueOf(until)), token);
     }
 
     /** end_time của Facebook là MỐC CUỐI ngày (00:00 giờ Thái Bình Dương hôm sau) → số liệu thuộc ngày trước đó. */
@@ -223,6 +291,7 @@ public class PageMonitorService {
             case "page_post_engagements" -> row.setEngagements(value);
             case "page_daily_follows_unique" -> row.setNewFollows((int) value);
             case "page_daily_unfollows_unique" -> row.setUnfollows((int) value);
+            case FOLLOWERS_METRIC -> row.setFollowers((int) value);
             case "page_views_total" -> row.setPageViews((int) value);
             default -> { }
         }
@@ -230,39 +299,74 @@ public class PageMonitorService {
 
     // ====================================================================== tổng hợp
 
-    /** Tổng 7 ngày gần nhất (đến hôm qua) và 7 ngày trước đó; người theo dõi lấy mốc chụp mới nhất. */
-    static Map<String, Object> summarize(List<PageDailyStat> rows, LocalDate today) {
-        LocalDate end = today.minusDays(1);
-        LocalDate start = end.minusDays(6);
-        LocalDate prevEnd = start.minusDays(1);
-        LocalDate prevStart = prevEnd.minusDays(6);
+    /** Nhịp đăng qua tool (cookie lẫn Graph, kể cả page chưa có token): số bài từng ngày và lần đăng gần nhất. */
+    record Posting(Map<LocalDate, Integer> byDay, LocalDateTime lastAt, Set<String> targets) {
+        int total(LocalDate from, LocalDate to) {
+            return byDay.entrySet().stream().filter(e -> !e.getKey().isBefore(from) && !e.getKey().isAfter(to))
+                    .mapToInt(Map.Entry::getValue).sum();
+        }
+    }
+
+    /** rows: [target_fanpage_id, ngày, số bài, giờ đăng cuối] — gộp theo ID page (phần trước dấu ":"). */
+    static Map<String, Posting> postingByPage(List<Object[]> rows) {
+        Map<String, Posting> out = new HashMap<>();
+        for (Object[] r : rows) {
+            if (r[0] == null || r[1] == null) continue;
+            String target = r[0].toString();
+            LocalDate day = LocalDate.parse(r[1].toString().substring(0, 10));
+            out.merge(target.split(":", -1)[0].trim(),
+                    new Posting(new TreeMap<>(Map.of(day, ((Number) r[2]).intValue())), (LocalDateTime) r[3], Set.of(target)),
+                    PageMonitorService::merge);
+        }
+        return out;
+    }
+
+    private static Posting merge(Posting a, Posting b) {
+        Map<LocalDate, Integer> days = new TreeMap<>(a.byDay());
+        b.byDay().forEach((d, n) -> days.merge(d, n, Integer::sum));
+        Set<String> targets = new HashSet<>(a.targets());
+        targets.addAll(b.targets());
+        LocalDateTime last = a.lastAt() == null || (b.lastAt() != null && b.lastAt().isAfter(a.lastAt())) ? b.lastAt() : a.lastAt();
+        return new Posting(days, last, targets);
+    }
+
+    static Posting postingOf(PageEntry e, Map<String, Posting> by) {
+        Posting out = new Posting(Map.of(), null, Set.of());
+        for (String id : idsOf(e)) if (by.containsKey(id)) out = merge(out, by.get(id));
+        return out;
+    }
+
+    static Set<String> idsOf(PageEntry e) {
+        Set<String> ids = new LinkedHashSet<>();
+        if (e.cookiePageId() != null) ids.add(e.cookiePageId());
+        if (e.graphPageId() != null) ids.add(e.graphPageId());
+        return ids;
+    }
+
+    /** Phần số liệu chung của 1 page, dùng cho cả bảng tổng quan và trang chi tiết. */
+    static Map<String, Object> metrics(PageEntry e, List<PageDailyStat> rows, Posting posting, LocalDateTime now) {
+        PageGrowth.Window w7 = PageGrowth.window(rows, 7);
+        LocalDate today = now.toLocalDate();
+        boolean hasViews = rows.stream().anyMatch(r -> r.getViews() != null);
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("views7", sum(rows, start, end, PageDailyStat::getViews));
-        m.put("viewsPrev7", sum(rows, prevStart, prevEnd, PageDailyStat::getViews));
-        m.put("viewers7", sum(rows, start, end, PageDailyStat::getViewers));
-        m.put("engagements7", sum(rows, start, end, PageDailyStat::getEngagements));
-        m.put("engagementsPrev7", sum(rows, prevStart, prevEnd, PageDailyStat::getEngagements));
-        long follows = sum(rows, start, end, r -> r.getNewFollows() == null ? null : r.getNewFollows().longValue());
-        long unfollows = sum(rows, start, end, r -> r.getUnfollows() == null ? null : r.getUnfollows().longValue());
-        m.put("followDelta7", follows - unfollows);
-        PageDailyStat latest = rows.stream().filter(r -> r.getFollowers() != null)
-                .max(Comparator.comparing(PageDailyStat::getStatDate)).orElse(null);
-        m.put("followers", latest != null ? latest.getFollowers() : null);
-        m.put("hasStats", rows.stream().anyMatch(r -> r.getViews() != null));
-        m.put("updatedAt", rows.stream().map(PageDailyStat::getUpdatedAt).filter(Objects::nonNull)
-                .max(Comparator.naturalOrder()).orElse(null));
+        m.put("dataEnd", PageGrowth.dataEnd(rows));
+        m.put("hasViews", hasViews);
+        m.put("followers", rows.stream().filter(r -> r.getFollowers() != null)
+                .max(Comparator.comparing(PageDailyStat::getStatDate)).map(PageDailyStat::getFollowers).orElse(null));
+        m.put("growth", growthMap(w7, PageGrowth.window(rows, 30)));
+        m.put("posts7", posting.total(today.minusDays(6), today));
+        m.put("posts30", posting.total(today.minusDays(29), today));
+        m.put("lastPublishedAt", posting.lastAt());
+        m.put("alerts", PageGrowth.alerts(new PageGrowth.Health(e.paused(), e.hasToken(), e.tokenStatus(),
+                e.cookiePageId() != null, e.cookieAlive(), "EXPIRED".equals(e.cookieStatus()), posting.lastAt()), w7, hasViews, now));
         return m;
     }
 
-    private static long sum(List<PageDailyStat> rows, LocalDate from, LocalDate to,
-                            java.util.function.Function<PageDailyStat, Long> f) {
-        long s = 0;
-        for (PageDailyStat r : rows) {
-            if (r.getStatDate().isBefore(from) || r.getStatDate().isAfter(to)) continue;
-            Long v = f.apply(r);
-            if (v != null) s += v;
-        }
-        return s;
+    private static Map<String, Object> growthMap(PageGrowth.Window w7, PageGrowth.Window w30) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("d7", w7);
+        m.put("d30", w30);
+        return m;
     }
 
     /** Bài hôm nay của page trong hàng đợi tool: đã đăng / còn chờ / lỗi và giờ bài kế tiếp. */
@@ -298,25 +402,50 @@ public class PageMonitorService {
         List<PageEntry> entries = buildEntries(socialAccountRepository.findByUserId(userId));
         LocalDate today = LocalDate.now(VN);
         Set<String> gids = entries.stream().map(PageEntry::graphPageId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<String, List<PageDailyStat>> statsBy = gids.isEmpty() ? Map.of()
-                : statRepository.findByGraphPageIdInAndStatDateBetween(gids, today.minusDays(16), today).stream()
-                .collect(Collectors.groupingBy(PageDailyStat::getGraphPageId));
-        List<PostQueue> posts = postQueueService.getRecentQueueForUser(userId, 1, null);
-        LocalDateTime now = LocalDateTime.now();
+        // 60 ngày cho kỳ này + kỳ trước, cộng quãng trễ khi token hỏng
+        List<PageDailyStat> stats = gids.isEmpty() ? List.of()
+                : statRepository.findByGraphPageIdInAndStatDateBetween(gids, today.minusDays(HISTORY_DAYS), today);
+        Map<String, Object> out = buildOverview(entries, stats,
+                postQueueRepository.countPublishedByTargetAndDay(userId, today.minusDays(HISTORY_DAYS).atStartOfDay()),
+                postQueueService.getRecentQueueForUser(userId, 1, null), LocalDateTime.now());
+        out.put("collecting", collecting.get());
+        out.put("lastCollect", lastCollect);
+        return out;
+    }
+
+    static Map<String, Object> buildOverview(List<PageEntry> entries, List<PageDailyStat> stats, List<Object[]> publishedRows,
+                                             List<PostQueue> queue, LocalDateTime now) {
+        Map<String, List<PageDailyStat>> statsBy = stats.stream().collect(Collectors.groupingBy(PageDailyStat::getGraphPageId));
+        Map<String, Posting> postingBy = postingByPage(publishedRows);
         List<Map<String, Object>> pages = new ArrayList<>();
+        List<PageGrowth.Window> w7 = new ArrayList<>(), w30 = new ArrayList<>();
+        Map<LocalDate, Integer> postDays = new TreeMap<>();
         for (PageEntry e : entries) {
+            List<PageDailyStat> rows = e.graphPageId() == null ? List.of() : statsBy.getOrDefault(e.graphPageId(), List.of());
+            Posting posting = postingOf(e, postingBy);
             Map<String, Object> row = entryMap(e);
-            row.putAll(summarize(e.graphPageId() != null ? statsBy.getOrDefault(e.graphPageId(), List.of()) : List.of(), today));
-            Set<String> ids = new HashSet<>();
-            if (e.cookiePageId() != null) ids.add(e.cookiePageId());
-            if (e.graphPageId() != null) ids.add(e.graphPageId());
-            row.putAll(queueToday(posts, ids, now));
+            Map<String, Object> m = metrics(e, rows, posting, now);
+            row.putAll(m);
+            row.put("spark", PageGrowth.spark(rows, 30));
+            row.putAll(queueToday(queue, idsOf(e), now));
             pages.add(row);
+            w7.add(PageGrowth.window(rows, 7));
+            w30.add(PageGrowth.window(rows, 30));
+            posting.byDay().forEach((d, n) -> postDays.merge(d, n, Integer::sum));
         }
+        Map<String, Object> total = new LinkedHashMap<>();
+        total.put("followers", pages.stream().map(p -> (Integer) p.get("followers")).filter(Objects::nonNull)
+                .mapToLong(Integer::longValue).boxed().reduce(Long::sum).orElse(null));
+        total.put("pagesWithFollowerCount", pages.stream().filter(p -> p.get("followers") != null).count());
+        total.put("d7", PageGrowth.total(w7));
+        total.put("d30", PageGrowth.total(w30));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("pages", pages);
-        out.put("collecting", collecting.get());
-        out.put("lastCollectFinishedAt", lastCollectFinishedAt);
+        out.put("total", total);
+        out.put("daily", PageGrowth.dailyTotals(statsBy.values()));
+        out.put("postsDaily", postDays);
+        out.put("dataUpdatedAt", stats.stream().map(PageDailyStat::getUpdatedAt).filter(Objects::nonNull)
+                .max(Comparator.naturalOrder()).orElse(null));
         return out;
     }
 
@@ -333,6 +462,7 @@ public class PageMonitorService {
         row.put("cookieStatus", e.cookieStatus());
         row.put("paused", e.paused());
         row.put("ambiguous", e.ambiguous());
+        row.put("cookieAlive", e.cookieAlive());
         return row;
     }
 
@@ -345,38 +475,66 @@ public class PageMonitorService {
         Map<String, Object> out = entryMap(e);
         LocalDate today = LocalDate.now(VN);
         List<PageDailyStat> rows = e.graphPageId() == null ? List.of()
-                : statRepository.findByGraphPageIdAndStatDateBetweenOrderByStatDateAsc(e.graphPageId(), today.minusDays(31), today);
-        out.putAll(summarize(rows, today));
-        out.put("series", rows.stream().map(r -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("date", r.getStatDate());
-            m.put("views", r.getViews());
-            m.put("viewers", r.getViewers());
-            m.put("engagements", r.getEngagements());
-            m.put("newFollows", r.getNewFollows());
-            m.put("unfollows", r.getUnfollows());
-            m.put("followers", r.getFollowers());
-            return m;
-        }).toList());
+                : statRepository.findByGraphPageIdAndStatDateBetweenOrderByStatDateAsc(e.graphPageId(), today.minusDays(HISTORY_DAYS), today);
+        Posting posting = postingOf(e, postingByPage(
+                postQueueRepository.countPublishedByTargetAndDay(userId, today.minusDays(HISTORY_DAYS).atStartOfDay())));
+        out.putAll(metrics(e, rows, posting, LocalDateTime.now()));
+        out.put("series", rows.stream().map(PageMonitorService::point).toList());
+        out.put("postsDaily", posting.byDay());
+        out.put("queue", queueToday(postQueueService.getRecentQueueForUser(userId, 1, null), idsOf(e), LocalDateTime.now()));
+        out.put("toolPosts", posting.targets().isEmpty() ? List.of()
+                : postQueueRepository.findRecentPublishedByTargets(userId, posting.targets(), PageRequest.of(0, 12)).stream()
+                .map(PageMonitorService::toolPost).toList());
+        return out;
+    }
 
-        List<Map<String, Object>> posts = new ArrayList<>();
-        String postsError = null;
+    static Map<String, Object> point(PageDailyStat r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("date", r.getStatDate());
+        m.put("views", r.getViews());
+        m.put("viewers", r.getViewers());
+        m.put("engagements", r.getEngagements());
+        m.put("newFollows", r.getNewFollows());
+        m.put("unfollows", r.getUnfollows());
+        m.put("followers", r.getFollowers());
+        return m;
+    }
+
+    private static Map<String, Object> toolPost(PostQueue p) {
+        String text = p.getTitle() != null && !p.getTitle().isBlank() ? p.getTitle() : Objects.requireNonNullElse(p.getContent(), "");
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", p.getId());
+        m.put("publishedAt", p.getPublishedAt());
+        m.put("message", text.length() > 160 ? text.substring(0, 160) + "…" : text);
+        m.put("url", p.getPublishedPostUrl());
+        return m;
+    }
+
+    /** Bài gần đây + giờ vàng, đọc trực tiếp từ Facebook. Tách khỏi detail để trang chi tiết hiện ngay. */
+    public Map<String, Object> detailPosts(Long userId, String key) {
+        List<SocialAccount> accounts = socialAccountRepository.findByUserId(userId);
+        PageEntry e = buildEntries(accounts).stream().filter(x -> x.key().equals(key)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy page"));
         SocialAccount token = e.graphPageId() == null ? null : accounts.stream()
                 .filter(a -> "PAGE_TOKEN".equals(a.getAccountType()) && e.graphPageId().equals(a.getPlatformAccountId()))
                 .findFirst().orElse(null);
-        if (token != null && !"EXPIRED".equalsIgnoreCase(token.getTokenStatus())) {
+        List<Map<String, Object>> posts = List.of();
+        String error = null;
+        if (token != null && "EXPIRED".equalsIgnoreCase(token.getTokenStatus())) {
+            error = "Token Graph hết hiệu lực";
+        } else if (token != null) {
             try {
                 posts = recentPosts(e.graphPageId(), token.getAccessToken(), 40);
+            } catch (GraphError ex) {
+                error = ex.code == 190 ? "Token Graph hết hiệu lực" : ex.getMessage();
             } catch (Exception ex) {
-                postsError = ex.getMessage();
+                error = "Không kết nối được Facebook";
             }
         }
+        Map<String, Object> out = new LinkedHashMap<>();
         out.put("posts", posts);
-        out.put("postsError", postsError);
         out.put("goldenHours", goldenHours(posts));
-        out.put("queue", queueToday(postQueueService.getRecentQueueForUser(userId, 1, null),
-                new HashSet<>(Arrays.asList(Objects.requireNonNullElse(e.cookiePageId(), ""),
-                        Objects.requireNonNullElse(e.graphPageId(), ""))), LocalDateTime.now()));
+        out.put("error", error);
         return out;
     }
 
@@ -397,9 +555,10 @@ public class PageMonitorService {
             m.put("reactions", p.path("reactions").path("summary").path("total_count").asLong(0));
             m.put("comments", p.path("comments").path("summary").path("total_count").asLong(0));
             m.put("shares", p.path("shares").path("count").asLong(0));
-            long views = 0, viewers = 0;
+            Long views = null, viewers = null; // thiếu quyền read_insights → không có, không phải 0
             for (JsonNode ins : p.path("insights").path("data")) {
-                long v = ins.path("values").path(0).path("value").asLong(0);
+                JsonNode value = ins.path("values").path(0).path("value");
+                Long v = value.isNumber() ? value.asLong() : null;
                 if ("post_media_view".equals(ins.path("name").asText())) views = v;
                 if ("post_total_media_view_unique".equals(ins.path("name").asText())) viewers = v;
             }
@@ -415,12 +574,12 @@ public class PageMonitorService {
         Map<Integer, long[]> byHour = new TreeMap<>();
         for (Map<String, Object> p : posts) {
             Object ct = p.get("createdTime");
-            if (ct == null) continue;
+            if (ct == null || p.get("views") == null) continue;
             try {
                 int hour = OffsetDateTime.parse(ct.toString(), DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssZ"))
                         .atZoneSameInstant(VN).getHour();
                 long[] acc = byHour.computeIfAbsent(hour, h -> new long[2]);
-                acc[0] += ((Number) p.getOrDefault("views", 0L)).longValue();
+                acc[0] += ((Number) p.get("views")).longValue();
                 acc[1]++;
             } catch (Exception ignored) {
                 // created_time lạ → bỏ qua bài
@@ -450,8 +609,17 @@ public class PageMonitorService {
                 .timeout(Duration.ofSeconds(25)).GET().build(), HttpResponse.BodyHandlers.ofString());
         JsonNode body = mapper.readTree(resp.body());
         if (body.has("error")) {
-            throw new IllegalStateException(body.path("error").path("message").asText("Lỗi Graph API"));
+            throw new GraphError(body.path("error").path("code").asInt(), body.path("error").path("message").asText("Lỗi Graph API"));
         }
         return body;
+    }
+
+    static class GraphError extends IllegalStateException {
+        final int code;
+
+        GraphError(int code, String message) {
+            super(message);
+            this.code = code;
+        }
     }
 }

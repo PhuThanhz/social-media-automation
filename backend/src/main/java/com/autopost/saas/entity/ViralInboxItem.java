@@ -3,6 +3,7 @@ package com.autopost.saas.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
 
@@ -11,7 +12,8 @@ import java.time.LocalDateTime;
 @Table(name = "viral_inbox_items", indexes = {
         @Index(name = "idx_viral_inbox_status", columnList = "status"),
         @Index(name = "idx_viral_inbox_status_found", columnList = "status, found_at"),
-        @Index(name = "idx_viral_inbox_found", columnList = "found_at")
+        @Index(name = "idx_viral_inbox_found", columnList = "found_at"),
+        @Index(name = "idx_viral_inbox_updated", columnList = "updated_at")
 })
 @Getter
 @Setter
@@ -47,4 +49,9 @@ public class ViralInboxItem {
     @CreationTimestamp
     @Column(name = "found_at", updatable = false)
     private LocalDateTime foundAt;
+
+    /** Lần đổi gần nhất (bài mới, số liệu, trạng thái) → Hộp bài chỉ tải phần thay đổi. Bài cũ trước 12/2026: null. */
+    @UpdateTimestamp
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
 }

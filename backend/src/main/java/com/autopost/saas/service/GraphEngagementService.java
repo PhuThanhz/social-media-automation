@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class GraphEngagementService {
 
-    static final String GRAPH = "https://graph.facebook.com/v21.0";
+    static final String GRAPH = "https://graph.facebook.com/v24.0";
 
     private final SocialAccountRepository socialAccountRepository;
 

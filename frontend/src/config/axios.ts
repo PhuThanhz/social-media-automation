@@ -42,7 +42,11 @@ api.interceptors.response.use(
     if (!error.response && error.code === 'ERR_NETWORK') {
       error.message = 'Không kết nối được máy chủ. Vui lòng kiểm tra backend đang chạy.';
     }
-    if (error.code === 'ECONNABORTED') {
+    // axios dùng chung mã ECONNABORTED cho "quá giờ" và "trình duyệt huỷ" (tải lại/rời trang khi đang chạy)
+    if (error.code === 'ECONNABORTED' && error.message === 'Request aborted') {
+      error.code = 'ERR_PAGE_ABORTED';
+      error.message = 'Yêu cầu bị ngắt vì trang vừa được tải lại. Bấm chạy lại là được.';
+    } else if (error.code === 'ECONNABORTED') {
       error.message = 'Yêu cầu quá thời gian chờ. Thử lại sau.';
     }
     return Promise.reject(error);

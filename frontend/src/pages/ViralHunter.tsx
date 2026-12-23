@@ -53,6 +53,8 @@ import {
   EyeOutlined,
   FileExcelOutlined,
   DownloadOutlined,
+  LoadingOutlined,
+  ReloadOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -315,12 +317,35 @@ const outletName = (s?: string) => (s || '').replace(/\s+on MSN$/i, '').trim();
 const viewsText = (n?: number) =>
   !n ? '' : n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.0', '')} Tr` : n >= 1e3 ? `${Math.round(n / 1e3)} N` : String(n);
 
-/** Lỗi khi săn bài → câu dễ hiểu (worker treo/tắt hay gặp nhất). */
-const huntErrorText = (e: any): string => {
+/** Lỗi khi săn bài → câu dễ hiểu. viaWorker = false: Báo/Reddit do máy chủ tự đọc, đừng đổ cho Worker. */
+const huntErrorText = (e: any, viaWorker = true): string => {
+  if (e?.code === 'ERR_PAGE_ABORTED') return 'Lượt săn bị ngắt vì trang vừa được tải lại. Bấm Săn bài để chạy lại.';
   const raw = String(e?.response?.data?.error || e?.response?.data?.message || e?.message || '');
   if (e?.code === 'ECONNABORTED' || /timeout|timed out|I\/O error|Connection refused|ECONNREFUSED/i.test(raw))
-    return 'Bộ cào bài (Worker) không phản hồi. Đợi khoảng 1 phút rồi thử lại; vẫn lỗi thì tắt hẳn app và mở lại.';
+    return !viaWorker ? 'Phản hồi quá lâu. Thử lại sau ít phút.' : 'Bộ cào bài (Worker) không phản hồi. Đợi khoảng 1 phút rồi thử lại; vẫn lỗi thì tắt hẳn app và mở lại.';
+  if (/Reddit chặn/i.test(raw)) return 'Reddit chặn đọc bằng cookie. Nhập Client ID của ứng dụng Reddit ở Kho nguồn.';
   return raw ? `Săn bài lỗi: ${raw}` : 'Săn bài lỗi, thử lại sau.';
+};
+
+type HuntKey = 'NEWS' | 'FACEBOOK' | 'THREADS' | 'REDDIT' | 'TIKTOK';
+const HUNT_ORDER: HuntKey[] = ['NEWS', 'FACEBOOK', 'THREADS', 'REDDIT', 'TIKTOK'];
+const HUNT_LABEL: Record<HuntKey, string> = { NEWS: 'Báo', FACEBOOK: 'Facebook', THREADS: 'Threads', REDDIT: 'Reddit', TIKTOK: 'TikTok' };
+interface HuntRun {
+  q: string;
+  at: number;
+  items: HuntedPost[];
+  status: { key: HuntKey; state: 'RUN' | 'OK' | 'ERR'; count: number; note?: string }[];
+}
+const HUNT_KEEP_KEY = 'viralHunt.last.v1';
+const HUNT_KEEP_MS = 6 * 3600_000;
+const saveHunt = (r: HuntRun) => {
+  try { sessionStorage.setItem(HUNT_KEEP_KEY, JSON.stringify(r)); } catch { /* đầy bộ nhớ: chỉ mất phần khôi phục */ }
+};
+const loadHunt = (): HuntRun | null => {
+  try {
+    const r = JSON.parse(sessionStorage.getItem(HUNT_KEEP_KEY) || 'null') as HuntRun | null;
+    return r && Array.isArray(r.items) && Array.isArray(r.status) && Date.now() - r.at < HUNT_KEEP_MS ? r : null;
+  } catch { return null; }
 };
 
 export default function ViralHunter() {
@@ -401,7 +426,7 @@ export default function ViralHunter() {
 
   // Search by Keyword Controls (Direct Posts Hunt)
   const [keyword, setKeyword] = useState('');
-  const [platformFilter, setPlatformFilter] = useState<'ALL' | 'THREADS' | 'FACEBOOK' | 'TIKTOK' | 'NEWS' | 'YOUTUBE' | 'REDDIT'>('ALL');
+  const [platformFilter, setPlatformFilter] = useState<'ALL' | HuntKey>('ALL');
   const [limit, setLimit] = useState<number>(20);
   const [minReactionsFilter, setMinReactionsFilter] = useState<number>(20);
   const [mediaFilter, setMediaFilter] = useState<'ALL' | 'MEDIA_ONLY' | 'IMAGE_ONLY' | 'VIDEO_ONLY'>('MEDIA_ONLY');
@@ -409,6 +434,9 @@ export default function ViralHunter() {
 
   // Target URL
   const [customTargetUrl, setCustomTargetUrl] = useState('');
+  const [huntRun, setHuntRun] = useState<HuntRun | null>(null);
+  const [huntPlatform, setHuntPlatform] = useState<'ALL' | HuntKey>('ALL');
+  const huntSeqRef = useRef(0);
   const [currentScanningGroup, setCurrentScanningGroup] = useState<DiscoveredGroup | null>(null);
 
   // Results State
@@ -746,7 +774,9 @@ export default function ViralHunter() {
 
       if (res.data?.success && Array.isArray(res.data?.items)) {
         const curatedList: HuntedPost[] = res.data.items;
-        setPosts(curatedList);
+        // Trộn điểm vào bài đang hiện: trong lúc AI chấm có thể đã săn từ khoá khác hoặc có thêm bài
+        const scored = new Map(curatedList.map((p) => [p.id, p]));
+        setPosts((prev) => prev.map((p) => scored.get(p.id) || p));
         const topQualityIds = curatedList
           .filter((p) => (p.aiScore || 0) >= 70 && !p.isSpam)
           .slice(0, 10)
@@ -839,6 +869,7 @@ export default function ViralHunter() {
             postStatus: it.postStatus,
           }));
           tiktokItems.sort((a, b) => (b.viralScore || 0) - (a.viralScore || 0));
+          dropHunt();
           setPosts(tiktokItems);
           const validNewPosts = tiktokItems.filter((it) => !it.isAlreadyImported);
           setSelectedIds(new Set((validNewPosts.length > 0 ? validNewPosts : tiktokItems).slice(0, 10).map((it) => it.id)));
@@ -895,6 +926,7 @@ export default function ViralHunter() {
           sourceGroup: group.name,
         }));
         fbItems.sort((a, b) => (b.viralScore || 0) - (a.viralScore || 0));
+        dropHunt();
         setPosts(fbItems);
         const validNewPosts = fbItems.filter((it) => !it.isAlreadyImported);
         setSelectedIds(new Set((validNewPosts.length > 0 ? validNewPosts : fbItems).slice(0, 10).map((it) => it.id)));
@@ -922,204 +954,154 @@ export default function ViralHunter() {
     }
   };
 
-  // Direct Hunt Posts across platform(s) by KEYWORD
-  const handleHunt = async (overrideKeyword?: unknown) => {
-    // Gọi từ nút/Enter thì nhận event → bỏ qua; gọi từ dải Google Trends thì nhận từ khoá
-    const q = (typeof overrideKeyword === 'string' ? overrideKeyword : keyword).trim();
-    if (!q && !customTargetUrl.trim()) {
-      message.warning('Vui lòng nhập từ khoá muốn săn (ví dụ: review phim, ẩm thực, tâm sự...)!');
+  // ── Săn theo từ khoá: mỗi nền tảng chạy riêng, xong cái nào hiện cái đó ──
+  const huntOne = async (key: HuntKey, q: string, cap: number): Promise<HuntedPost[]> => {
+    const target = customTargetUrl.trim();
+    if (key === 'NEWS' || key === 'REDDIT') {
+      const { data } = await api.post('/tools/hunt-keyword-web', { keyword: q, platforms: [key], limit: cap }, { timeout: 60000 });
+      const why = data?.errors?.[key];
+      if (why) throw new Error(why);
+      return ((data?.items || []) as HuntedPost[]).map((it) => ({ ...it, mediaUrls: it.mediaUrls || [] }));
+    }
+    if (key === 'TIKTOK') {
+      const { data } = await api.post('/tools/hunt-tiktok-channel', { handle: target.includes('tiktok.com') ? target : q, limit: cap }, { timeout: 90000 });
+      if (!data?.success) throw new Error(data?.error || 'Không đọc được kênh TikTok');
+      return ((data.items || []) as any[]).map((it) => ({
+        id: it.id,
+        url: it.url,
+        caption: it.desc || it.title || '',
+        mediaUrls: it.cover ? [it.cover] : [],
+        previewCover: it.cover,
+        videoUrl: it.url,
+        hasVideo: true,
+        mediaType: 'VIDEO' as const,
+        mediaCount: 1,
+        author: it.channel || 'TikTok Creator',
+        reactions: it.likes || 0,
+        comments: it.comments || 0,
+        shares: 0,
+        viralScore: (it.likes || 0) + (it.views ? Math.round(it.views / 20) : 0),
+        isViral: (it.likes || 0) > 100 || (it.views || 0) > 5000,
+        platform: 'TIKTOK' as const,
+        sourceGroup: it.channel || 'TikTok',
+        isAlreadyImported: Boolean(it.isAlreadyImported),
+        postStatus: it.postStatus,
+      }));
+    }
+    const common = { keyword: q || undefined, limit: cap, minReactions: minReactionsFilter, sortViral: true };
+    const { data } = key === 'THREADS'
+      ? await api.post('/tools/hunt-threads', { ...common, targetUrl: target.includes('threads') ? target : undefined }, { timeout: 120000 })
+      : await api.post('/tools/hunt-facebook-group', { ...common, groupUrl: target.includes('facebook') ? target : undefined, cookieString: activeCookieAcc?.accessToken || undefined }, { timeout: 320000 });
+    if (!data?.success) throw new Error(data?.error || 'Không có phản hồi');
+    return ((data.items || []) as any[]).map((it) => ({ ...it, mediaUrls: key === 'FACEBOOK' ? fbMediaUrls(it) : it.mediaUrls, platform: key }));
+  };
+
+  /** Chạy các nền tảng cho một từ khoá. keep = giữ kết quả đang có (chạy lại riêng nền tảng bị lỗi). */
+  const runHunt = async (q: string, keys: HuntKey[], keep?: HuntRun) => {
+    const seq = ++huntSeqRef.current; // lượt mới hơn thì bỏ kết quả của lượt cũ
+    const cap = keys.length + (keep ? 1 : 0) > 1 ? Math.ceil(limit / 2) : limit;
+    let run: HuntRun = {
+      q,
+      at: Date.now(),
+      items: keep?.items || [],
+      status: [...(keep?.status || []).filter((x) => !keys.includes(x.key)), ...keys.map((key) => ({ key, state: 'RUN' as const, count: 0 }))]
+        .sort((a, b) => HUNT_ORDER.indexOf(a.key) - HUNT_ORDER.indexOf(b.key)),
+    };
+    const update = (next: HuntRun) => {
+      run = next;
+      setHuntRun(next);
+      saveHunt(next);
+    };
+    update(run);
+    if (!keep) {
+      setPosts([]);
+      setSelectedIds(new Set());
+      setHuntPlatform('ALL');
+    }
+    setLoading(true);
+
+    await Promise.all(keys.map(async (key) => {
+      let got: HuntedPost[] = [];
+      let note: string | undefined;
+      try {
+        got = await huntOne(key, q, cap);
+      } catch (e: any) {
+        note = huntErrorText(e, key !== 'NEWS' && key !== 'REDDIT');
+      }
+      if (seq !== huntSeqRef.current) return;
+      const have = new Set(run.items.map((p) => p.id));
+      const fresh = got.filter((p) => !have.has(p.id));
+      update({
+        ...run,
+        items: [...run.items, ...fresh],
+        status: run.status.map((x) => (x.key === key ? { key, state: note ? 'ERR' as const : 'OK' as const, count: fresh.length, note } : x)),
+      });
+      // Chỉ thêm bài mới: giữ nguyên bài đang hiện (có thể đã được AI chấm hoặc sửa)
+      setPosts((prev) => {
+        const ids = new Set(prev.map((p) => p.id));
+        return [...prev, ...fresh.filter((p) => !ids.has(p.id))];
+      });
+    }));
+    if (seq !== huntSeqRef.current) return;
+    setLoading(false);
+
+    if (run.items.length === 0) {
+      const failed = run.status.filter((x) => x.state === 'ERR');
+      if (failed.length === run.status.length) message.error(failed[0].note, 6);
+      else message.warning('Không tìm thấy bài nào khớp từ khoá này. Thử cụm khác ngắn hơn.');
       return;
     }
-
-    setLoading(true);
-    let combinedItems: HuntedPost[] = [];
-    const errors: string[] = [];
-
-    try {
-      const tasks: Promise<any>[] = [];
-
-      // Threads Task
-      if (platformFilter === 'ALL' || platformFilter === 'THREADS') {
-        tasks.push(
-          api
-            .post(
-              '/tools/hunt-threads',
-              {
-                keyword: q || undefined,
-                targetUrl: customTargetUrl.includes('threads') ? customTargetUrl.trim() : undefined,
-                limit: platformFilter === 'ALL' ? Math.ceil(limit / 2) : limit,
-                minReactions: minReactionsFilter,
-                sortViral: true,
-              },
-              { timeout: 120000 }
-            )
-            .then((res) => {
-              if (res.data?.success && Array.isArray(res.data?.items)) {
-                return (res.data.items as any[]).map((it) => ({
-                  ...it,
-                  platform: 'THREADS' as const,
-                }));
-              }
-              return [];
-            })
-            .catch((e) => {
-              console.warn('Lỗi cào Threads:', e.message);
-              errors.push(huntErrorText(e));
-              return [];
-            })
-        );
-      }
-
-      // Facebook Task
-      if (platformFilter === 'ALL' || platformFilter === 'FACEBOOK') {
-        tasks.push(
-          api
-            .post(
-              '/tools/hunt-facebook-group',
-              {
-                keyword: q || undefined,
-                groupUrl: customTargetUrl.includes('facebook') ? customTargetUrl.trim() : undefined,
-                limit: platformFilter === 'ALL' ? Math.ceil(limit / 2) : limit,
-                minReactions: minReactionsFilter,
-                sortViral: true,
-                cookieString: activeCookieAcc?.accessToken || undefined,
-              },
-              { timeout: 320000 }
-            )
-            .then((res) => {
-              if (res.data?.success && Array.isArray(res.data?.items)) {
-                return (res.data.items as any[]).map((it) => ({
-                  ...it,
-                  mediaUrls: fbMediaUrls(it),
-                  platform: 'FACEBOOK' as const,
-                }));
-              }
-              return [];
-            })
-            .catch((e) => {
-              console.warn('Lỗi cào Facebook:', e.message);
-              errors.push(huntErrorText(e));
-              return [];
-            })
-        );
-      }
-
-      // TikTok Task
-      // TikTok chỉ tìm theo kênh: chạy khi chọn TikTok, dán link tiktok, hoặc từ khoá dạng @kênh
-      const tiktokHandleLike = /^@[\w.]{2,}$/.test(q);
-      if (platformFilter === 'TIKTOK' || customTargetUrl.includes('tiktok.com') || (platformFilter === 'ALL' && tiktokHandleLike)) {
-        const targetHandle = customTargetUrl.includes('tiktok.com') ? customTargetUrl.trim() : q;
-        if (targetHandle) {
-          tasks.push(
-            api
-              .post(
-                '/tools/hunt-tiktok-channel',
-                {
-                  handle: targetHandle,
-                  limit: platformFilter === 'ALL' ? Math.ceil(limit / 2) : limit,
-                },
-                { timeout: 90000 }
-              )
-              .then((res) => {
-                if (res.data?.success && Array.isArray(res.data?.items)) {
-                  return (res.data.items as any[]).map((it) => ({
-                    id: it.id,
-                    url: it.url,
-                    caption: it.desc || it.title || '',
-                    mediaUrls: it.cover ? [it.cover] : [],
-                    previewCover: it.cover,
-                    videoUrl: it.url,
-                    hasVideo: true,
-                    mediaType: 'VIDEO' as const,
-                    mediaCount: 1,
-                    author: it.channel || 'TikTok Creator',
-                    reactions: it.likes || 0,
-                    comments: it.comments || 0,
-                    shares: 0,
-                    viralScore: (it.likes || 0) + (it.views ? Math.round(it.views / 20) : 0),
-                    isViral: (it.likes || 0) > 100 || (it.views || 0) > 5000,
-                    platform: 'TIKTOK' as const,
-                    sourceGroup: it.channel || 'TikTok',
-                    isAlreadyImported: Boolean(it.isAlreadyImported),
-                    postStatus: it.postStatus,
-                  }));
-                }
-                return [];
-              })
-              .catch((e) => {
-                console.warn('Lỗi cào TikTok:', e.message);
-                errors.push(huntErrorText(e));
-                return [];
-              })
-          );
-        }
-      }
-
-      // Báo / YouTube / Reddit theo từ khoá (máy chủ tự đọc, không cần worker hay nick)
-      const webPlatforms = (['NEWS', 'YOUTUBE', 'REDDIT'] as const).filter((p) => platformFilter === 'ALL' || platformFilter === p);
-      if (q && !customTargetUrl.trim() && webPlatforms.length > 0) {
-        tasks.push(
-          api
-            .post('/tools/hunt-keyword-web', { keyword: q, platforms: webPlatforms, limit: platformFilter === 'ALL' ? Math.ceil(limit / 2) : limit }, { timeout: 60000 })
-            .then((res) => {
-              const errs = Object.values(res.data?.errors || {}) as string[];
-              const items = Array.isArray(res.data?.items) ? (res.data.items as HuntedPost[]) : [];
-              if (items.length === 0 && errs.length > 0) errors.push(`Săn bài lỗi: ${errs[0]}`);
-              return items.map((it) => ({ ...it, mediaUrls: it.mediaUrls || [] }));
-            })
-            .catch((e) => {
-              console.warn('Lỗi săn Báo/YouTube/Reddit:', e.message);
-              errors.push(huntErrorText(e));
-              return [];
-            })
-        );
-      }
-
-      // Nền tảng nào xong trước hiện trước (Báo/YouTube vài giây; Facebook/Threads có thể vài phút)
-      let pending = tasks.length;
-      const progressKey = 'hunt-progress';
-      await Promise.all(tasks.map((t) => t.then((arr) => {
-        pending -= 1;
-        if (Array.isArray(arr) && arr.length > 0) {
-          combinedItems.push(...arr);
-          setPosts([...combinedItems].sort((a, b) => (b.viralScore || 0) - (a.viralScore || 0)));
-          setLoading(false);
-        }
-        if (pending > 0 && combinedItems.length > 0) {
-          message.loading({ content: `Đã có ${combinedItems.length} bài, đang lấy thêm từ ${pending} nền tảng nữa…`, key: progressKey, duration: 0 });
-        }
-      })));
-      message.destroy(progressKey);
-
-      if (combinedItems.length > 0) {
-        combinedItems.sort((a, b) => (b.viralScore || 0) - (a.viralScore || 0));
-        setPosts(combinedItems);
-
-        const validNew = combinedItems.filter((it) => !it.isAlreadyImported);
-        const topIds = (validNew.length > 0 ? validNew : combinedItems).slice(0, 10).map((it) => it.id);
-        setSelectedIds(new Set(topIds));
-
-        const viralCount = combinedItems.filter((it) => it.isViral || (it.viralScore || 0) > 20).length;
-        const dupCount = combinedItems.length - validNew.length;
-        message.success(
-          `Đã tìm thấy ${combinedItems.length} bài viết khớp từ khoá "${q || 'Hot'}"! Có ${viralCount} bài tương tác cao.${
-            dupCount > 0 ? ` (Tự động bỏ chọn ${dupCount} bài đã từng đăng)` : ''
-          }`
-        );
-        if (autoGeminiCurate) {
-          handleGeminiCuratePosts(combinedItems);
-        }
-      } else {
-        // Cả các nền tảng đều lỗi (worker treo/tắt, mất mạng…) → báo lỗi thật, đừng nói "không có bài"
-        if (errors.length > 0 && errors.length === tasks.length) message.error(errors[0], 6);
-        else message.warning('Không tìm thấy bài viết nào khớp với từ khoá này. Hãy thử từ khoá phổ biến hơn!');
-      }
-    } catch (err: any) {
-      message.error(err?.response?.data?.error || err?.message || 'Lỗi khi quét bài viết');
-    } finally {
-      setLoading(false);
-    }
+    const fresh = run.items.filter((p) => !p.isAlreadyImported);
+    // Người dùng đã tự chọn trong lúc chờ thì giữ nguyên lựa chọn đó
+    setSelectedIds((prev) => (prev.size > 0 ? prev : new Set((fresh.length > 0 ? fresh : run.items).slice(0, 10).map((p) => p.id))));
+    const dup = run.items.length - fresh.length;
+    message.success(`Tìm được ${run.items.length} bài cho "${q || currentScanningGroup?.name || 'nhóm đang chọn'}"${dup > 0 ? `, ${dup} bài đã đăng trước đó` : ''}.`);
+    // Tự chấm chỉ khi đã có key; chưa có thì thôi, đừng bật hộp cài đặt chắn kết quả
+    if (autoGeminiCurate && getStoredGeminiKeys()) handleGeminiCuratePosts(run.items);
   };
+
+  const handleHunt = (overrideKeyword?: unknown) => {
+    // Gọi từ nút/Enter thì nhận event → bỏ qua; gọi từ dải Google Trends thì nhận từ khoá
+    const q = (typeof overrideKeyword === 'string' ? overrideKeyword : keyword).trim();
+    const target = customTargetUrl.trim();
+    if (!q && !target) {
+      message.warning('Nhập từ khoá muốn săn trước đã.');
+      return;
+    }
+    let keys: HuntKey[];
+    if (platformFilter !== 'ALL') {
+      keys = [platformFilter];
+    } else if (target) {
+      keys = [target.includes('tiktok.com') ? 'TIKTOK' : target.includes('threads') ? 'THREADS' : 'FACEBOOK'];
+    } else {
+      keys = ['NEWS', 'FACEBOOK', 'THREADS'];
+      // Reddit chặn đọc bằng cookie → chỉ chạy cùng khi đã khai Client ID. TikTok chỉ tìm được theo kênh (@tên)
+      if (redditConfig?.mode === 'OAUTH') keys.push('REDDIT');
+      if (/^@[\w.]{2,}$/.test(q)) keys.push('TIKTOK');
+    }
+    runHunt(q, keys);
+  };
+
+  /** Danh sách bài sắp bị thay bằng nguồn khác (quét nhóm, nguồn mục tiêu…) → bỏ lượt săn từ khoá đang có. */
+  const dropHunt = () => {
+    huntSeqRef.current++;
+    setHuntRun(null);
+    setHuntPlatform('ALL');
+  };
+
+  /** Tải lại trang không mất kết quả: hiện lại lượt săn gần nhất; nền tảng đang chạy dở thì đánh dấu bị ngắt. */
+  useEffect(() => {
+    if (hunterMode !== 'HUNT_POSTS' || huntRun || autoRunRef.current || posts.length > 0 || loading) return;
+    const last = loadHunt();
+    if (!last) return;
+    setHuntRun({
+      ...last,
+      status: last.status.map((x) => (x.state === 'RUN' ? { ...x, state: 'ERR' as const, note: 'Chưa xong lúc bạn rời hoặc tải lại trang.' } : x)),
+    });
+    setPosts(last.items);
+    if (!keyword) setKeyword(last.q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hunterMode]);
 
   // ── Thao tác cào nguồn mục tiêu (Tab 3) ──
   const handleScanTargetSource = async (overrideUrl?: string, overrideName?: string) => {
@@ -1209,6 +1191,7 @@ export default function ViralHunter() {
           fbItems.sort((a, b) => (b.viralScore || 0) - (a.viralScore || 0));
         }
 
+        dropHunt();
         setPosts(fbItems);
         const validNewPosts = fbItems.filter((it) => !it.isAlreadyImported);
         setSelectedIds(new Set((validNewPosts.length > 0 ? validNewPosts : fbItems).slice(0, 10).map((it) => it.id)));
@@ -1554,8 +1537,12 @@ export default function ViralHunter() {
   const handleOpenInbox = async () => {
     setInboxLoading(true);
     try {
-      const res = await api.get('/viral-sources/inbox');
-      const items: HuntedPost[] = (Array.isArray(res.data) ? res.data : []).map((it: any) => ({
+      // Bản gọn 7 ngày: cả hộp kèm toàn văn nặng hàng trăm MB
+      const res = await api.get('/viral-sources/inbox', { params: { lite: true, days: 7 } });
+      const items: HuntedPost[] = (Array.isArray(res.data) ? res.data : []).map((raw: any) => {
+        const viralScore = (raw.reactions || 0) + (raw.comments || 0) * 2 + (raw.shares || 0) * 3;
+        return { ...raw, previewCover: raw.previewCover || raw.images?.[0], viralScore, isViral: viralScore >= 50 };
+      }).map((it: any) => ({
         ...it,
         id: `inbox_${it.inboxId}`,
         mediaUrls: fbMediaUrls(it),
@@ -1563,10 +1550,9 @@ export default function ViralHunter() {
         reactions: it.reactions || 0,
         comments: it.comments || 0,
         shares: it.shares || 0,
-        viralScore: it.viralScore || 0,
-        isViral: Boolean(it.isViral),
       }));
       setPlatformFilter('FACEBOOK');
+      dropHunt();
       setPosts(items);
       setSelectedIds(new Set());
       if (items.length === 0) {
@@ -1611,6 +1597,10 @@ export default function ViralHunter() {
   // Filtered Posts
   const filteredPosts = useMemo(() => {
     let list = [...posts];
+
+    if (hunterMode === 'HUNT_POSTS' && huntPlatform !== 'ALL') {
+      list = list.filter((p) => p.platform === huntPlatform);
+    }
 
     if (hideAlreadyImported) {
       list = list.filter((p) => !p.isAlreadyImported);
@@ -1660,7 +1650,17 @@ export default function ViralHunter() {
     }
 
     return list;
-  }, [posts, hideAlreadyImported, postDateFilter, minReactionsFilter, mediaFilter, sortBy, onlyShowHighQualityAi, hunterMode, targetMinReactions, targetSortOrder]);
+  }, [posts, huntPlatform, hideAlreadyImported, postDateFilter, minReactionsFilter, mediaFilter, sortBy, onlyShowHighQualityAi, hunterMode, targetMinReactions, targetSortOrder]);
+
+  const hiddenByFilter = hunterMode !== 'HUNT_POSTS' ? 0
+    : posts.filter((p) => huntPlatform === 'ALL' || p.platform === huntPlatform).length - filteredPosts.length;
+  const showAllHunted = () => {
+    setMinReactionsFilter(0);
+    setMediaFilter('ALL');
+    setPostDateFilter('ALL');
+    setHideAlreadyImported(false);
+    setOnlyShowHighQualityAi(false);
+  };
 
   const selectedPosts = useMemo(() => {
     return filteredPosts.filter((p) => selectedIds.has(p.id));
@@ -2529,7 +2529,6 @@ export default function ViralHunter() {
                   { label: 'Báo', value: 'NEWS' },
                   { label: 'Facebook', value: 'FACEBOOK' },
                   { label: 'Threads', value: 'THREADS' },
-                  { label: 'YouTube', value: 'YOUTUBE' },
                   { label: 'Reddit', value: 'REDDIT' },
                   { label: 'TikTok', value: 'TIKTOK' },
                 ]}
@@ -2633,6 +2632,32 @@ export default function ViralHunter() {
                 </button>
               </div>
             </div>
+
+            {huntRun && (
+              <div className="vh-run" aria-live="polite">
+                <button type="button" className={`vh-run-chip${huntPlatform === 'ALL' ? ' is-on' : ''}`} onClick={() => setHuntPlatform('ALL')}>
+                  Tất cả <b>{posts.length}</b>
+                </button>
+                {huntRun.status.map((x) => x.state === 'ERR' ? (
+                  <Tooltip key={x.key} title={x.note}>
+                    <button type="button" className="vh-run-chip is-err" onClick={() => runHunt(huntRun.q, [x.key], { ...huntRun, items: posts })} disabled={loading}>
+                      <ReloadOutlined /> {HUNT_LABEL[x.key]} lỗi, thử lại
+                    </button>
+                  </Tooltip>
+                ) : (
+                  <button key={x.key} type="button" className={`vh-run-chip${huntPlatform === x.key ? ' is-on' : ''}`} disabled={x.state === 'RUN' || x.count === 0}
+                    onClick={() => setHuntPlatform(huntPlatform === x.key ? 'ALL' : x.key)}>
+                    {x.state === 'RUN' && <LoadingOutlined />} {HUNT_LABEL[x.key]} {x.state === 'RUN' ? 'đang tìm' : <b>{x.count}</b>}
+                  </button>
+                ))}
+                {hiddenByFilter > 0 && (
+                  <span className="vh-run-hidden">
+                    {hiddenByFilter} bài bị bộ lọc ẩn
+                    <button type="button" onClick={showAllHunted}>Hiện hết</button>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -2789,13 +2814,13 @@ export default function ViralHunter() {
                     <>
                       Kết quả cho từ khoá{' '}
                       <span className="text-amber-400 font-mono font-bold">
-                        "{keyword || currentScanningGroup?.name || 'Hot'}"
+                        "{huntRun?.q || keyword || currentScanningGroup?.name || 'Hot'}"
                       </span>
                     </>
                   )}:
                 </span>
                 <span className="text-xs text-slate-400">
-                  Tìm thấy <strong className="text-white">{filteredPosts.length}</strong> bài viết chất lượng cao
+                  <strong className="text-white">{filteredPosts.length}</strong> bài
                 </span>
               </div>
 
@@ -3209,11 +3234,12 @@ export default function ViralHunter() {
           <h4>
             {hunterMode === 'TARGET_SOURCES'
               ? 'Chưa có bài nào từ nguồn này'
-              : 'Chưa có bài nào'}
+              : hiddenByFilter > 0 ? `${hiddenByFilter} bài đang bị bộ lọc ẩn` : 'Chưa có bài nào'}
           </h4>
           <p>
             {hunterMode === 'TARGET_SOURCES'
               ? 'Dán link group hoặc fanpage ở trên rồi bấm Cào bài.'
+              : hiddenByFilter > 0 ? 'Nới mức tương tác hoặc định dạng, hoặc hiện hết bài đã tìm được.'
               : 'Nhập từ khoá ở trên rồi bấm Săn bài, hoặc chọn một nhóm bên tab Tìm nguồn mới.'}
           </p>
           <div className="mt-4">
@@ -3225,12 +3251,14 @@ export default function ViralHunter() {
                   if (first) {
                     handleScanTargetSource(first.url, first.name);
                   }
+                } else if (hiddenByFilter > 0) {
+                  showAllHunted();
                 } else {
                   setHunterMode('DISCOVER_GROUPS');
                 }
               }}
             >
-              {hunterMode === 'TARGET_SOURCES' ? 'Cào thử nguồn đầu tiên' : 'Tìm nhóm chất lượng'}
+              {hunterMode === 'TARGET_SOURCES' ? 'Cào thử nguồn đầu tiên' : hiddenByFilter > 0 ? 'Hiện hết bài' : 'Tìm nhóm chất lượng'}
             </Button>
           </div>
         </div>

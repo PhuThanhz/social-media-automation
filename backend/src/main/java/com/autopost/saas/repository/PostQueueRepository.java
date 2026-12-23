@@ -329,4 +329,19 @@ public interface PostQueueRepository extends JpaRepository<PostQueue, Long> {
     @Query("UPDATE PostQueue p SET p.scheduledAt = :at WHERE p.id = :id AND p.status = 'PENDING'")
     int reschedulePending(@org.springframework.data.repository.query.Param("id") Long id,
                           @org.springframework.data.repository.query.Param("at") LocalDateTime at);
+
+    /** Nhịp đăng: [target_fanpage_id, ngày, số bài đã đăng, giờ đăng cuối] — trang Theo dõi Page. */
+    @Query("SELECT p.targetFanpageId, CAST(p.publishedAt AS date), COUNT(p), MAX(p.publishedAt) FROM PostQueue p WHERE p.campaign.user.id = :userId AND p.status IN ('PUBLISHED', 'WARNING') AND p.publishedAt >= :since GROUP BY p.targetFanpageId, CAST(p.publishedAt AS date)")
+    List<Object[]> countPublishedByTargetAndDay(@org.springframework.data.repository.query.Param("userId") Long userId, @org.springframework.data.repository.query.Param("since") LocalDateTime since);
+
+    @Query("SELECT p FROM PostQueue p WHERE p.campaign.user.id = :userId AND p.status IN ('PUBLISHED', 'WARNING') AND p.publishedAt IS NOT NULL AND p.targetFanpageId IN :targets ORDER BY p.publishedAt DESC")
+    List<PostQueue> findRecentPublishedByTargets(@org.springframework.data.repository.query.Param("userId") Long userId, @org.springframework.data.repository.query.Param("targets") java.util.Collection<String> targets, org.springframework.data.domain.Pageable pageable);
+
+    /** Lịch tháng: bài đã đăng trong [from, to) — chỉ các cột cần vẽ, thứ tự cột khớp PostCalendar.Row. */
+    @Query("SELECT p.id, p.status, p.targetFanpageId, p.scheduledAt, p.publishedAt, p.title, SUBSTRING(p.content, 1, 160), p.targetGroupNames, p.publishedPostUrl, SUBSTRING(p.errorMessage, 1, 300), p.postType, p.fbPostId FROM PostQueue p WHERE p.campaign.user.id = :userId AND p.status IN ('PUBLISHED', 'WARNING') AND p.publishedAt >= :from AND p.publishedAt < :to")
+    List<Object[]> findPublishedForCalendar(@org.springframework.data.repository.query.Param("userId") Long userId, @org.springframework.data.repository.query.Param("from") LocalDateTime from, @org.springframework.data.repository.query.Param("to") LocalDateTime to);
+
+    /** Lịch tháng: bài chưa đăng xong hẹn trước :to. Không chặn đầu dưới vì bài chờ quá giờ được tính vào hôm nay. */
+    @Query("SELECT p.id, p.status, p.targetFanpageId, p.scheduledAt, p.publishedAt, p.title, SUBSTRING(p.content, 1, 160), p.targetGroupNames, p.publishedPostUrl, SUBSTRING(p.errorMessage, 1, 300), p.postType, p.fbPostId FROM PostQueue p WHERE p.campaign.user.id = :userId AND p.status IN ('PENDING', 'PROCESSING', 'PENDING_APPROVAL', 'META_SCHEDULING', 'META_SCHEDULED', 'NEEDS_REVIEW', 'FAILED') AND p.scheduledAt < :to")
+    List<Object[]> findOpenForCalendar(@org.springframework.data.repository.query.Param("userId") Long userId, @org.springframework.data.repository.query.Param("to") LocalDateTime to);
 }

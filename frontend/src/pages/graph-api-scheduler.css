@@ -160,6 +160,9 @@
 .graph-api-history-actions .ant-select { min-width: 180px; }
 
 .graph-api-history-list { display: grid; }
+.graph-api-history-anchor { scroll-margin-top: 72px; }
+.graph-api-history-row > .ant-tag { justify-self: start; margin: 0; }
+.graph-api-history-pages.ant-pagination { margin-top: 14px; }
 .graph-api-history-row {
   display: grid;
   grid-template-columns: 165px minmax(140px, 0.65fr) minmax(220px, 1.4fr) 145px auto;
