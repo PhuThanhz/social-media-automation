@@ -476,11 +476,32 @@ public class VideoToolController {
      * biết, chỉ thử lại khi không ra bài nào. Lọc theo ngày cũng có thể ít bài thật nên không coi là thiếu.
      */
     static boolean shouldTryAnotherNick(Map<String, Object> req, int found, int targetLimit, boolean dateMode) {
+        if (isKeywordSearch(req)) return found == 0; // có nick bị Facebook trả trang tìm kiếm trống
         if (!Boolean.TRUE.equals(req.get("readTimes"))) return false;
         if (found == 0) return true;
         boolean incremental = req.get("knownUrls") instanceof java.util.Collection<?> known && !known.isEmpty();
         return !incremental && !dateMode && targetLimit > SPARSE_ITEMS && found <= SPARSE_ITEMS;
     }
+
+    /** Săn theo từ khoá trên toàn Facebook (không chỉ định group/page). */
+    static boolean isKeywordSearch(Map<String, Object> req) {
+        return blank(req.get("groupUrl")) && !blank(req.get("keyword"));
+    }
+
+    private static boolean blank(Object o) {
+        return o == null || o.toString().isBlank();
+    }
+
+    /** Nick đang chọn đứng đầu, theo sau là các nick khác (mỗi c_user một lần) để đổi khi nick đầu không ra bài. */
+    static List<String> chosenFirst(String chosen, List<String> others) {
+        String cUser = com.autopost.saas.service.SocialAccountService.extractCUser(chosen);
+        List<String> out = new java.util.ArrayList<>(List.of(chosen));
+        for (String c : others) {
+            if (!java.util.Objects.equals(cUser, com.autopost.saas.service.SocialAccountService.extractCUser(c))) out.add(c);
+        }
+        return out;
+    }
+
     private static final long SCAN_COOKIE_COOLDOWN_MS = 60 * 60 * 1000L;
     /** c_user → thời điểm hết tạm bỏ qua (cookie bị Facebook đá ra khi cào). Không đụng tokenStatus để không ảnh hưởng đăng bài. */
     private final Map<String, Long> scanCookieCooldown = new java.util.concurrent.ConcurrentHashMap<>();
@@ -586,6 +607,8 @@ public class VideoToolController {
                     cookieString = fallbackCookies.get(0);
                     reqBody.put("cookieString", cookieString);
                 }
+            } else if (isKeywordSearch(reqBody)) {
+                fallbackCookies = chosenFirst(cookieString, pickScanCookies(null));
             }
 
             // Lấy danh sách URL, ID và trích đoạn nội dung các bài viết đã có trong Lịch Đăng để báo cho Worker cuộn sâu lấy đủ số bài MỚI chưa đăng

@@ -535,6 +535,8 @@ async function huntFacebookFeed(params, deps = {}) {
     return true;
   };
   const trimmedKeyword = keyword ? String(keyword).trim() : '';
+  const minReactionsNum = Number(minReactions) || 0;
+  const hasEnoughReactions = (it) => (it.reactions || 0) >= minReactionsNum || (it.viralScore || 0) >= minReactionsNum;
 
   // Chuyển danh sách bài trùng sang Set O(1) để tra cứu siêu tốc, không bị lag event loop khi có hàng nghìn bài cũ
   const excludeIdSet = new Set();
@@ -602,8 +604,8 @@ async function huntFacebookFeed(params, deps = {}) {
   const maxItems = Math.min(Math.max(requestedLimit, 1), userDateMode ? 200 : 100);
   // Yêu cầu quét 50 bài Group là chế độ lấy đủ: không dừng sớm chỉ vì Facebook tạm đứng feed
   // vài vòng. Backend chờ tối đa 300 giây, nên chừa khoảng 40 giây cho serialize/network.
-  const requireExactGroupLimit = !isPage && !userDateMode && maxItems >= 50;
-  const scanSeconds = userDateMode ? 180 : appliedWindowDays ? 120 : requireExactGroupLimit ? 260 : groupTimes ? 140 : 80;
+  const requireExactGroupLimit = !isPage && !isGlobalSearch && !userDateMode && maxItems >= 50;
+  const scanSeconds = userDateMode ? 180 : appliedWindowDays ? 120 : requireExactGroupLimit ? 260 : groupTimes ? 140 : isGlobalSearch ? 60 : 80;
   const scanDeadline = Date.now() + scanSeconds * 1000;
 
   let navUrl = normalizedGroupUrl;
@@ -869,7 +871,7 @@ async function huntFacebookFeed(params, deps = {}) {
         if (dateMode) {
           if (it.postedAt !== null && it.postedAt >= fromTs && it.postedAt <= toTs && !it.isAlreadyImported && matchesMediaFilter(it)) n++;
         } else {
-          if (!it.isAlreadyImported && matchesMediaFilter(it)) n++;
+          if (!it.isAlreadyImported && matchesMediaFilter(it) && (!isGlobalSearch || hasEnoughReactions(it))) n++;
         }
       }
       return n;
@@ -1567,7 +1569,7 @@ async function huntFacebookFeed(params, deps = {}) {
       }
       // Nếu đã quét được nhiều hơn 3.5 lần maxItems (hoặc tối thiểu 60 bài gần nhất)
       // thì dừng sớm để trả kết quả ngay, tránh cuộn vô tận vào các bài cũ tốn thời gian
-      if (!requireExactGroupLimit && !dateMode && collectedItemsMap.size >= Math.max(maxItems * 3.5, 60)) {
+      if (!requireExactGroupLimit && !dateMode && collectedItemsMap.size >= Math.max(maxItems * 3.5, isGlobalSearch ? 30 : 60)) {
         stopReason = 'ENOUGH_SCANNED';
         console.log(`[FB_Group_Hunter] ℹ️ Đã quét đủ ${collectedItemsMap.size} bài gần nhất của feed, dừng cuộn để trả kết quả nhanh.`);
         break;
@@ -1711,9 +1713,10 @@ async function huntFacebookFeed(params, deps = {}) {
         alreadyPosted.sort((a, b) => (b.viralScore || 0) - (a.viralScore || 0));
       }
 
-      if (Number(minReactions) > 0) {
-        const minVal = Number(minReactions);
-        newUnposted = newUnposted.filter(it => (it.reactions || 0) >= minVal || (it.viralScore || 0) >= minVal);
+      // Tìm theo từ khoá: vẫn trả bài ít tương tác (xếp sau) để giao diện báo "bị bộ lọc ẩn" thay vì mất hẳn
+      if (minReactionsNum > 0) {
+        const enough = newUnposted.filter(hasEnoughReactions);
+        newUnposted = isGlobalSearch ? [...enough, ...newUnposted.filter((it) => !hasEnoughReactions(it))] : enough;
       }
 
       // Đảm bảo ưu tiên trả về đủ `maxItems` bài viết MỚI CHƯA TỪNG ĐĂNG
@@ -1724,7 +1727,7 @@ async function huntFacebookFeed(params, deps = {}) {
         const nonMatching = newUnposted.filter((it) => !matchesMediaFilter(it));
         items = [...matching.slice(0, maxItems), ...nonMatching, ...alreadyPosted];
       } else {
-        items = [...newUnposted.slice(0, maxItems), ...alreadyPosted];
+        items = [...newUnposted.slice(0, isGlobalSearch ? maxItems * 2 : maxItems), ...alreadyPosted];
       }
     }
     const exactCount = countTowardsLimit();

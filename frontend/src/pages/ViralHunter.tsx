@@ -988,10 +988,11 @@ export default function ViralHunter() {
         postStatus: it.postStatus,
       }));
     }
-    const common = { keyword: q || undefined, limit: cap, minReactions: minReactionsFilter, sortViral: true };
+    // Threads lấy hết rồi để giao diện lọc (đếm được bài bị ẩn); Facebook cần biết bộ lọc để cuộn đủ số bài khớp
+    const common = { keyword: q || undefined, limit: cap, sortViral: true };
     const { data } = key === 'THREADS'
       ? await api.post('/tools/hunt-threads', { ...common, targetUrl: target.includes('threads') ? target : undefined }, { timeout: 120000 })
-      : await api.post('/tools/hunt-facebook-group', { ...common, groupUrl: target.includes('facebook') ? target : undefined, cookieString: activeCookieAcc?.accessToken || undefined }, { timeout: 320000 });
+      : await api.post('/tools/hunt-facebook-group', { ...common, minReactions: minReactionsFilter, mediaFilter, groupUrl: target.includes('facebook') ? target : undefined, cookieString: activeCookieAcc?.accessToken || undefined }, { timeout: 320000 });
     if (!data?.success) throw new Error(data?.error || 'Không có phản hồi');
     return ((data.items || []) as any[]).map((it) => ({ ...it, mediaUrls: key === 'FACEBOOK' ? fbMediaUrls(it) : it.mediaUrls, platform: key }));
   };
@@ -1024,7 +1025,8 @@ export default function ViralHunter() {
       let got: HuntedPost[] = [];
       let note: string | undefined;
       try {
-        got = await huntOne(key, q, cap);
+        // Facebook phải cuộn trang nên chia bớt; nguồn khác đọc nhanh, lấy đủ số bài đã chọn
+        got = await huntOne(key, q, key === 'FACEBOOK' ? cap : limit);
       } catch (e: any) {
         note = huntErrorText(e, key !== 'NEWS' && key !== 'REDDIT');
       }
