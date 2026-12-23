@@ -147,6 +147,8 @@ export interface CustomFramePreset {
   showLogo?: boolean;
   logoUrl?: string;
   logoPos?: Corner;
+  logoX?: number; // % — bỏ trống thì giữ vị trí logo hiện tại của bài
+  logoY?: number;
   logoSize?: number;
   logoOpacity?: number;
   logoFrame?: LogoFrame;
@@ -181,10 +183,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#111111',
     accent: '#e3151a',
     footerText: 'VIETNAM HEALTHY NEW',
-    showLogo: true,
-    logoUrl: bundledFrame('vietnam-health-news-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -203,10 +207,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#111111',
     accent: '#e3151a',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('ban-tin-y-te-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -225,10 +231,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#ffffff',
     accent: '#f5c518',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('hong-hot-kinh-te-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -247,10 +255,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#ffffff',
     accent: '#ffd400',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('ha-noi-tv-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -269,10 +279,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#ffffff',
     accent: '#e3151a',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('nghien-xe-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -291,10 +303,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#ffffff',
     accent: '#ffb800',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('radiant-entertainment-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -313,10 +327,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#ffffff',
     accent: '#ffc94a',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('radiant-vietnam-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -335,10 +351,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#111111',
     accent: '#c2410c',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('sai-gon-tv-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -357,10 +375,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#111111',
     accent: '#e3151a',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('thong-tin-y-te-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -379,6 +399,14 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#ffffff',
     accent: '#38bdf8',
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
+    logoPos: 'tr',
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
+    logoOpacity: 1,
+    logoFrame: 'none',
   },
   {
     id: 'vietnam_business_news',
@@ -395,10 +423,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#111111',
     accent: '#c8102e',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('vietnam-business-news-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -417,10 +447,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#111111',
     accent: '#1d4ed8',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('vietnam-economy-news-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -439,10 +471,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#111111',
     accent: '#16a34a',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('vietnam-health-news-2026-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -461,10 +495,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#111111',
     accent: '#b45309',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('vietnam-real-estate-logo.webp'),
-    logoPos: 'tr',
-    logoSize: 220,
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
+    logoPos: 'tl', // góc phải khung này đã in logo riêng
+    logoX: 3.8,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -483,10 +519,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textAlign: 'center',
     textColor: '#111111',
     accent: '#db2777',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('woman-vietnam-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -507,10 +545,12 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     anchorBottom: true,
     textColor: '#ffffff',
     accent: '#f9be6b',
-    showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: bundledFrame('wtfacts-logo.webp'),
+    showLogo: true, // logo Radiant chữ trắng ở góc ảnh
+    logoUrl: bundledFrame('radiant-logo-white.webp'),
     logoPos: 'tr',
-    logoSize: 220,
+    logoX: 82,
+    logoY: 4,
+    logoSize: 205,
     logoOpacity: 1,
     logoFrame: 'none',
   },
@@ -563,6 +603,7 @@ const channelStylePatch = (channel: CustomFramePreset) => ({
         showLogo: channel.showLogo ?? true,
         logoUrl: channel.logoUrl,
         logoPos: channel.logoPos ?? 'tr',
+        ...(channel.logoX != null ? { logoX: channel.logoX, logoY: channel.logoY ?? 4 } : {}),
         logoSize: channel.logoSize ?? 220,
         logoOpacity: channel.logoOpacity ?? 1,
         logoFrame: channel.logoFrame ?? 'none',
@@ -1890,6 +1931,7 @@ export default function NewsCardStudio() {
               showLogo: preset.showLogo ?? true,
               logoUrl: preset.logoUrl,
               logoPos: preset.logoPos ?? 'tr',
+              ...(preset.logoX != null ? { logoX: preset.logoX, logoY: preset.logoY ?? 4 } : {}),
               logoSize: preset.logoSize ?? 220,
               logoOpacity: preset.logoOpacity ?? 1,
               logoFrame: preset.logoFrame ?? 'none',
@@ -2006,6 +2048,7 @@ export default function NewsCardStudio() {
                   showLogo: channel.showLogo ?? true,
                   logoUrl: channel.logoUrl,
                   logoPos: channel.logoPos ?? 'tr',
+                  ...(channel.logoX != null ? { logoX: channel.logoX, logoY: channel.logoY ?? 4 } : {}),
                   logoSize: channel.logoSize ?? 220,
                   logoOpacity: channel.logoOpacity ?? 1,
                   logoFrame: channel.logoFrame ?? 'none',

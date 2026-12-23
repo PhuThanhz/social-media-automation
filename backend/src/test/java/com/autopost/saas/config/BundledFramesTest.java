@@ -22,7 +22,7 @@ class BundledFramesTest {
         List<String> files = new ArrayList<>();
         Matcher m = Pattern.compile("bundledFrame\\('([^']+)'\\)").matcher(studio);
         while (m.find()) files.add(m.group(1));
-        assertTrue(files.size() >= 31, "Thiếu khung có sẵn: " + files.size());
+        assertTrue(files.size() >= 32, "Thiếu khung có sẵn: " + files.size());
         for (String f : files) {
             assertNotNull(getClass().getResource("/bundled-uploads/frames/" + f), "Thiếu ảnh " + f);
         }
