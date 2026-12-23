@@ -24,6 +24,7 @@ import {
 import { DeleteOutlined, DownloadOutlined, KeyOutlined, ReloadOutlined, UploadOutlined, CloudUploadOutlined, UndoOutlined, RedoOutlined, QuestionCircleOutlined, PlusOutlined, PictureOutlined, PlayCircleOutlined, SoundOutlined, MutedOutlined, EyeInvisibleOutlined, RobotOutlined } from '@ant-design/icons';
 import FacebookPostPreview from '../components/studio/FacebookPostPreview';
 import api from '../config/axios';
+import { runtime } from '../config/runtime';
 import { getStoredGeminiKeys, saveStoredGeminiKeys } from '../components/modals/AiSettingsModal';
 import {
   BADGE_PRESETS,
@@ -160,12 +161,15 @@ const PRESETS_KEY = 'newsCardStudio.presets.v1';
 const CUSTOM_FRAMES_KEY = 'newsCardStudio.customFrames.v1';
 const PREVIEW_MODE_KEY = 'newsCardStudio.previewMode';
 
+/** Ảnh khung/logo đóng gói sẵn trong app (backend: resources/bundled-uploads/frames). */
+const bundledFrame = (file: string) => `${runtime.backendBase}/uploads/frames/${file}`;
+
 const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
   {
     id: 'vietnam_health_news',
     name: 'Vietnam Healthy New',
     tagColor: '#ef4444',
-    url: 'http://localhost:8081/uploads/43130ba9-7445-4a77-998d-2436b85c5e11.png',
+    url: bundledFrame('vietnam-health-news.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 68,
@@ -178,7 +182,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     accent: '#e3151a',
     footerText: 'VIETNAM HEALTHY NEW',
     showLogo: true,
-    logoUrl: 'http://localhost:8081/uploads/8e90b86e-d533-4521-b58d-82cd1880c07f.png',
+    logoUrl: bundledFrame('vietnam-health-news-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -188,7 +192,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'ban_tin_y_te',
     name: 'Bản Tin Y Tế',
     tagColor: '#ef4444',
-    url: 'http://localhost:8081/uploads/7884a73b-f800-40ec-b2df-a1f18403c9e9.png',
+    url: bundledFrame('ban-tin-y-te.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 35,
@@ -200,7 +204,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#111111',
     accent: '#e3151a',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/9d15a018-0b96-4ab1-a5dc-774916873916.png',
+    logoUrl: bundledFrame('ban-tin-y-te-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -210,7 +214,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'hong_hot_kinh_te',
     name: 'Hóng Hot Kinh Tế',
     tagColor: '#f59e0b',
-    url: 'http://localhost:8081/uploads/01b267f8-3c36-4c02-94d3-8ebff253c879.png',
+    url: bundledFrame('hong-hot-kinh-te.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 51,
@@ -222,7 +226,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#ffffff',
     accent: '#f5c518',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/1f3017f8-239c-4f2a-8cf4-bfed68031968.png',
+    logoUrl: bundledFrame('hong-hot-kinh-te-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -232,7 +236,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'ha_noi_tv',
     name: 'Hà Nội TV',
     tagColor: '#dc2626',
-    url: 'http://localhost:8081/uploads/1e25160e-6454-4075-9077-4026a1180bfc.png',
+    url: bundledFrame('ha-noi-tv.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 64,
@@ -244,7 +248,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#ffffff',
     accent: '#ffd400',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/48ea8d01-a96d-45f3-aaef-27fa29a3c535.png',
+    logoUrl: bundledFrame('ha-noi-tv-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -254,7 +258,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'nghien_xe',
     name: 'Nghiện Xe',
     tagColor: '#ef4444',
-    url: 'http://localhost:8081/uploads/4d7ecbc4-9446-41b1-9dc5-bc61200e2a3e.png',
+    url: bundledFrame('nghien-xe.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 62,
@@ -266,7 +270,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#ffffff',
     accent: '#e3151a',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/70097b86-cfb8-40ef-9cd3-9d29a18bece6.png',
+    logoUrl: bundledFrame('nghien-xe-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -276,7 +280,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'radiant_entertainment',
     name: 'Radiant Entertainment',
     tagColor: '#a855f7',
-    url: 'http://localhost:8081/uploads/cded0119-fff1-4595-9aad-b1908bfaaf27.png',
+    url: bundledFrame('radiant-entertainment.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 57,
@@ -288,7 +292,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#ffffff',
     accent: '#ffb800',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/c8faadb7-edb2-474a-b0e9-04416b23af37.png',
+    logoUrl: bundledFrame('radiant-entertainment-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -298,7 +302,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'radiant_vietnam',
     name: 'Radiant Vietnam',
     tagColor: '#b91c1c',
-    url: 'http://localhost:8081/uploads/398eb17f-9e0e-4e41-afaa-49b250558978.png',
+    url: bundledFrame('radiant-vietnam.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 51,
@@ -310,7 +314,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#ffffff',
     accent: '#ffc94a',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/383a9540-29ae-478f-a8a5-89b985aa2603.png',
+    logoUrl: bundledFrame('radiant-vietnam-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -320,7 +324,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'sai_gon_tv',
     name: 'Sài Gòn TV',
     tagColor: '#eab308',
-    url: 'http://localhost:8081/uploads/368f9f27-ae8b-4499-b06b-3a6bda738c0f.png',
+    url: bundledFrame('sai-gon-tv.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 46,
@@ -332,7 +336,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#111111',
     accent: '#c2410c',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/3b03fe08-cb1b-4a60-809e-779b2155fb77.png',
+    logoUrl: bundledFrame('sai-gon-tv-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -342,7 +346,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'thong_tin_y_te',
     name: 'Thông Tin Y Tế',
     tagColor: '#0ea5e9',
-    url: 'http://localhost:8081/uploads/eec38122-1376-4337-9fb4-439bd282a621.png',
+    url: bundledFrame('thong-tin-y-te.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 56,
@@ -354,7 +358,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#111111',
     accent: '#e3151a',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/19806c93-6815-4257-ba55-37d201e2a3ec.png',
+    logoUrl: bundledFrame('thong-tin-y-te-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -364,7 +368,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'vietnam_tech_news',
     name: 'Vietnam Tech News',
     tagColor: '#2563eb',
-    url: 'http://localhost:8081/uploads/64ec2bbf-c3ba-49d3-9729-285cc464bda0.png',
+    url: bundledFrame('vietnam-tech-news.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 59,
@@ -380,7 +384,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'vietnam_business_news',
     name: 'Vietnam Business News',
     tagColor: '#b91c1c',
-    url: 'http://localhost:8081/uploads/cdefaf7e-d543-4e87-8d30-2d5cc4aaf7f0.png',
+    url: bundledFrame('vietnam-business-news.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 62,
@@ -392,7 +396,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#111111',
     accent: '#c8102e',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/d77ecc0d-82e8-4d9a-a0e0-8d548f37f2fe.png',
+    logoUrl: bundledFrame('vietnam-business-news-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -402,7 +406,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'vietnam_economy_news',
     name: 'Vietnam Economy News',
     tagColor: '#1d4ed8',
-    url: 'http://localhost:8081/uploads/f2a0eaa6-69c8-4054-a567-11cd7aa1598d.png',
+    url: bundledFrame('vietnam-economy-news.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 56,
@@ -414,7 +418,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#111111',
     accent: '#1d4ed8',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/54ebee2a-d8ad-4e54-8524-baad89803880.png',
+    logoUrl: bundledFrame('vietnam-economy-news-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -424,7 +428,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'vietnam_health_news_2026',
     name: 'Vietnam Health News (vuông)',
     tagColor: '#16a34a',
-    url: 'http://localhost:8081/uploads/087d17f4-a9c4-41c7-bd7f-4e9d6679fe78.png',
+    url: bundledFrame('vietnam-health-news-2026.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 60,
@@ -436,7 +440,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#111111',
     accent: '#16a34a',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/d14b8e05-4bc7-43b8-b733-6d7875d28522.png',
+    logoUrl: bundledFrame('vietnam-health-news-2026-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -446,7 +450,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'vietnam_real_estate',
     name: 'Vietnam Real Estate',
     tagColor: '#ca8a04',
-    url: 'http://localhost:8081/uploads/cb82e18f-730d-48e6-9387-1cbbc3eec4f6.png',
+    url: bundledFrame('vietnam-real-estate.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 47,
@@ -458,7 +462,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#111111',
     accent: '#b45309',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/c9a3785b-0686-4f10-b732-de8ed581dee9.png',
+    logoUrl: bundledFrame('vietnam-real-estate-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -468,7 +472,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'woman_vietnam',
     name: 'Woman Vietnam',
     tagColor: '#db2777',
-    url: 'http://localhost:8081/uploads/d1dee69c-3f31-44e6-a845-a69bccab48c1.png',
+    url: bundledFrame('woman-vietnam.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 62,
@@ -480,7 +484,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#111111',
     accent: '#db2777',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/076d1dab-9fba-4068-9881-4eb4ad39373e.png',
+    logoUrl: bundledFrame('woman-vietnam-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,
@@ -490,7 +494,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     id: 'wtfacts',
     name: 'WTFacts',
     tagColor: '#f9be6b',
-    url: 'http://localhost:8081/uploads/98261b6a-bc37-48b2-bd9b-f4bd950bfe6c.png',
+    url: bundledFrame('wtfacts.webp'),
     template: 'classic',
     photoTop: 0,
     photoHeight: 68,
@@ -504,7 +508,7 @@ const DEFAULT_CUSTOM_FRAMES: CustomFramePreset[] = [
     textColor: '#ffffff',
     accent: '#f9be6b',
     showLogo: false, // logo đã in sẵn trong khung; bật lên nếu muốn thêm logo góc
-    logoUrl: 'http://localhost:8081/uploads/5fc94624-7365-419c-8a20-c84e6eeec278.png',
+    logoUrl: bundledFrame('wtfacts-logo.webp'),
     logoPos: 'tr',
     logoSize: 220,
     logoOpacity: 1,

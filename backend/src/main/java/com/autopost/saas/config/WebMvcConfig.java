@@ -13,6 +13,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         String uploadPath = Paths.get("uploads").toAbsolutePath().toUri().toString();
         registry.addResourceHandler("/uploads/**")
-                .addResourceLocations(uploadPath.endsWith("/") ? uploadPath : uploadPath + "/");
+                .addResourceLocations(uploadPath.endsWith("/") ? uploadPath : uploadPath + "/",
+                        // Khung + logo kênh đóng gói sẵn trong app (/uploads/frames/…), file người dùng tải lên vẫn ưu tiên
+                        "classpath:/bundled-uploads/");
     }
 }
