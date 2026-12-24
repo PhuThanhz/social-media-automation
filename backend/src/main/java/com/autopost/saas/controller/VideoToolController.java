@@ -503,7 +503,11 @@ public class VideoToolController {
     }
 
     private static final long SCAN_COOKIE_COOLDOWN_MS = 60 * 60 * 1000L;
-    /** c_user → thời điểm hết tạm bỏ qua (cookie bị Facebook đá ra khi cào). Không đụng tokenStatus để không ảnh hưởng đăng bài. */
+    /**
+     * Cookie (nguyên chuỗi) → thời điểm hết tạm bỏ qua vì bị Facebook đá ra khi cào. Nhớ theo cookie chứ không theo nick:
+     * nick vừa có cookie mới (đăng nhập lại, gia hạn sau khi đăng) là cào lại ngay, không phải chờ hết giờ của cookie cũ.
+     * Không đụng tokenStatus để không ảnh hưởng đăng bài.
+     */
     private final Map<String, Long> scanCookieCooldown = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicInteger scanCookieCursor = new java.util.concurrent.atomic.AtomicInteger();
 
@@ -513,6 +517,18 @@ public class VideoToolController {
      */
     private List<String> pickScanCookies() {
         return pickScanCookies(null);
+    }
+
+    private void coolDownScanCookie(String cookie) {
+        if (blank(cookie)) return;
+        long now = System.currentTimeMillis();
+        scanCookieCooldown.values().removeIf(until -> until <= now);
+        scanCookieCooldown.put(cookie.trim(), now + SCAN_COOKIE_COOLDOWN_MS);
+    }
+
+    private boolean isCoolingDown(String cookie) {
+        Long until = scanCookieCooldown.get(cookie.trim());
+        return until != null && until > System.currentTimeMillis();
     }
 
     /** Nick đang mở Facebook để cào: luồng khác ưu tiên nick rảnh. */
@@ -544,7 +560,6 @@ public class VideoToolController {
     }
 
     private List<String> usableScanCookies() {
-        long now = System.currentTimeMillis();
         Map<String, String> byCUser = new java.util.LinkedHashMap<>();
         try {
             socialAccountRepository.findAll().stream()
@@ -555,8 +570,7 @@ public class VideoToolController {
                         String c = a.getAccessToken();
                         String cUser = com.autopost.saas.service.SocialAccountService.extractCUser(c);
                         if (cUser == null || !c.contains("xs=")) return;
-                        Long until = scanCookieCooldown.get(cUser);
-                        if (until != null && until > now) return;
+                        if (isCoolingDown(c)) return;
                         byCUser.putIfAbsent(cUser, c);
                     });
         } catch (Exception e) {
@@ -683,9 +697,8 @@ public class VideoToolController {
                         continue;
                     }
                     if (!cookieDead || fallbackCookies.isEmpty()) throw hse;
-                    String cUser = scanCUser;
-                    if (cUser != null) scanCookieCooldown.put(cUser, System.currentTimeMillis() + SCAN_COOKIE_COOLDOWN_MS);
-                    log.warn("Cookie quét c_user={} đã chết khi cào — tạm bỏ qua 1h{}", cUser, attempt + 1 < attempts ? ", thử via khác" : "");
+                    coolDownScanCookie((String) reqBody.get("cookieString"));
+                    log.warn("Cookie quét c_user={} đã chết khi cào — tạm bỏ qua cookie này 1h{}", scanCUser, attempt + 1 < attempts ? ", thử via khác" : "");
                     if (attempt + 1 >= attempts) throw hse;
                 } finally {
                     if (marked) scanCookiesInUse.remove(scanCUser);
