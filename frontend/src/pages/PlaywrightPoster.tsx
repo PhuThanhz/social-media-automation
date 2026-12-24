@@ -4534,7 +4534,6 @@ const PlaywrightPoster = () => {
         const groupCount = (rawGroupNames || '').split(',').map((value) => value.trim()).filter(Boolean).length;
         const resolvedGroupNames = resolveGroupNames(rawGroupNames);
         const mediaInfo = detectPostMedia(record);
-        const mediaActive = historyMediaTypeFilter === mediaInfo.type;
         const posterName = resolvePosterIdentityName(record);
         const posterActive = !!posterName && historyPageFilter === posterName;
         // Via (nick) thật sự sẽ đăng bài: kết nối nằm ở cuối targetFanpageId "pageId:TYPE:connId".
@@ -4542,12 +4541,14 @@ const PlaywrightPoster = () => {
         const postConn = Number.isFinite(postConnId) && postConnId > 0 ? accountByIdMap.get(postConnId) : undefined;
         const postViaName = postConn && !isAnon ? viaNameOf(postConn) : undefined;
         const postViaPaused = !!(postConn as (SocialAccount & { paused?: boolean }) | undefined)?.paused;
+        const postViaIssue = record.status === 'PUBLISHED' ? ''
+          : postViaPaused ? 'đang tạm dừng' : postConn?.tokenStatus === 'EXPIRED' ? 'hết hạn cookie' : '';
         const displayedError = record.errorMessage ? qrIdentityError(record.errorMessage, posterName) : undefined;
         // Luôn ghi rõ nơi đăng: page/nick nào, có vào nhóm không
         const targetText = isGroupOnly
           ? (isAnon
             ? `Nhóm ẩn danh${resolvedGroupNames.length === 1 ? `: ${resolvedGroupNames[0]}` : ` (${groupCount})`}`
-            : (resolvedGroupNames.length === 1 ? `Nhóm: ${resolvedGroupNames[0]}` : `Chỉ nhóm (${groupCount})`))
+            : (resolvedGroupNames.length === 1 ? `Nhóm ${resolvedGroupNames[0]}` : `Chỉ nhóm (${groupCount})`))
           : (groupCount === 0 ? 'chỉ đăng page' : groupCount === 1 ? `+ nhóm ${resolvedGroupNames[0]}` : `+ ${groupCount} nhóm`);
         const commentOn = !!record.affiliateLink && (record.targetGroupNames ? !!record.enableGroupComment : true);
 
@@ -4611,39 +4612,20 @@ const PlaywrightPoster = () => {
             >
               {content || record.title || 'Bài viết không tiêu đề'}
             </Paragraph>
+            {/* Chỉ giữ: page · nơi đăng · via. Mã bài, bài gốc nằm trong menu ⋯; loại media chỉ ghi khi không phải ảnh. */}
             <div className="qr-meta">
-              <span className="qr-id">#{record.id}</span>
-              <Tooltip title={`${mediaInfo.label} · Bấm để ${mediaActive ? 'bỏ lọc' : 'chỉ xem loại này'}`}>
-                <button
-                  type="button"
-                  className={`qr-meta-link${mediaActive ? ' is-active' : ''}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setHistoryMediaTypeFilter((prev) => (prev === mediaInfo.type ? 'ALL' : mediaInfo.type));
-                  }}
-                >
-                  {qrStripEmoji(mediaInfo.badgeText)}
-                </button>
-              </Tooltip>
               {posterName && (
-                <Tooltip title={`Đăng với danh nghĩa ${posterName} · Bấm để ${posterActive ? 'bỏ lọc' : 'chỉ xem bài của page này'}`}>
+                <Tooltip title={`Bấm để ${posterActive ? 'bỏ lọc' : 'chỉ xem bài của trang này'}`}>
                   <button
                     type="button"
-                    className={`qr-meta-link${posterActive ? ' is-active' : ''}`}
+                    className={`qr-meta-link qr-page${posterActive ? ' is-active' : ''}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       setHistoryPageFilter((prev) => (prev === posterName ? 'ALL' : posterName));
                     }}
                   >
-                    {isAnon ? 'Nick' : 'Page'} {posterName}
+                    {posterName}
                   </button>
-                </Tooltip>
-              )}
-              {postViaName && (
-                <Tooltip title={`Đăng qua nick ${postViaName} (kết nối #${postConnId})${postViaPaused ? ' — kết nối này đang tạm dừng' : ''}${postConn?.tokenStatus === 'EXPIRED' ? ' — cookie đã hết hạn' : ''}`}>
-                  <span className={`qr-meta-text qr-via${postViaPaused || postConn?.tokenStatus === 'EXPIRED' ? ' is-warn' : ''}`}>
-                    Via {postViaName}
-                  </span>
                 </Tooltip>
               )}
               {targetText && (
@@ -4651,15 +4633,19 @@ const PlaywrightPoster = () => {
                   <span className="qr-meta-text">{targetText}</span>
                 </Tooltip>
               )}
+              {postViaName && (
+                <Tooltip title={`Đăng qua Via ${postViaName} (kết nối #${postConnId})`}>
+                  <span className="qr-meta-text">
+                    {postViaName}
+                    {postViaIssue && <span className="qr-via-issue"> {postViaIssue}</span>}
+                  </span>
+                </Tooltip>
+              )}
+              {mediaInfo.type !== 'IMAGE' && <span className="qr-meta-text">{qrStripEmoji(mediaInfo.badgeText)}</span>}
               {commentOn && record.status === 'PENDING' && (
                 <Tooltip title={`Bình luận tự động: ${record.affiliateLink}`}>
                   <span className="qr-meta-text">kèm bình luận</span>
                 </Tooltip>
-              )}
-              {record.originalUrl && (
-                <a href={record.originalUrl} target="_blank" rel="noreferrer" className="qr-meta-link is-quiet" onClick={(e) => e.stopPropagation()}>
-                  Bài gốc <LinkOutlined />
-                </a>
               )}
             </div>
             {statusLine}
@@ -4705,7 +4691,9 @@ const PlaywrightPoster = () => {
         }
 
         const menuItems = [
+          { key: 'id', label: `Bài #${record.id}`, disabled: true },
           { key: 'detail', icon: <EyeOutlined />, label: 'Xem chi tiết' },
+          ...(record.originalUrl ? [{ key: 'source', icon: <LinkOutlined />, label: 'Mở bài gốc' }] : []),
           { key: 'log', icon: <BugOutlined />, label: 'Kiểm tra log' },
           ...(record.status === 'PENDING' ? [{ key: 'reschedule', icon: <ScheduleOutlined />, label: 'Đổi giờ đăng' }] : []),
           ...(!isFailed ? [{ key: 'repost', icon: <RedoOutlined />, label: 'Đăng lại', disabled: repostDisabled }] : []),
@@ -4724,6 +4712,7 @@ const PlaywrightPoster = () => {
                 onClick: ({ key, domEvent }) => {
                   domEvent.stopPropagation();
                   if (key === 'detail') setDetailPost(record);
+                  else if (key === 'source') window.open(record.originalUrl, '_blank', 'noopener,noreferrer');
                   else if (key === 'log') setDiagnosingPost(record);
                   else if (key === 'reschedule') qrOpenReschedule(record);
                   else if (key === 'repost') qrRepost(record);

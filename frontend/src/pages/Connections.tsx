@@ -1123,8 +1123,8 @@ const Connections = () => {
         width={500}
         destroyOnHidden
         styles={{
-          header: { borderBottom: '1px solid #1e293b' },
-          body: { backgroundColor: '#0b111a', color: '#e2e8f0' },
+          header: { borderBottom: '0.5px solid rgba(255, 255, 255, 0.11)' },
+          body: { backgroundColor: 'transparent', color: '#e2e8f0' },
         }}
         footer={
           <div className="flex justify-end gap-2.5 py-1">

@@ -86,9 +86,9 @@ function ViralHunterDrawer({
       onClose={() => setHunterDrawerVisible(false)}
       styles={{
         wrapper: { width: 'calc(100vw - 16px)', maxWidth: '100vw' },
-        header: { background: '#0b1329', borderBottom: '1px solid rgba(148,163,184,0.15)', padding: '16px 24px' },
-        body: { background: '#070c1b', padding: '24px' },
-        footer: { background: '#0b1329', borderTop: '1px solid rgba(148,163,184,0.15)', padding: '16px 24px' },
+        header: { background: 'transparent', borderBottom: '1px solid rgba(148,163,184,0.15)', padding: '16px 24px' },
+        body: { background: 'transparent', padding: '24px' },
+        footer: { background: 'transparent', borderTop: '1px solid rgba(148,163,184,0.15)', padding: '16px 24px' },
       }}
       footer={
         <div className="flex items-center justify-between gap-4">

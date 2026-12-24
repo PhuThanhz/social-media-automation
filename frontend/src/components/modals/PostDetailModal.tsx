@@ -250,7 +250,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
       styles={{
         body: {
           padding: 0,
-          backgroundColor: '#0f172a',
+          backgroundColor: 'transparent',
           color: '#f8fafc',
           overflow: 'hidden',
         },
