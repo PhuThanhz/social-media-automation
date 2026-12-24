@@ -149,7 +149,7 @@ public class GroupHealthService {
             Map<String, Object> response = WorkerRetryHelper.postWithConnectionRetry(restTemplate, LocalServices.WORKER_BASE + "/api/join-group", body, Map.class);
 
             if (response != null && Boolean.TRUE.equals(response.get("success"))) {
-                account.setGroupHealthStatus("PENDING_APPROVAL");
+                account.setGroupHealthStatus(healthStatusAfterJoin(response.get("status")));
                 account.setGroupHealthCheckedAt(LocalDateTime.now());
                 socialAccountRepository.save(account);
                 return response;
@@ -160,6 +160,14 @@ public class GroupHealthService {
             log.error("❌ [GroupJoin] Lỗi gửi yêu cầu vào Group {}: {}", account.getPlatformAccountId(), e.getMessage());
             return Map.of("success", false, "error", e.getMessage());
         }
+    }
+
+    /**
+     * Đổi kết quả của worker /api/join-group sang trạng thái nhóm. Vào được ngay hoặc vốn đã là thành viên
+     * thì là JOINED; các kết quả thành công còn lại (vừa gửi, đã gửi từ trước) mới là chờ quản trị viên duyệt.
+     */
+    static String healthStatusAfterJoin(Object joinStatus) {
+        return "JOINED".equals(joinStatus) || "ALREADY_MEMBER".equals(joinStatus) ? "JOINED" : "PENDING_APPROVAL";
     }
 
     /**
