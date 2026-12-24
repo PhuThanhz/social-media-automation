@@ -98,6 +98,7 @@ function readabilityParse(html, url, timeoutMs = 10000) {
 const desktop = require('./desktop-mode');
 const { bulkUploadReels } = require('./meta-bulk-reels');
 const browserPool = require('./browserPool');
+const { JOINED_BUTTON, JOIN_BUTTON, REQUESTED_BUTTON, waitForMembership } = require('./group-membership');
 const { renderNewsCard, renderNewsCardHtml, renderHtmlLayers } = require('./news-card');
 const { renderDarkQuoteCard } = require('./quote-card');
 const { generateSeedingComments } = require('./ai-seeding');
@@ -5315,30 +5316,31 @@ app.post('/api/check-group-health', async (req, res) => {
       'div[role="button"][aria-label*="Write something"], div[role="button"]:has-text("Write something")'
     );
 
-    const isComposerVisible = await createPostBtn.first().isVisible().catch(() => false);
+    const topOf = async (selector) => {
+      const button = await findVisibleLocator(page.locator(selector));
+      return button ? ((await button.boundingBox().catch(() => null))?.y ?? null) : null;
+    };
+    const membership = await waitForMembership(async () => ({
+      composer: await createPostBtn.first().isVisible().catch(() => false),
+      requested: Boolean(await findVisibleLocator(page.locator(REQUESTED_BUTTON))),
+      joinedY: await topOf(JOINED_BUTTON),
+      joinY: await topOf(JOIN_BUTTON)
+    }));
 
-    if (isComposerVisible) {
-      console.log(`[Playwright][GroupHealth] 🟢 Group ${targetGroupId} hoạt động tốt (Đã gia nhập & có ô đăng bài).`);
-      return res.json({ success: true, status: 'JOINED', canPost: true, privacy: privacyType, message: 'Đã gia nhập nhóm và có quyền đăng bài' });
+    if (membership.status === 'JOINED') {
+      console.log(`[Playwright][GroupHealth] 🟢 Group ${targetGroupId} đã gia nhập (ô đăng bài: ${membership.canPost ? 'có' : 'chưa thấy'}).`);
+      return res.json({ success: true, status: 'JOINED', canPost: membership.canPost, privacy: privacyType, message: membership.canPost ? 'Đã gia nhập nhóm và có quyền đăng bài' : 'Đã gia nhập nhóm, nhưng chưa thấy ô viết bài' });
     }
 
-    // Nút Tham gia nhóm
-    const joinBtn = page.locator('div[role="button"]:has-text("Tham gia nhóm"), div[role="button"]:has-text("Join group"), div[role="button"][aria-label*="Tham gia"]').first();
-    const isJoinBtnVisible = await joinBtn.isVisible().catch(() => false);
-
-    // Nút Đã yêu cầu
-    const requestedBtn = page.locator('div[role="button"]:has-text("Đã gửi yêu cầu"), div[role="button"]:has-text("Requested"), div[role="button"]:has-text("Đang chờ")').first();
-    const isRequestedVisible = await requestedBtn.isVisible().catch(() => false);
-
-    if (isRequestedVisible) {
+    if (membership.status === 'PENDING_APPROVAL') {
       console.log(`[Playwright][GroupHealth] 🟡 Group ${targetGroupId} đang chờ duyệt thành viên.`);
       return res.json({ success: true, status: 'PENDING_APPROVAL', canPost: false, privacy: privacyType, message: 'Đã gửi yêu cầu tham gia nhóm, đang chờ Admin duyệt' });
     }
 
-    if (isJoinBtnVisible) {
+    if (membership.status === 'NOT_JOINED') {
       if (req.body.autoJoin) {
         console.log(`[Playwright][GroupHealth] 👉 Phát hiện nút Tham gia nhóm, đang tự động click cho Group ${targetGroupId}...`);
-        await joinBtn.click().catch(() => { });
+        await (await findVisibleLocator(page.locator(JOIN_BUTTON)))?.click().catch(() => { });
         await page.waitForTimeout(2000);
 
         // Tích đồng ý quy tắc nhóm nếu có
@@ -5371,9 +5373,8 @@ app.post('/api/check-group-health', async (req, res) => {
       return res.json({ success: true, status: 'KICKED_OR_NOT_JOINED', canPost: false, privacy: privacyType, message: 'Chưa gia nhập nhóm hoặc đã bị rời nhóm' });
     }
 
-    console.log(`[Playwright][GroupHealth] 🔴 Group ${targetGroupId} không tìm thấy ô đăng bài.`);
-    return res.json({ success: true, status: 'KICKED_OR_NOT_JOINED', canPost: false, privacy: privacyType, message: 'Không thể đăng bài trong nhóm này' });
-
+    console.log(`[Playwright][GroupHealth] ⚪ Group ${targetGroupId} chưa đọc được trạng thái thành viên.`);
+    return res.json({ success: false, status: 'UNKNOWN', canPost: false, privacy: privacyType, error: 'Chưa đọc được trạng thái thành viên, hãy quét lại sau ít phút' });
   } catch (err) {
     console.error(`[Playwright][GroupHealth] ❌ Lỗi kiểm tra sức khỏe Group ${targetGroupId}:`, err.message);
     return res.status(500).json({ success: false, error: err.message });
@@ -5522,20 +5523,9 @@ app.post('/api/join-group', async (req, res) => {
       }
     }
 
-    const joinedBtnLocator = page.locator(
-      'div[role="button"][aria-label="Đã tham gia"], div[role="button"][aria-label="Joined"], ' +
-      'div[role="button"]:has-text("Đã tham gia"), div[role="button"]:has-text("Joined")'
-    );
-    const joinBtnLocator = page.locator(
-      'div[role="button"][aria-label="Tham gia nhóm"], div[role="button"][aria-label="Join group"], ' +
-      'div[role="button"]:has-text("Tham gia nhóm"), div[role="button"]:has-text("Join group"), ' +
-      'div[role="button"][aria-label*="Tham gia nhóm"], div[role="button"][aria-label*="Join group"]'
-    );
-    const requestedBtnLocator = page.locator(
-      'div[role="button"]:has-text("Đã gửi yêu cầu"), div[role="button"]:has-text("Requested"), ' +
-      'div[role="button"]:has-text("Hủy yêu cầu"), div[role="button"]:has-text("Cancel request"), ' +
-      'div[role="button"]:has-text("Đang chờ")'
-    );
+    const joinedBtnLocator = page.locator(JOINED_BUTTON);
+    const joinBtnLocator = page.locator(JOIN_BUTTON);
+    const requestedBtnLocator = page.locator(REQUESTED_BUTTON);
 
     // 1. Thử bấm nút "Tham gia nhóm" hiển thị thật trên trang Group
     const visibleJoinBtn = await findVisibleLocator(joinBtnLocator);
