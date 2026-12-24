@@ -2442,18 +2442,7 @@ public class PostQueueService {
         for (SocialAccount group : selectedByGroupId.values()) {
             SocialAccount activeTargetGroup = group;
 
-            // 1. Kiểm tra nếu Group đã bị đánh dấu KICKED/PRIVATE ➔ Chuyển ngay sang Group dự phòng
-            if ("KICKED_OR_NOT_JOINED".equals(group.getGroupHealthStatus()) || "PRIVATE_NO_ACCESS".equals(group.getGroupHealthStatus())) {
-                if (group.getFallbackGroupId() != null) {
-                    SocialAccount fallback = socialAccountRepository.findById(group.getFallbackGroupId()).orElse(null);
-                    if (fallback != null) {
-                        log.info("🔀 [GroupHealth] Group '{}' bị KICK/Chặn ➔ Tự động chuyển hướng đăng sang Group dự phòng '{}' (ID: {})...",
-                                group.getPageName(), fallback.getPageName(), fallback.getPlatformAccountId());
-                        activeTargetGroup = fallback;
-                    }
-                }
-            }
-
+            // Không xét groupHealthStatus: nhãn đó chỉ của 1 nick, nick khác vẫn có thể đăng được vào nhóm này.
             try {
                 log.info("📤 [PAGE→GROUP] Post ID {} đang đăng {} media vào Group {} (ID {}, isAnonymous={}).",
                         post.getId(), mediaUrls.size(), activeTargetGroup.getPageName(), activeTargetGroup.getPlatformAccountId(), isAnonymous);
@@ -2465,7 +2454,7 @@ public class PostQueueService {
                 successCount++;
                 saveGroupResult(post, activeTargetGroup, "PUBLISHED", result.postUrl(), null);
             } catch (Exception groupError) {
-                // 2. Nếu bị lỗi do không tìm thấy ô đăng bài lúc runtime (vừa bị kick) ➔ Thử fallback
+                // Chỉ sang Group dự phòng khi chính tài khoản này vừa bị Nhóm từ chối lúc đăng
                 if (groupError.getMessage() != null && groupError.getMessage().contains("chưa gia nhập Group") && activeTargetGroup.getFallbackGroupId() != null) {
                     SocialAccount fallback = socialAccountRepository.findById(activeTargetGroup.getFallbackGroupId()).orElse(null);
                     if (fallback != null) {

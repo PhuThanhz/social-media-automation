@@ -91,7 +91,6 @@ export const buildExtraGroupOptions = (
         value: idStr,
         label: `${nameStr} (${idStr})`,
         name: nameStr,
-        healthStatus: g.groupHealthStatus,
       };
     });
 };

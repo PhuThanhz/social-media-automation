@@ -1970,25 +1970,13 @@ const PlaywrightPoster = () => {
 
   const unifiedGroupOptions = useMemo(() => {
     return groupAccountsWithId.map((group) => {
-      const isJoined = group.groupHealthStatus === 'JOINED';
-      const isPending = group.groupHealthStatus === 'PENDING_APPROVAL';
-      const isNotJoined = group.groupHealthStatus === 'KICKED_OR_NOT_JOINED';
       const cleanName = stripEmojiPrefix(group.pageName) || '';
 
       return {
         value: group.platformAccountId,
         filterLabel: `${cleanName} ${group.platformAccountId}`,
         label: (
-          <div className="flex items-center justify-between w-full py-0.5">
-            <span className="truncate pr-2" title={cleanName}>
-              {cleanName}
-            </span>
-            <div className="shrink-0">
-              {isJoined && <Tag color="success" className="!rounded-full !text-xs !mr-0">Đã vào</Tag>}
-              {isPending && <Tag color="warning" className="!rounded-full !text-xs !mr-0">Chờ duyệt</Tag>}
-              {isNotJoined && <Tag color="error" className="!rounded-full !text-xs !mr-0">Chưa vào</Tag>}
-            </div>
-          </div>
+          <span className="block truncate py-0.5" title={cleanName}>{cleanName}</span>
         ),
       };
     });

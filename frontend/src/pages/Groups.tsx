@@ -13,8 +13,7 @@ import {
   Col,
   Select,
   Table,
-  Segmented,
-  Tooltip, Flex,
+  Segmented, Flex,
 } from 'antd';
 import {
   PlusOutlined,
@@ -23,7 +22,6 @@ import {
   EditOutlined,
   LinkOutlined,
   SearchOutlined,
-  SyncOutlined,
   BarsOutlined,
   AppstoreOutlined,
   ExportOutlined,
@@ -35,7 +33,6 @@ import {
   SafetyCertificateOutlined,
   WarningOutlined,
   InfoCircleOutlined,
-  UserAddOutlined,
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../config/axios';
@@ -48,51 +45,8 @@ interface SocialAccount {
   platform: string;
   platformAccountId: string;
   pageName?: string;
-  groupHealthStatus?: 'JOINED' | 'PENDING_APPROVAL' | 'KICKED_OR_NOT_JOINED' | 'PRIVATE_NO_ACCESS' | 'UNKNOWN';
-  groupHealthCheckedAt?: string;
   fallbackGroupId?: number;
 }
-
-const GroupHealthBadge = ({ status }: { status?: string }) => {
-  if (status === 'JOINED') {
-    return (
-      <span className="grp-health-ok">
-        <span className="grp-health-dot-ok" />
-        Đã gia nhập
-      </span>
-    );
-  }
-  if (status === 'PENDING_APPROVAL') {
-    return (
-      <span className="grp-health-warn">
-        <span className="grp-health-dot-warn" />
-        Chờ duyệt
-      </span>
-    );
-  }
-  if (status === 'KICKED_OR_NOT_JOINED') {
-    return (
-      <span className="grp-health-bad">
-        <span className="grp-health-dot-bad" />
-        Bị Kick / Chưa vào
-      </span>
-    );
-  }
-  if (status === 'PRIVATE_NO_ACCESS') {
-    return (
-      <span className="grp-health-lock">
-        <span className="grp-health-dot-lock" />
-        Riêng tư / Khóa
-      </span>
-    );
-  }
-  return (
-    <span className="grp-health-none">
-      <span className="grp-health-dot-none" />
-      Chưa scan
-    </span>
-  );
-};
 
 const getGroupUrl = (platformAccountId?: string) => {
   if (!platformAccountId) return null;
@@ -107,11 +61,7 @@ const Groups = () => {
   const [groupAddMode, setGroupAddMode] = useState<'structured' | 'bulk'>('structured');
   const [bulkInputText, setBulkInputText] = useState('');
   const [editingGroup, setEditingGroup] = useState<SocialAccount | null>(null);
-  const [scanningGroupId, setScanningGroupId] = useState<number | null>(null);
-  const [joiningGroupId, setJoiningGroupId] = useState<number | null>(null);
-  const [isScanningAll, setIsScanningAll] = useState(false);
   const [searchText, setSearchText] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
 
   const [bulkForm] = Form.useForm();
@@ -190,7 +140,6 @@ const Groups = () => {
   // Lọc client-side
   const filteredGroups = useMemo(() => {
     return groups.filter((g) => {
-      if (statusFilter !== 'ALL' && (g.groupHealthStatus || 'UNKNOWN') !== statusFilter) return false;
       if (searchText.trim()) {
         const q = searchText.trim().toLowerCase();
         const matchName = (g.pageName || '').toLowerCase().includes(q);
@@ -199,69 +148,7 @@ const Groups = () => {
       }
       return true;
     });
-  }, [groups, searchText, statusFilter]);
-
-  // Scan sức khỏe 1 Group
-  const scanHealthMutation = useMutation({
-    mutationFn: async (id: number) => {
-      setScanningGroupId(id);
-      const res = await api.post(`/connections/${id}/check-group-health`);
-      return res.data;
-    },
-    onSuccess: (data) => {
-      setScanningGroupId(null);
-      if (data.success) {
-        message.success(`Kiểm tra sức khỏe Group thành công: ${data.message || 'Hợp lệ'}`);
-      } else {
-        message.error(`Lỗi scan: ${data.error}`);
-      }
-      queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
-    },
-    onError: () => {
-      setScanningGroupId(null);
-      message.error('Lỗi khi kiểm tra sức khỏe Group!');
-    },
-  });
-
-  // Scan sức khỏe tất cả Group
-  const scanAllHealthMutation = useMutation({
-    mutationFn: async () => {
-      setIsScanningAll(true);
-      const res = await api.post('/connections/check-all-groups-health');
-      return res.data;
-    },
-    onSuccess: () => {
-      setIsScanningAll(false);
-      message.success('Đã hoàn tất kiểm tra sức khỏe toàn bộ Group Facebook!');
-      queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
-    },
-    onError: () => {
-      setIsScanningAll(false);
-      message.error('Lỗi khi scan sức khỏe các Group!');
-    },
-  });
-
-  // Tự động xin vào nhóm qua Playwright
-  const joinGroupMutation = useMutation({
-    mutationFn: async (id: number) => {
-      setJoiningGroupId(id);
-      const res = await api.post(`/connections/${id}/join-group`);
-      return res.data;
-    },
-    onSuccess: (data) => {
-      setJoiningGroupId(null);
-      if (data.success) {
-        message.success(data.message || 'Đã gửi yêu cầu tham gia nhóm thành công!');
-      } else {
-        message.warning(data.message || data.error || 'Chưa gửi được yêu cầu tham gia nhóm');
-      }
-      queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
-    },
-    onError: (err: any) => {
-      setJoiningGroupId(null);
-      message.error(err?.response?.data?.error || err?.message || 'Lỗi khi gửi yêu cầu tham gia nhóm!');
-    },
-  });
+  }, [groups, searchText]);
 
   // Cập nhật Group dự phòng
   const updateFallbackGroupMutation = useMutation({
@@ -377,12 +264,6 @@ const Groups = () => {
       },
     },
     {
-      title: 'Sức khỏe & Trạng thái',
-      key: 'status',
-      width: 170,
-      render: (_: any, record: SocialAccount) => <GroupHealthBadge status={record.groupHealthStatus} />,
-    },
-    {
       title: 'Group dự phòng (Fallback)',
       key: 'fallback',
       width: 220,
@@ -401,32 +282,9 @@ const Groups = () => {
     {
       title: 'Thao tác',
       key: 'action',
-      width: 220,
+      width: 110,
       render: (_: any, record: SocialAccount) => (
         <Space size="small">
-          <Button
-            size="small"
-            type="link"
-            loading={scanningGroupId === record.id}
-            onClick={() => scanHealthMutation.mutate(record.id)}
-            className="grp-link-btn"
-          >
-            Quét sức khỏe
-          </Button>
-          {(record.groupHealthStatus === 'KICKED_OR_NOT_JOINED' || record.groupHealthStatus === 'UNKNOWN' || !record.groupHealthStatus) && (
-            <Tooltip title="Tự động bấm Tham gia nhóm trên Facebook qua Playwright">
-              <Button
-                size="small"
-                type="link"
-                icon={<UserAddOutlined />}
-                loading={joiningGroupId === record.id}
-                onClick={() => joinGroupMutation.mutate(record.id)}
-                className="grp-link-btn text-emerald-400 hover:text-emerald-300"
-              >
-                Xin vào nhóm
-              </Button>
-            </Tooltip>
-          )}
           <Button
             type="text"
             size="small"
@@ -470,17 +328,10 @@ const Groups = () => {
               <span>Quản lý nhóm Facebook</span>
             </Title>
             <Text className="text-xs text-slate-300">
-              Lưu danh sách Group dùng để chia sẻ bài viết tự động & kiểm tra tình trạng truy cập
+              Danh sách nhóm dùng để đăng bài. Nick hoặc Fanpage nào vào nhóm nào thì xem ở Đăng tự động → Kiểm tra &amp; vào nhóm.
             </Text>
           </div>
           <Flex align="center" gap={10}>
-            <Button
-              icon={<SyncOutlined spin={isScanningAll} />}
-              loading={isScanningAll}
-              onClick={() => scanAllHealthMutation.mutate()}
-            >
-              Quét sức khỏe tất cả Group
-            </Button>
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -502,19 +353,6 @@ const Groups = () => {
             onChange={(e) => setSearchText(e.target.value)}
             className="grp-search"
             allowClear
-          />
-
-          <Select
-            value={statusFilter}
-            onChange={setStatusFilter}
-            className="grp-filter-select"
-            options={[
-              { value: 'ALL', label: 'Tất cả trạng thái' },
-              { value: 'JOINED', label: 'Đã gia nhập' },
-              { value: 'PENDING_APPROVAL', label: 'Chờ duyệt' },
-              { value: 'KICKED_OR_NOT_JOINED', label: 'Bị Kick / Chưa vào' },
-              { value: 'UNKNOWN', label: 'Chưa scan' },
-            ]}
           />
 
           <span className="grp-count">
@@ -566,7 +404,6 @@ const Groups = () => {
                           <div className="grp-card-avatar">
                             <TeamOutlined />
                           </div>
-                          <GroupHealthBadge status={g.groupHealthStatus} />
                         </Flex>
 
                         <div className="grp-card-name">
@@ -598,33 +435,7 @@ const Groups = () => {
                         </div>
                       </div>
 
-                      <Flex align="center" justify="space-between" className="grp-card-foot">
-                        <Space size="small">
-                          <Button
-                            type="link"
-                            size="small"
-                            loading={scanningGroupId === g.id}
-                            onClick={() => scanHealthMutation.mutate(g.id)}
-                            className="grp-link-btn"
-                          >
-                            Quét sức khỏe
-                          </Button>
-                          {(g.groupHealthStatus === 'KICKED_OR_NOT_JOINED' || g.groupHealthStatus === 'UNKNOWN' || !g.groupHealthStatus) && (
-                            <Tooltip title="Tự động bấm Tham gia nhóm qua Playwright">
-                              <Button
-                                type="link"
-                                size="small"
-                                icon={<UserAddOutlined />}
-                                loading={joiningGroupId === g.id}
-                                onClick={() => joinGroupMutation.mutate(g.id)}
-                                className="grp-link-btn text-emerald-400 hover:text-emerald-300"
-                              >
-                                Xin vào nhóm
-                              </Button>
-                            </Tooltip>
-                          )}
-                        </Space>
-
+                      <Flex align="center" justify="flex-end" className="grp-card-foot">
                         <Space size="small">
                           <Button
                             type="text"

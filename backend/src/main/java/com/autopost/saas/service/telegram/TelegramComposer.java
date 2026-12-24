@@ -715,12 +715,8 @@ public class TelegramComposer {
         }
         StringBuilder sb = new StringBuilder("<b>Chọn nhóm</b> (bấm để bật/tắt) — đã chọn ").append(d.groupIds.size())
                 .append("\nMỗi nhóm nhận 1 bài, đăng dưới tên Trang đầu tiên đã chọn.");
-        picker(token, chatId, d, all, page, d.groupIds, "tg", "gp", sb.toString(), a -> switch (String.valueOf(a.getGroupHealthStatus())) {
-            case "PENDING_APPROVAL" -> " (chờ duyệt)";
-            case "KICKED_OR_NOT_JOINED" -> " (chưa vào)";
-            case "PRIVATE_NO_ACCESS" -> " (không vào được)";
-            default -> "";
-        }, d.groupIds.isEmpty() ? null : button("Bỏ chọn hết", "gc:" + page));
+        picker(token, chatId, d, all, page, d.groupIds, "tg", "gp", sb.toString(), a -> "",
+                d.groupIds.isEmpty() ? null : button("Bỏ chọn hết", "gc:" + page));
     }
 
     private void picker(String token, long chatId, TelegramDraft d, List<SocialAccount> all, int page, Set<Long> selected,
