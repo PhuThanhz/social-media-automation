@@ -124,6 +124,10 @@ const DashboardLayout = () => {
     // Nền tối có vệt rất sáng: phủ lớp xám mỏng để vệt sáng dịu lại và vùng đen bớt đen
     ...(isDarkBackground(backgroundId) ? { '--app-bg-dim': 'rgba(34, 36, 48, 0.24)', '--nav-bg': 'rgba(38, 41, 58, 0.5)', '--sf-card': 'rgba(42, 45, 62, 0.6)', '--glass-surface': 'rgba(42, 45, 62, 0.6)', '--sf-blur': 'blur(36px) saturate(130%)' } : {}),
   } as CSSProperties;
+  // Popup/ngăn được gắn ngoài khung trang nên phải đưa hình nền lên gốc tài liệu thì chúng mới dùng được
+  useEffect(() => {
+    document.documentElement.style.setProperty('--app-bg-image', resolveBackgroundImage(backgroundId, customImage));
+  }, [backgroundId, customImage]);
   const [kpiSearchText, setKpiSearchText] = useState('');
   const logout = useAuthStore((state) => state.logout);
   const screens = useBreakpoint();

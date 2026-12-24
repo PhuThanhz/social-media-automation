@@ -4542,13 +4542,13 @@ const PlaywrightPoster = () => {
         const postViaName = postConn && !isAnon ? viaNameOf(postConn) : undefined;
         const postViaPaused = !!(postConn as (SocialAccount & { paused?: boolean }) | undefined)?.paused;
         const postViaIssue = record.status === 'PUBLISHED' ? ''
-          : postViaPaused ? 'đang tạm dừng' : postConn?.tokenStatus === 'EXPIRED' ? 'hết hạn cookie' : '';
+          : postViaPaused ? 'tạm dừng' : postConn?.tokenStatus === 'EXPIRED' ? 'hết hạn cookie' : '';
         const displayedError = record.errorMessage ? qrIdentityError(record.errorMessage, posterName) : undefined;
         // Luôn ghi rõ nơi đăng: page/nick nào, có vào nhóm không
         const targetText = isGroupOnly
           ? (isAnon
             ? `Nhóm ẩn danh${resolvedGroupNames.length === 1 ? `: ${resolvedGroupNames[0]}` : ` (${groupCount})`}`
-            : (resolvedGroupNames.length === 1 ? `Nhóm ${resolvedGroupNames[0]}` : `Chỉ nhóm (${groupCount})`))
+            : (resolvedGroupNames.length === 1 ? resolvedGroupNames[0] : `Chỉ nhóm (${groupCount})`))
           : (groupCount === 0 ? 'chỉ đăng page' : groupCount === 1 ? `+ nhóm ${resolvedGroupNames[0]}` : `+ ${groupCount} nhóm`);
         const commentOn = !!record.affiliateLink && (record.targetGroupNames ? !!record.enableGroupComment : true);
 
@@ -4612,7 +4612,7 @@ const PlaywrightPoster = () => {
             >
               {content || record.title || 'Bài viết không tiêu đề'}
             </Paragraph>
-            {/* Chỉ giữ: page · nơi đăng · via. Mã bài, bài gốc nằm trong menu ⋯; loại media chỉ ghi khi không phải ảnh. */}
+            {/* Chỉ giữ: page → nơi đăng. Via xem khi rê chuột, chỉ hiện chữ khi có vấn đề. Mã bài, bài gốc nằm trong menu ⋯; loại media chỉ ghi khi không phải ảnh. */}
             <div className="qr-meta">
               {posterName && (
                 <Tooltip title={`Bấm để ${posterActive ? 'bỏ lọc' : 'chỉ xem bài của trang này'}`}>
@@ -4629,16 +4629,13 @@ const PlaywrightPoster = () => {
                 </Tooltip>
               )}
               {targetText && (
-                <Tooltip title={groupCount > 1 ? resolvedGroupNames.join(', ') : undefined}>
-                  <span className="qr-meta-text">{targetText}</span>
+                <Tooltip title={[groupCount > 1 ? resolvedGroupNames.join(', ') : '', postViaName ? `Đăng qua Via ${postViaName} (kết nối #${postConnId})` : ''].filter(Boolean).join(' · ') || undefined}>
+                  <span className={`qr-meta-text${isGroupOnly && posterName ? ' qr-to' : ''}`}>{targetText}</span>
                 </Tooltip>
               )}
-              {postViaName && (
-                <Tooltip title={`Đăng qua Via ${postViaName} (kết nối #${postConnId})`}>
-                  <span className="qr-meta-text">
-                    {postViaName}
-                    {postViaIssue && <span className="qr-via-issue"> {postViaIssue}</span>}
-                  </span>
+              {postViaIssue && (
+                <Tooltip title={postViaPaused ? `Kết nối #${postConnId} đang tạm dừng nên bài chưa tự đăng` : `Cookie của ${postViaName || 'nick đăng'} đã hết hạn`}>
+                  <span className="qr-via-issue">{postViaIssue}</span>
                 </Tooltip>
               )}
               {mediaInfo.type !== 'IMAGE' && <span className="qr-meta-text">{qrStripEmoji(mediaInfo.badgeText)}</span>}
@@ -4669,7 +4666,7 @@ const PlaywrightPoster = () => {
         if (record.status === 'PENDING') {
           primary = (
             <Tooltip title="Đăng ngay, không chờ tới giờ hẹn">
-              <Button size="small" className="qr-act-main" icon={<ThunderboltOutlined />} loading={publishingId === record.id} disabled={publishingId !== null} onClick={() => publishNowMutation.mutate(record.id)}>
+              <Button size="small" className="qr-act-main qr-act-now" icon={<ThunderboltOutlined />} loading={publishingId === record.id} disabled={publishingId !== null} onClick={() => publishNowMutation.mutate(record.id)}>
                 Đăng ngay
               </Button>
             </Tooltip>

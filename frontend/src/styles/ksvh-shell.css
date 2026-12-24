@@ -21,18 +21,18 @@ body {
 
   --glass-surface: var(--sf-card);
   --glass-surface-strong: var(--sf-card);
-  /* Popup / ngăn / menu xổ: mực đêm trung tính, đổi màu tại đây (Dec 24) */
-  --night-panel: rgba(27, 29, 40, 0.95);
-  --night-float: rgba(44, 46, 60, 0.98);
-  --night-head: #282a37;
-  --night-bar: rgba(16, 17, 25, 0.5);
-  --night-card: rgba(255, 255, 255, 0.06);
-  --night-field: rgba(10, 11, 18, 0.42);
-  --night-line: rgba(255, 255, 255, 0.11);
-  --night-btn: rgba(255, 255, 255, 0.1);
-  --night-btn-hover: rgba(255, 255, 255, 0.17);
-  --night-text-2: rgba(235, 236, 245, 0.68);
-  --night-pick: #eceef4;
+  /* Popup / ngăn / menu xổ: kính sáng trên hình nền đã làm mờ. --night-panel là lớp phủ lên hình (Dec 24) */
+  --night-panel: rgba(92, 95, 134, 0.7);
+  --night-float: rgba(76, 80, 112, 0.98);
+  --night-head: #565a7e;
+  --night-bar: rgba(255, 255, 255, 0.05);
+  --night-card: rgba(255, 255, 255, 0.1);
+  --night-field: rgba(255, 255, 255, 0.11);
+  --night-line: rgba(255, 255, 255, 0.2);
+  --night-btn: rgba(255, 255, 255, 0.17);
+  --night-btn-hover: rgba(255, 255, 255, 0.26);
+  --night-text-2: rgba(248, 249, 255, 0.88);
+  --night-pick: #ffffff;
   --night-pick-ink: #14161f;
   --glass-floating: var(--night-float);
   --glass-edge: var(--sf-line);
@@ -158,7 +158,7 @@ body .dashboard-shell {
   background-image: linear-gradient(180deg, var(--app-bg-dim, rgba(10, 10, 14, 0.5)), var(--app-bg-dim, rgba(10, 10, 14, 0.14)) 34%, var(--app-bg-dim, rgba(10, 10, 14, 0.26))), var(--app-bg-image) !important;
 }
 
-/* ---- Cửa sổ, ngăn, menu nổi: mực đêm. Trong phạm vi này các biến dùng chung đổi theo, nên thẻ/ô/nút bên trong tự ăn màu ---- */
+/* ---- Cửa sổ, ngăn, menu nổi: hình nền người dùng chọn, làm mờ mịn, phủ nhẹ. Trong phạm vi này các biến dùng chung đổi theo, nên thẻ/ô/nút bên trong tự ăn màu ---- */
 body :is(.ant-modal, .ant-drawer, .ant-popover, .ant-dropdown, .ant-select-dropdown, .ant-picker-dropdown) {
   --sf-solid: var(--night-card);
   --sf-pop: var(--night-float);
@@ -170,10 +170,18 @@ body :is(.ant-modal, .ant-drawer, .ant-popover, .ant-dropdown, .ant-select-dropd
   --btn-bg: var(--night-btn);
   --btn-bg-hover: var(--night-btn-hover);
 }
-body .ant-modal :is(.ant-modal-container, .ant-modal-content), body .ant-drawer .ant-drawer-section { background: var(--night-panel) !important; backdrop-filter: blur(48px) saturate(150%) !important; -webkit-backdrop-filter: blur(48px) saturate(150%) !important; }
+body :is(.ant-modal .ant-modal-container, .ant-drawer .ant-drawer-section) { position: relative; isolation: isolate; background: #4a4e72 !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body :is(.ant-modal .ant-modal-container, .ant-drawer .ant-drawer-section)::before, body :is(.ant-modal .ant-modal-container, .ant-drawer .ant-drawer-section)::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; }
+body :is(.ant-modal .ant-modal-container, .ant-drawer .ant-drawer-section)::before { background: var(--app-bg-image, url('/backgrounds/tim-xanh-dam.webp')) center / cover; }
+body :is(.ant-modal .ant-modal-container, .ant-drawer .ant-drawer-section)::after { background: var(--night-panel); backdrop-filter: blur(60px) saturate(120%); -webkit-backdrop-filter: blur(60px) saturate(120%); }
 body .ant-modal .ant-modal-container { border-color: var(--night-line); }
 body .ant-modal .ant-modal-container .ant-modal-content { background: transparent !important; }
 body :is(.ant-popover .ant-popover-container, .ant-popover .ant-popover-inner, .ant-dropdown .ant-dropdown-menu, .ant-select-dropdown, .ant-select-dropdown.poster-acc-dropdown, .ant-picker-dropdown .ant-picker-panel-container) { background: var(--night-float) !important; background-image: none !important; backdrop-filter: blur(48px) saturate(150%) !important; -webkit-backdrop-filter: blur(48px) saturate(150%) !important; }
+
+body .ant-drawer .ant-drawer-section.bulk-paste-drawer.bulk-paste-drawer.bulk-paste-drawer.bulk-paste-drawer { background: #4a4e72 !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+body :is(.ant-modal, .ant-drawer, .ant-popover) :is(.schedule-choice-edit, .poster-via-link, .ant-btn.ant-btn-variant-link) { color: #d3e5ff !important; }
+body :is(.ant-modal, .ant-drawer) :is(input, textarea)::placeholder, body :is(.ant-modal, .ant-drawer) .ant-select-placeholder { color: rgba(248, 249, 255, 0.72) !important; }
 
 /* Bảng trong popup/ngăn */
 body :is(.ant-modal, .ant-drawer) .ant-table-wrapper :is(.ant-table, .ant-table-container, .ant-table-tbody > tr > td) { background: transparent !important; }
@@ -756,9 +764,8 @@ body .dashboard-shell .ph-overview-stats .is-pending { color: #ffc93c; }
 body .dashboard-shell .ph-status-tab:not(.is-active):not(.is-zero).is-pending b { color: #ffc93c; }
 body .dashboard-shell .ph-status-tab:not(.is-active):not(.is-zero).is-ok b { color: #3ed67e; }
 
-/* ---- Ngăn "Dán link cào bài / Tự soạn bài": mực đêm trung tính, xanh dương chỉ ở nút chính. Ba bậc rõ ràng: nền ngăn → thẻ sáng hơn → ô nhập chìm xuống.
+/* ---- Ngăn "Dán link cào bài / Tự soạn bài": kính sáng, xanh dương chỉ ở nút chính. Ba bậc rõ ràng: nền ngăn → thẻ sáng hơn → ô nhập chìm xuống.
    Lặp class là cố ý: để thắng các luật !important dùng chung ở trên. ---- */
-body .bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root .ant-drawer-section.bulk-paste-drawer { background: var(--night-panel) !important; }
 body .bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root .ant-drawer-header { background: transparent !important; border-bottom: 0.5px solid var(--night-line) !important; }
 body .bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root .ant-drawer-footer { background: var(--night-bar) !important; border-top: 0.5px solid var(--night-line) !important; }
 body .bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root .ant-drawer-title .text-slate-400 { color: var(--night-text-2) !important; }
@@ -812,13 +819,12 @@ body .bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-
 body .bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root .bulk-paste-footer-primary > span b { color: #f7f7fa !important; }
 body .bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root .bulk-paste-control-grid > div { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07) !important; }
 @media (min-width: 1051px) {
-  body .bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root .bulk-paste-links-panel textarea.ant-input { min-height: clamp(200px, calc(100vh - 430px), 520px) !important; }
+  body .bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root.bulk-paste-drawer-root .bulk-paste-links-panel textarea.ant-input { min-height: clamp(180px, 34vh, 320px) !important; }
 }
 
-/* ---- Hàng đợi & lịch sử: nền đặc hơn để ảnh nền không loang vào chữ, dòng phụ một màu, nút phụ lùi lại ---- */
-body .dashboard-shell .dashboard-content .poster-history-card.poster-history-card { background: rgba(27, 29, 40, 0.86) !important; }
+/* ---- Hàng đợi & lịch sử (nền dùng chung --sf-card như Graph API, đừng đặt màu riêng): dòng phụ một màu, nút phụ lùi lại ---- */
 body .poster-history-card .qt-table .ant-table-tbody > tr.history-row > td { padding-top: 13px !important; padding-bottom: 13px !important; border-bottom-color: rgba(255, 255, 255, 0.07) !important; }
-body .poster-history-card .qt-table .qr-title.ant-typography { margin-bottom: 4px !important; font-size: 14.5px; font-weight: 500; color: #f7f7fa !important; }
+body .poster-history-card .qt-table .qr-title.ant-typography { margin-bottom: 4px !important; max-width: 68ch; font-size: 14.5px; font-weight: 450; color: #f7f7fa !important; }
 .qt-table .qr-meta { font-size: 13px; color: var(--night-text-2); }
 .qt-table .qr-meta :is(.qr-meta-text, .qr-meta-link) { color: var(--night-text-2); }
 .qt-table .qr-meta .qr-meta-link:hover { color: #fff; }
@@ -828,3 +834,28 @@ body .poster-history-card .qt-table .qr-title.ant-typography { margin-bottom: 4p
 body .poster-history-card .qt-table .ant-table-tbody td:last-child .qr-actions .ant-btn.qr-act-main { border-color: transparent !important; background: transparent !important; color: rgba(235, 236, 245, 0.78) !important; }
 body .poster-history-card .qt-table .ant-table-tbody tr:hover td:last-child .qr-actions .ant-btn.qr-act-main:not(:disabled) { background: var(--night-btn) !important; color: #fff !important; }
 body .poster-history-card .qt-table .ant-table-tbody td:last-child .qr-actions .ant-btn.qr-act-main:hover:not(:disabled) { background: var(--btn-primary) !important; }
+.qt-table .qr-meta { color: rgba(240, 241, 250, 0.62); }
+.qt-table .qr-meta :is(.qr-meta-text, .qr-meta-link) { color: inherit; }
+.qr-meta > * + .qr-to::before { content: '→'; }
+/* "Đăng ngay" chỉ hiện ở dòng đang trỏ tới, khỏi lặp lại cả cột; màn hình cảm ứng thì luôn hiện */
+@media (hover: hover) {
+  .qt-table .qr-act-now:not(.ant-btn-loading) { opacity: 0; }
+  .qt-table tr:hover .qr-act-now, .qt-table .qr-actions:focus-within .qr-act-now { opacity: 1; }
+}
+
+/* ---- Thanh trạng thái hàng đợi: mục đang chọn là viên trắng như các thanh chọn khác. Màu chỉ nằm ở chấm; số chỉ lên màu khi cần để ý (chờ, lỗi) ---- */
+body .dashboard-shell .ph-status-tabs { padding: 3px; background: rgba(255, 255, 255, 0.09); }
+body .dashboard-shell .ph-status-tab { color: rgba(248, 249, 255, 0.82); }
+body .dashboard-shell .ph-status-tab:hover:not(.is-active) { background: rgba(255, 255, 255, 0.08); color: #fff; }
+body .dashboard-shell .ph-status-tab b { font-weight: 600; color: #fff; }
+body .dashboard-shell .ph-status-tab.is-live i { background: #4ea3ff; }
+body .dashboard-shell .ph-status-tab:not(.is-active):not(.is-zero).is-ok b { color: #fff; }
+body .dashboard-shell .ph-status-tab:not(.is-active):not(.is-zero).is-error b { color: #ff8a83; }
+body .dashboard-shell .ph-status-tab.is-zero:not(.is-active) { color: rgba(248, 249, 255, 0.55); }
+body .dashboard-shell .ph-status-tab.is-zero:not(.is-active) b { font-weight: 500; color: inherit; }
+body .dashboard-shell .ph-status-tab.is-zero i { display: none; }
+body .dashboard-shell .ph-status-tab.is-active, body .dashboard-shell .ph-status-tab.is-active:hover { background: var(--night-pick); color: var(--night-pick-ink); }
+body .dashboard-shell .ph-status-tab.is-active b { color: var(--night-pick-ink); }
+
+/* Số lỗi trên thanh tab dùng chung (AppTabs): tag đỏ đặc để thấy ngay */
+body .ant-segmented.app-tabs .app-tabs-count.is-error { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; background: #d92d3a !important; color: #fff !important; font-size: 12px; font-weight: 600; line-height: 1; }

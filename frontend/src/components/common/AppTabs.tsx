@@ -57,7 +57,7 @@ function AppTabs<T extends string>({ value, onChange, items, size = 'middle', bl
             {it.icon}
             <span>{it.label}</span>
             {it.count !== undefined && it.count !== null && it.count !== '' && (
-              <em className={`app-tabs-count is-${it.tone ?? 'default'}`}>{it.count}</em>
+              <em className={`app-tabs-count is-${it.count === 0 ? 'default' : it.tone ?? 'default'}`}>{it.count}</em>
             )}
           </span>
         ),
