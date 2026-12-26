@@ -2,7 +2,7 @@
 
 Tick chọn, cào, tìm và tải bài trên **Facebook, Threads, TikTok, Douyin, Reddit, X, Instagram, YouTube**; gửi bài vào Hộp bài / hàng đợi PhuSocial; tự đồng bộ cookie Facebook và Threads.
 
-Bản hiện tại: **2.1.5**.
+Bản hiện tại: **2.2.0**.
 
 ---
 
@@ -50,11 +50,21 @@ Trong PhuSocial: **Tăng tương tác → Tương tác từng Page** → quét, 
 
 ---
 
-## Kết nối
+## Dùng với app PhuSocial Pro cài trên máy
+
+1. Trong app: **Kết nối → Thêm khác → Đồng bộ 1-Chạm (Extension)** → tải file zip, giải nén vào một thư mục cố định, rồi "Tải tiện ích đã giải nén".
+2. Bấm **Tạo mã ghép nối** trong app, nhập mã vào popup → **Tài khoản** → **App PhuSocial Pro**. Mã sống 5 phút, dùng 1 lần; ghép xong thì mở lại app vẫn dùng được.
+3. Mỗi Chrome Profile ghép nối riêng. Ngắt kết nối ở popup hoặc trong app.
+
+Khi đã ghép nối, extension gọi `127.0.0.1:47081` (app) và `127.0.0.1:47001` (tải video) với token riêng, chỉ mở được các API extension cần. Bài đã chọn đi vào **Hộp bài**; "Mở trong PhuSocial" và "Gửi vào hàng đợi đăng" bị ẩn vì chỉ chạy với bản web.
+
+**Cập nhật:** tải zip mới, chép đè đúng thư mục cũ rồi bấm nút tải lại ở `chrome://extensions/`. Đổi thư mục thì phải ghép nối lại.
+
+## Kết nối bản web
 
 - Backend: `http://localhost:8081` (Hộp bài `/api/viral-sources/telegram-import`, tuyến `/api/content-lanes`, hàng đợi `/api/queue/add-from-urls`, AI `/api/threads/ai-rewrite`).
 - Worker: `http://localhost:3001` (lấy video gốc `/api/extract-video`, tải `/api/download-video`; hỗ trợ video Facebook, Threads, Instagram, TikTok không logo, Douyin; X / YouTube / Reddit chỉ tải ảnh).
-- Đổi địa chỉ trong popup → Tài khoản → Kết nối PhuSocial.
+- Đổi địa chỉ trong popup → Tài khoản → Kết nối bản web (nâng cao).
 
 ## Giới hạn đã biết
 

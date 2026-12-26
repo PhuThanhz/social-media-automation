@@ -186,7 +186,8 @@
         }, (response) => {
           if (response && response.success) {
             const savedId = response.data && response.data.items && response.data.items[0] ? response.data.items[0].id : null;
-            showToast(
+            if (response.inbox) showToast('Đã gửi bài vào Hộp bài PhuSocial.', 'success');
+            else showToast(
               savedId ? `✅ Đã lưu bài #${savedId} vào hàng đợi PhuSocial!` : '✅ Đã lưu bài viết vào hàng đợi PhuSocial!',
               'success',
               'http://localhost:3000'
@@ -366,7 +367,7 @@
               }
             });
           } catch (_) {}
-          showToast(`🎉 Đã đẩy bài viết sang PhuSocial! Bên kia đang ở trạng thái 'Chờ đăng' (Pending).`, 'success', 'http://localhost:3000');
+          if (!response.inbox) showToast(`🎉 Đã đẩy bài viết sang PhuSocial! Bên kia đang ở trạng thái 'Chờ đăng' (Pending).`, 'success', 'http://localhost:3000');
         } else {
           btnSend.innerHTML = `<span>⚡</span><span>Đẩy sang Tool</span>`;
           btnSend.disabled = false;

@@ -22,7 +22,6 @@ on:
       - '_backup_*/**'
       - 'backups/**'
       - 'license-server/**'
-      - 'extension/**'
       - 'scripts/**'
       - 'uploads/**'
       - 'worker/post_results*.json'

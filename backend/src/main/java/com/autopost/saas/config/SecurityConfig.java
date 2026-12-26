@@ -1,9 +1,11 @@
 package com.autopost.saas.config;
 
+import com.autopost.saas.desktop.ExtensionPairingService;
 import com.autopost.saas.security.DesktopSessionTokenFilter;
 import com.autopost.saas.security.JwtAuthenticationFilter;
 import com.autopost.saas.util.LocalServices;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -31,6 +33,8 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    /** Chỉ có ở bản Desktop */
+    private final ObjectProvider<ExtensionPairingService> extensionPairing;
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -81,7 +85,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/register").denyAll()
                         .requestMatchers("/api/auth/login", "/api/desktop/setup-status", "/api/desktop/setup",
-                                "/api/desktop/recover-owner",
+                                "/api/desktop/recover-owner", "/api/desktop/extension/pair",
                                 "/actuator/health", "/uploads/**", "/error").permitAll()
                         .requestMatchers(req -> Boolean.TRUE.equals(req.getAttribute(DesktopSessionTokenFilter.WORKER_ATTR))).permitAll()
                         .anyRequest().authenticated())
@@ -91,7 +95,8 @@ public class SecurityConfig {
                     res.getWriter().write("{\"error\":\"LOGIN_REQUIRED\",\"message\":\"Vui lòng đăng nhập\"}");
                 }))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .addFilterBefore(new DesktopSessionTokenFilter(LocalServices.SESSION_TOKEN, LocalServices.WORKER_TOKEN),
+                .addFilterBefore(new DesktopSessionTokenFilter(LocalServices.SESSION_TOKEN, LocalServices.WORKER_TOKEN,
+                                token -> extensionPairing.getObject().authenticate(token)),
                         UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

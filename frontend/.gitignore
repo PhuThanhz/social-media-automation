@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Sinh bởi scripts/pack-extension.mjs
+public/phusocial-extension.zip
+public/phusocial-extension.json

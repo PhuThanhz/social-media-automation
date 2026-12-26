@@ -16,7 +16,7 @@ interface Props {
   accounts: SocialAccount[];
   /** audit = dùng cookie hiện tại để quét thẳng, không bắt đăng nhập lại. */
   mode?: 'login' | 'audit';
-  /** Mở hướng dẫn cài extension ToolZutter (cho cách lấy từ trình duyệt có sẵn via). */
+  /** Mở hướng dẫn cài extension PhuSocial (cho cách lấy từ trình duyệt có sẵn via). */
   onOpenExtensionGuide?: () => void;
 }
 
@@ -165,7 +165,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
     void loadCachedPages(targetVia).finally(() => scanPages(targetVia, false));
   }, [open, mode, reloginAccount?.id, scanOnlyAccount?.id]);
 
-  // Cách 1: chờ extension ToolZutter ở trình duyệt đang có via gửi cookie về.
+  // Cách 1: chờ extension PhuSocial ở trình duyệt đang có via gửi cookie về.
   // Chụp cookie hiện có của mọi kết nối; nick nào mới xuất hiện hoặc đổi cookie = nick vừa đồng bộ.
   const waitForExtension = async () => {
     stopPolling();
@@ -280,7 +280,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
             <div className="fbl-pick" role="radiogroup" aria-label="Cách thêm nick">
               {([
                 { key: 'window', title: 'Đăng nhập trong Chrome', desc: 'Mở cửa sổ Facebook, đăng nhập như bình thường. Không cần cài thêm gì.', hint: 'Khuyên dùng' },
-                { key: 'browser', title: 'Dùng Chrome có sẵn via', desc: 'Via đã đăng nhập sẵn ở Chrome khác. Cần extension ToolZutter.', hint: 'Không gõ mật khẩu' },
+                { key: 'browser', title: 'Dùng Chrome có sẵn via', desc: 'Via đã đăng nhập sẵn ở Chrome khác. Cần extension PhuSocial.', hint: 'Không gõ mật khẩu' },
               ] as const).map((opt) => (
                 <button
                   key={opt.key}
@@ -325,13 +325,13 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
               <div className="fbl-panel">
                 <ol className="fbl-steps">
                   <li>
-                    Cài extension <b>ToolZutter</b> vào Chrome đang đăng nhập via
+                    Cài extension <b>PhuSocial</b> vào Chrome đang đăng nhập via
                     {onOpenExtensionGuide && (
                       <> (<Button type="link" size="small" className="fbl-inline-link" onClick={onOpenExtensionGuide}>xem cách cài</Button>)</>
                     )}
                     .
                   </li>
-                  <li>Vào facebook.com, bấm icon ToolZutter → <b>Cookie FB</b> → <b>Đồng bộ nick này sang ToolZutter</b>.</li>
+                  <li>Vào facebook.com, mở extension PhuSocial → <b>Tài khoản</b> → <b>Đồng bộ nick này vào PhuSocial</b>.</li>
                   <li>Cửa sổ này tự nhận nick và quét Fanpage.</li>
                 </ol>
                 <Alert

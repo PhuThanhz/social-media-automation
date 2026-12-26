@@ -237,3 +237,9 @@ select.select-sm { height: 26px; min-width: 0; font-size: 12px; padding: 0 26px 
 .head-actions { display: flex; gap: 12px; flex: none; }
 .block-head select.select-sm { flex: 0 1 auto; max-width: 130px; }
 .like-row { margin-top: 10px; padding-top: 10px; border-top: 0.5px solid var(--sep); }
+
+/* Đã ghép nối app cài trên máy: bỏ các nút chỉ dùng được với bản web */
+.is-paired .web-only, .is-paired [data-web-only] { display: none !important; }
+.pair-form { display: flex; align-items: flex-end; gap: 8px; }
+.pair-form .field { flex: 1; min-width: 0; }
+.pair-form input { text-transform: uppercase; letter-spacing: .08em; }

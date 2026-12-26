@@ -126,7 +126,7 @@
           <div class="list list-short" id="col-list"></div>
           <div class="row">
             <button class="btn" id="col-copy">Copy hết</button>
-            <button class="btn" id="col-open" title="Mở ô Dán link cào bài trong PhuSocial">Mở trong PhuSocial</button>
+            <button class="btn" id="col-open" data-web-only title="Mở ô Dán link cào bài trong PhuSocial">Mở trong PhuSocial</button>
             <button class="btn" id="col-inbox">Gửi vào Hộp bài</button>
             <button class="btn btn-quiet" id="col-clear">Xoá</button>
           </div>
@@ -203,7 +203,7 @@
             <span class="label-strong">Kết quả <span class="count" id="hv-count">0</span></span>
             <span class="head-actions">
               <button class="link" id="hv-copy">Copy link</button>
-              <button class="link" id="hv-open" title="Mở ô Dán link cào bài trong PhuSocial">Mở trong PhuSocial</button>
+              <button class="link" id="hv-open" data-web-only title="Mở ô Dán link cào bài trong PhuSocial">Mở trong PhuSocial</button>
               <button class="link" id="hv-inbox">Gửi vào Hộp bài</button>
               <button class="link link-danger" id="hv-clear">Xoá</button>
             </span>
@@ -214,6 +214,16 @@
 
       <!-- ============================== TÀI KHOẢN -->
       <section id="pane-account" class="pane">
+        <div class="block">
+          <div class="block-head"><span class="label-strong">App PhuSocial Pro</span><span class="muted small" id="pair-status">Đang kiểm tra…</span></div>
+          <div id="pair-form" class="pair-form">
+            <label class="field"><span>Mã ghép nối</span><input type="text" id="pair-code" maxlength="12" autocomplete="off" spellcheck="false" placeholder="ABCD-2345"></label>
+            <button class="btn btn-primary" id="pair-on">Kết nối</button>
+          </div>
+          <div class="muted small" id="pair-hint"></div>
+          <button class="btn btn-block hidden" id="pair-off">Ngắt kết nối</button>
+        </div>
+
         <div class="block">
           <div class="block-head"><span class="label-strong">Facebook</span></div>
           <dl class="kv">
@@ -259,8 +269,8 @@
           <button class="btn btn-block" id="open-dl-settings">Mở cài đặt tải xuống của Chrome</button>
         </div>
 
-        <details class="block">
-          <summary><span class="label-strong">Kết nối PhuSocial</span></summary>
+        <details class="block web-only">
+          <summary><span class="label-strong">Kết nối bản web (nâng cao)</span></summary>
           <label class="field"><span>Backend</span><input type="text" id="cfg-backend" placeholder="http://localhost:8081"></label>
           <label class="field"><span>Worker</span><input type="text" id="cfg-worker" placeholder="http://localhost:3001"></label>
           <button class="btn btn-block" id="cfg-save">Lưu</button>
@@ -276,16 +286,16 @@
       </div>
       <div class="row">
         <button class="btn" id="act-copy">Copy link</button>
-        <button class="btn" id="act-open" title="Mở ô Dán link cào bài trong PhuSocial với sẵn các link đã chọn">Mở trong PhuSocial</button>
+        <button class="btn" id="act-open" data-web-only title="Mở ô Dán link cào bài trong PhuSocial với sẵn các link đã chọn">Mở trong PhuSocial</button>
         <button class="btn" id="act-csv">Tải CSV</button>
         <button class="btn btn-primary" id="act-inbox">Gửi vào Hộp bài</button>
       </div>
       <div class="queue-row">
         <span class="head-actions">
-          <button class="link" id="act-queue">Gửi vào hàng đợi đăng</button>
+          <button class="link" id="act-queue" data-web-only>Gửi vào hàng đợi đăng</button>
           <button class="link" id="act-copy-full">Copy kèm nội dung</button>
         </span>
-        <label class="check-row check-inline"><input type="checkbox" id="act-now"><span>Đăng ngay</span></label>
+        <label class="check-row check-inline" data-web-only><input type="checkbox" id="act-now"><span>Đăng ngay</span></label>
       </div>
     </footer>
 

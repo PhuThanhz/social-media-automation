@@ -3,9 +3,19 @@
 const DEFAULT_BACKEND_URL = 'http://localhost:8081';
 const DEFAULT_WORKER_URL = 'http://localhost:3001';
 
+// App PhuSocial Pro cài trên máy (cổng cố định trong sidecar.rs). Sau khi ghép nối bằng mã, mọi lệnh đi tới đây
+// kèm token riêng của Chrome này. Chưa ghép nối thì giữ địa chỉ trong "Kết nối PhuSocial" như trước.
+const DESKTOP_BACKEND_URL = 'http://127.0.0.1:47081';
+const DESKTOP_WORKER_URL = 'http://127.0.0.1:47001';
+const NEED_PAIR_MESSAGE = 'Kết nối với app đã bị ngắt. Vào Tài khoản, nhập mã ghép nối mới.';
+const APP_CLOSED_MESSAGE = 'Hãy mở PhuSocial Pro trên máy này rồi thử lại.';
+
 // Lấy cài đặt cấu hình từ storage
 async function getConfig() {
-  const data = await chrome.storage.local.get(['backendUrl', 'workerUrl', 'authToken']);
+  const data = await chrome.storage.local.get(['backendUrl', 'workerUrl', 'authToken', 'psPairing']);
+  if (data.psPairing && data.psPairing.token) {
+    return { backendUrl: DESKTOP_BACKEND_URL, workerUrl: DESKTOP_WORKER_URL, pairToken: data.psPairing.token, paired: true };
+  }
   let bUrl = data.backendUrl;
   if (!bUrl || bUrl.includes(':8080')) {
     bUrl = DEFAULT_BACKEND_URL;
@@ -21,6 +31,80 @@ async function getConfig() {
     workerUrl: wUrl,
     authToken: data.authToken || ''
   };
+}
+
+function authHeaders(config) {
+  if (config.paired) return { 'X-Extension-Token': config.pairToken };
+  return config.authToken ? { Authorization: `Bearer ${config.authToken}` } : {};
+}
+
+function jsonHeaders(config) {
+  return { 'Content-Type': 'application/json', ...authHeaders(config) };
+}
+
+/** Lỗi mạng / 401 khi dùng với app cài đặt → câu báo người dùng làm được ngay */
+function connectError(config, err) {
+  return config.paired ? APP_CLOSED_MESSAGE : `Không kết nối được Backend (${config.backendUrl}): ${err.message}`;
+}
+
+function httpError(config, res, data) {
+  if (config.paired && res.status === 401) return NEED_PAIR_MESSAGE;
+  return (data && (data.error || data.message)) || `Lỗi HTTP ${res.status}`;
+}
+
+/** Nhãn hiện trong danh sách Chrome đã ghép của app */
+async function browserLabel() {
+  const names = { mac: 'macOS', win: 'Windows', linux: 'Linux', cros: 'ChromeOS' };
+  const { os } = await chrome.runtime.getPlatformInfo().catch(() => ({}));
+  const browser = /Edg\//.test(navigator.userAgent) ? 'Edge' : 'Chrome';
+  return names[os] ? `${browser} trên ${names[os]}` : browser;
+}
+
+async function pairWithApp(code) {
+  let res;
+  try {
+    res = await fetch(`${DESKTOP_BACKEND_URL}/api/desktop/extension/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: String(code || ''), label: await browserLabel() }),
+    });
+  } catch (_) {
+    return { success: false, message: APP_CLOSED_MESSAGE };
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) {
+    // Bản app cũ chưa có chức năng ghép nối trả 401 vì thiếu mã phiên
+    return { success: false, message: data.message || (res.status === 401 ? 'App đang dùng bản cũ. Hãy cập nhật PhuSocial Pro.' : `Lỗi HTTP ${res.status}`) };
+  }
+  await chrome.storage.local.set({ psPairing: { token: data.token, user: data.user || '', at: Date.now() }, fbLastHash: '', threadsLastHash: '' });
+  await chrome.storage.local.remove('tzpLaneId'); // tuyến của app cũ không có trong app này
+  inboxSyncAt = 0;
+  autoSyncFacebookCookie().catch(() => {});
+  syncThreadsCookie().catch(() => {});
+  return { success: true, user: data.user || '' };
+}
+
+async function unpairFromApp() {
+  const config = await getConfig();
+  if (config.paired) {
+    await fetch(`${config.backendUrl}/api/desktop/extension/me`, { method: 'DELETE', headers: authHeaders(config) }).catch(() => null);
+  }
+  await chrome.storage.local.remove(['psPairing', 'tzpLaneId']);
+  await chrome.storage.local.set({ fbLastHash: '', threadsLastHash: '' });
+  return { success: true };
+}
+
+async function pairingStatus() {
+  const { psPairing } = await chrome.storage.local.get('psPairing');
+  if (!psPairing || !psPairing.token) return { paired: false };
+  const config = await getConfig();
+  try {
+    const res = await fetch(`${config.backendUrl}/api/desktop/extension/me`, { headers: authHeaders(config) });
+    if (res.ok) return { paired: true, state: 'ok', user: psPairing.user };
+    return { paired: true, state: 'revoked', user: psPairing.user, message: res.status === 401 ? NEED_PAIR_MESSAGE : `Lỗi HTTP ${res.status}` };
+  } catch (_) {
+    return { paired: true, state: 'closed', user: psPairing.user, message: APP_CLOSED_MESSAGE };
+  }
 }
 
 // Lấy toàn bộ Cookie Facebook hiện tại
@@ -54,6 +138,12 @@ async function getFacebookCookies() {
 // Gửi danh sách URL vào hàng đợi ToolZutter Backend
 async function sendUrlsToBackend(urls, options = {}) {
   const config = await getConfig();
+  if (config.paired) {
+    // App cài đặt: hàng đợi cần chọn Trang trong app, nên link vào Hộp bài thay vì tự chọn Trang mặc định
+    const { tzpLaneId } = await chrome.storage.local.get('tzpLaneId');
+    const r = await sendUrlsToInbox(urls, tzpLaneId || null);
+    return r.success ? { ...r, inbox: true } : r;
+  }
   const cookieData = await getFacebookCookies().catch(() => ({}));
   const payload = {
     urls: Array.isArray(urls) ? urls : [urls],
@@ -64,10 +154,7 @@ async function sendUrlsToBackend(urls, options = {}) {
     cookieString: cookieData.success ? cookieData.cookieString : null
   };
 
-  const headers = { 'Content-Type': 'application/json' };
-  if (config.authToken) {
-    headers['Authorization'] = `Bearer ${config.authToken}`;
-  }
+  const headers = jsonHeaders(config);
 
   // 1. Thử gửi qua Worker Proxy (Port 3001) trước để tránh mọi rào cản CORS trên trình duyệt
   try {
@@ -114,17 +201,16 @@ async function sendUrlsToBackend(urls, options = {}) {
 
 async function backendFetch(path, options = {}) {
   const config = await getConfig();
-  const headers = { 'Content-Type': 'application/json' };
-  if (config.authToken) headers['Authorization'] = `Bearer ${config.authToken}`;
+  const headers = jsonHeaders(config);
   try {
     const res = await fetch(`${config.backendUrl}${path}`, { ...options, headers: { ...headers, ...(options.headers || {}) } });
     const text = await res.text();
     let data = null;
     try { data = JSON.parse(text); } catch (_) { data = { message: text }; }
     if (res.ok && !(data && data.success === false)) return { success: true, data };
-    return { success: false, message: (data && (data.error || data.message)) || `Lỗi HTTP ${res.status}` };
+    return { success: false, message: httpError(config, res, data) };
   } catch (err) {
-    return { success: false, message: `Không kết nối được Backend (${config.backendUrl}): ${err.message}` };
+    return { success: false, message: connectError(config, err) };
   }
 }
 
@@ -304,9 +390,9 @@ async function checkHealth() {
   let workerOk = false;
 
   try {
-    const bRes = await fetch(`${config.backendUrl}/api/queue/counts`, { method: 'GET' }).catch(() => null);
-    // Nếu trả về 200 hoặc 401 hoặc 403 tức là backend đang chạy
-    if (bRes && (bRes.status === 200 || bRes.status === 401 || bRes.status === 403)) {
+    const bRes = await fetch(`${config.backendUrl}/api/queue/counts`, { method: 'GET', headers: authHeaders(config) }).catch(() => null);
+    // Bản web: 200/401/403 đều là backend đang chạy. App cài đặt: phải 200 (401 = đã bị ngắt ghép nối)
+    if (bRes && (bRes.status === 200 || (!config.paired && (bRes.status === 401 || bRes.status === 403)))) {
       backendOk = true;
     }
   } catch (_) {}
@@ -319,7 +405,7 @@ async function checkHealth() {
     }
   } catch (_) {}
 
-  return { backendOk, workerOk, config };
+  return { backendOk, workerOk, paired: !!config.paired };
 }
 
 // Chuyển danh tính Facebook sang một Page do tài khoản hiện tại quản lý, sau đó mở
@@ -413,14 +499,11 @@ async function syncThreadsCookie({ force = false } = {}) {
   try {
     const res = await fetch(`${config.backendUrl}/api/threads/accounts/sync-cookie`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(config.authToken ? { Authorization: `Bearer ${config.authToken}` } : {}),
-      },
+      headers: jsonHeaders(config),
       body: JSON.stringify({ cookieString: data.cookieString }),
     });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+    if (!res.ok || !json.success) throw new Error(httpError(config, res, json));
     const username = json.account?.username || null;
     await chrome.storage.local.set({
       threadsLastHash: hash,
@@ -472,14 +555,11 @@ async function autoSyncFacebookCookie() {
   try {
     const res = await fetch(`${config.backendUrl}/api/connections/sync-fb-cookie`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(config.authToken ? { Authorization: `Bearer ${config.authToken}` } : {}),
-      },
+      headers: jsonHeaders(config),
       body: JSON.stringify({ cookieString, cUser: cookieData.userId, onlyExisting: true }),
     });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+    if (!res.ok || !json.success) throw new Error(httpError(config, res, json));
     const count = json.updatedCount || 0;
     await chrome.storage.local.set({
       fbLastHash: hash,
@@ -560,12 +640,18 @@ async function scanFacebookPages() {
   if (!cookieData.success || !cookieData.hasAuth) return { success: false, message: 'Chrome này chưa đăng nhập Facebook.' };
   const uid = String(cookieData.userId);
   const config = await getConfig();
-  const headers = { 'Content-Type': 'application/json', ...(config.authToken ? { Authorization: `Bearer ${config.authToken}` } : {}) };
+  const headers = jsonHeaders(config);
   const save = (st) => chrome.storage.local.set({ fbPageScan: { uid, at: Date.now(), ...st } });
   await save({ running: true });
   try {
     // 1. Tìm Via của nick này trong app (chưa có thì đồng bộ để tạo trước)
     const loadConnections = async () => {
+      if (config.paired) {
+        // App không cho extension đọc danh sách kết nối (có cookie); chỉ lấy ID + tên Trang
+        const pages = await fetch(`${config.backendUrl}/api/desktop/extension/pages`, { headers });
+        if (!pages.ok) throw new Error(httpError(config, pages, null));
+        return (await pages.json()).map((p) => ({ platform: 'FACEBOOK_PAGE', platformAccountId: p.pageId, pageName: p.pageName }));
+      }
       const list = await fetch(`${config.backendUrl}/api/connections`, { headers }).then((r) => r.json()).catch(() => []);
       return Array.isArray(list) ? list : [];
     };
@@ -625,10 +711,7 @@ async function syncFacebookCookie() {
   }
 
   const config = await getConfig();
-  const headers = { 'Content-Type': 'application/json' };
-  if (config.authToken) {
-    headers['Authorization'] = `Bearer ${config.authToken}`;
-  }
+  const headers = jsonHeaders(config);
 
   const profileName = await readFacebookProfileName(cookieData.userId);
   const bodyData = JSON.stringify({
@@ -648,7 +731,10 @@ async function syncFacebookCookie() {
     if (res.ok && json.success) {
       return { success: true, cUser: cookieData.userId, profileName, ...json };
     }
-  } catch (_) {}
+    if (config.paired) return { success: false, message: httpError(config, res, json) };
+  } catch (err) {
+    if (config.paired) return { success: false, message: connectError(config, err) };
+  }
 
   // 2. Fallback qua Worker Proxy
   try {
@@ -738,7 +824,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   if (request.action === 'SEND_URLS_TO_QUEUE') {
     sendUrlsToBackend(request.urls, request.options).then((r) => {
-      if (r && r.success) rememberSent(Array.isArray(request.urls) ? request.urls : [request.urls], 'queue');
+      if (r && r.success) rememberSent(Array.isArray(request.urls) ? request.urls : [request.urls], r.inbox ? 'inbox' : 'queue');
       sendResponse(r);
     });
     return true;
@@ -801,6 +887,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   if (request.action === 'HARVEST_CLEAR') {
     chrome.storage.local.set({ tzpHarvest: [] }).then(() => sendResponse({ success: true }));
+    return true;
+  }
+
+  if (request.action === 'PAIR_APP') {
+    pairWithApp(request.code).then(sendResponse).catch((e) => sendResponse({ success: false, message: e.message }));
+    return true;
+  }
+
+  if (request.action === 'UNPAIR_APP') {
+    unpairFromApp().then(sendResponse).catch((e) => sendResponse({ success: false, message: e.message }));
+    return true;
+  }
+
+  if (request.action === 'PAIR_STATUS') {
+    pairingStatus().then(sendResponse).catch(() => sendResponse({ paired: false }));
     return true;
   }
 
@@ -925,9 +1026,9 @@ function isVideoUrl(u) {
   return /\.mp4|\.mov|\.webm|\.m3u8|video|mime_type=video|\/v\/t\d+\.\d+-2\//i.test(String(u));
 }
 
-function dl(url, filename) {
+function dl(url, filename, headers) {
   return new Promise((resolve) => {
-    chrome.downloads.download({ url, filename, saveAs: false, conflictAction: 'uniquify' }, (id) => {
+    chrome.downloads.download({ url, filename, saveAs: false, conflictAction: 'uniquify', ...(headers ? { headers } : {}) }, (id) => {
       resolve(chrome.runtime.lastError ? null : id);
     });
   });
@@ -945,14 +1046,14 @@ async function extractMedia(postUrl) {
   try {
     const res = await fetch(`${config.workerUrl}/api/extract-video`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: jsonHeaders(config),
       body: JSON.stringify({ url: postUrl, cookieString }),
       signal: ctrl.signal
     });
     const data = await res.json();
     return data && data.success ? data : { success: false, error: (data && data.error) || `HTTP ${res.status}` };
   } catch (err) {
-    return { success: false, error: err.name === 'AbortError' ? 'Worker lấy video quá lâu' : `Không kết nối được Worker (${config.workerUrl})` };
+    return { success: false, error: err.name === 'AbortError' ? 'Worker lấy video quá lâu' : config.paired ? APP_CLOSED_MESSAGE : `Không kết nối được Worker (${config.workerUrl})` };
   } finally {
     clearTimeout(t);
   }
@@ -1018,7 +1119,10 @@ async function downloadPostMedia(post) {
     const v = videos[i];
     const src = /^https?:\/\/(localhost|127\.0\.0\.1)/.test(v) ? v
       : `${config.workerUrl}/api/download-video?url=${encodeURIComponent(v)}&filename=video-${i + 1}`;
-    if (await dl(src, `${folder}/video-${i + 1}.mp4`)) okVideos++;
+    // Token chỉ gửi cho worker của app đã ghép, đi trong header chứ không nằm trên URL
+    const headers = config.paired && src.startsWith(`${config.workerUrl}/`)
+      ? Object.entries(authHeaders(config)).map(([name, value]) => ({ name, value })) : null;
+    if (await dl(src, `${folder}/video-${i + 1}.mp4`, headers)) okVideos++;
   }
   if (post.text) {
     const body = `${post.text}\n\nNguồn: ${post.url || ''}\n`;

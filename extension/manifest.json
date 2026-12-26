@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PhuSocial - Lấy bài đa nền tảng",
-  "version": "2.1.14",
+  "version": "2.2.0",
   "description": "Tick chọn, cào và tìm bài trên Facebook, Threads, TikTok, Douyin, Reddit, X, Instagram, YouTube; gửi vào Hộp bài PhuSocial, tự đồng bộ cookie Facebook & Threads.",
   "permissions": [
     "activeTab",
@@ -34,7 +34,9 @@
     "http://127.0.0.1:8081/*",
     "http://127.0.0.1:3001/*",
     "http://127.0.0.1/*",
-    "http://127.0.0.1:5173/*"
+    "http://127.0.0.1:5173/*",
+    "http://127.0.0.1:47081/*",
+    "http://127.0.0.1:47001/*"
   ],
   "background": {
     "service_worker": "background/service-worker.js"

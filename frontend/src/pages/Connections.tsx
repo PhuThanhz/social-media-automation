@@ -49,6 +49,7 @@ import TelegramBotPanel from '../components/connections/TelegramBotPanel';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import QuickUpdateCookieModal from '../components/modals/QuickUpdateCookieModal';
 import FacebookBrowserLoginModal from '../components/modals/FacebookBrowserLoginModal';
+import ExtensionGuideModal from '../components/modals/ExtensionGuideModal';
 import PageAvatarModal from '../components/modals/PageAvatarModal';
 import PagePasteModal from '../components/modals/PagePasteModal';
 import GraphPageImportModal from '../components/modals/GraphPageImportModal';
@@ -863,7 +864,7 @@ const Connections = () => {
                 <span className="cb-dot" />
                 <span className="cb-alert-text">
                   <b>Via {account.pageName} đang mang cookie của nick {cookieOwner}</b> — các Page của {account.pageName} đang đăng bằng nick {cookieOwner}.
-                  Mở trình duyệt đăng nhập đúng nick {account.pageName}, bấm extension ToolZutter → Đồng bộ nick này để khôi phục.
+                  Mở trình duyệt đăng nhập đúng nick {account.pageName}, mở extension PhuSocial → Tài khoản → Đồng bộ nick này để khôi phục.
                 </span>
                 <Button onClick={() => setFbLoginModal({})}>Đồng bộ lại</Button>
               </div>
@@ -2189,95 +2190,14 @@ const Connections = () => {
         targetAccountId={quickCookieTargetId}
       />
 
-      {/* MODAL: Extension 1-Click Sync Guide */}
-      <Modal
+      <ExtensionGuideModal
         open={extensionModalOpen}
-        onCancel={() => setExtensionModalOpen(false)}
-        footer={[
-          <Button key="close" onClick={() => setExtensionModalOpen(false)}>
-            Đóng
-          </Button>,
-          <Button
-            key="refresh"
-            type="primary"
-            icon={<SyncOutlined />}
-            onClick={() => {
-              queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
-              message.success('Đã làm mới danh sách kết nối!');
-              setExtensionModalOpen(false);
-            }}
-            className="bg-blue-600 font-semibold"
-          >
-            Kiểm tra Nick mới
-          </Button>,
-        ]}
-        width={680}
-        centered
-        className="dark-modal"
-        title={
-          <div className="flex items-center gap-2.5 text-slate-100 pb-2 border-b border-slate-800">
-            <span className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold">
-              ⚡
-            </span>
-            <span className="font-semibold text-base">
-              Đồng Bộ Facebook 1-Chạm Qua Chrome Extension (Dùng Cho Mọi Profile)
-            </span>
-          </div>
-        }
-      >
-        <div className="space-y-4 pt-2 text-slate-200">
-          <p className="text-[13px] text-slate-300 leading-relaxed m-0">
-            Nếu bạn quản lý <b>nhiều Chrome Profile</b> (Profile 1, Profile 2, Nick A, Nick B...), bạn không cần copy cookie hay gõ mật khẩu. Chỉ cần dùng Extension ToolZutter có sẵn trong máy:
-          </p>
-
-          <div className="rounded-xl border border-blue-500/30 bg-blue-950/20 p-3.5 space-y-2">
-            <div className="flex items-center gap-2 text-[13px] font-bold text-blue-300">
-              <span className="w-5 h-5 rounded-full bg-blue-500/30 flex items-center justify-center text-xs">1</span>
-              Cài tiện ích ToolZutter vào Chrome (Chỉ làm 1 lần)
-            </div>
-            <ol className="text-[13px] text-slate-200 space-y-1.5 pl-6 m-0 list-decimal">
-              <li>Mở tab mới trên Chrome: <code className="bg-slate-800 px-1.5 py-0.5 rounded text-sky-400 font-mono">chrome://extensions/</code></li>
-              <li>Bật công tắc <b>"Chế độ dành cho nhà phát triển" (Developer mode)</b> ở góc trên cùng bên phải.</li>
-              <li>Bấm nút <b>"Tải tiện ích đã giải nén" (Load unpacked)</b> ở góc trên cùng bên trái.</li>
-              <li>Chọn thư mục extension trên máy tính (nằm trong thư mục mã nguồn dự án):
-                <div className="mt-1.5 flex items-center gap-2 bg-slate-900 p-2 rounded-lg border border-slate-700/80">
-                  <span className="text-xs font-mono text-emerald-400 truncate flex-1">
-                    auto-post-saas/extension
-                  </span>
-                  <Button
-                    size="small"
-                    icon={<CopyOutlined />}
-                    onClick={() => {
-                      navigator.clipboard.writeText('auto-post-saas/extension');
-                      message.success('Đã sao chép tên thư mục extension!');
-                    }}
-                    className="shrink-0 text-xs"
-                  >
-                    Sao chép tên thư mục
-                  </Button>
-                </div>
-              </li>
-            </ol>
-          </div>
-
-          <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3.5 space-y-2">
-            <div className="flex items-center gap-2 text-[13px] font-bold text-amber-300">
-              <span className="w-5 h-5 rounded-full bg-amber-500/30 flex items-center justify-center text-xs">2</span>
-              Đồng bộ nick Facebook ở bất kỳ Profile nào (Mất 1 giây)
-            </div>
-            <ol className="text-[13px] text-slate-200 space-y-1.5 pl-6 m-0 list-decimal">
-              <li>Mở bất kỳ Chrome Profile nào bạn đang đăng nhập Facebook.</li>
-              <li>Bấm vào icon <b>ToolZutter (⚡)</b> trên thanh công cụ của Chrome.</li>
-              <li>Chuyển sang tab <b>Cookie FB</b>.</li>
-              <li>Bấm nút <b>"⚡ Đồng Bộ Nick Này Sang ToolZutter (1-Chạm)"</b>.</li>
-            </ol>
-            <div className="p-2 rounded-lg bg-emerald-950/40 border border-emerald-800/50 text-xs text-emerald-300 flex items-center gap-2 mt-2">
-              <CheckCircleOutlined className="text-emerald-400 shrink-0" />
-              <span><b>Tự động 100%:</b> Tool lập tức nhận diện Nick Via, lưu kết nối và quét sạch toàn bộ Fanpage mà Via đó quản trị!</span>
-            </div>
-          </div>
-        </div>
-      </Modal>
+        onClose={() => setExtensionModalOpen(false)}
+        onRefresh={() => {
+          queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
+          message.success('Đã làm mới danh sách kết nối.');
+        }}
+      />
     </div>
   );
 };

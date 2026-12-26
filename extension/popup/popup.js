@@ -108,6 +108,47 @@ async function checkHealth() {
   set($('health-worker'), res && res.workerOk);
 }
 
+// ================================================================ ghép nối với app cài trên máy
+
+async function loadPairing() {
+  const st = (await bg({ action: 'PAIR_STATUS' })) || { paired: false };
+  const pairedApp = !!st.paired;
+  document.body.classList.toggle('is-paired', pairedApp);
+  $('pair-form').classList.toggle('hidden', pairedApp && st.state !== 'revoked');
+  $('pair-off').classList.toggle('hidden', !pairedApp);
+  const line = $('pair-status');
+  line.className = pairedApp ? (st.state === 'ok' ? 'ok-text' : 'warn-text') : '';
+  line.textContent = !pairedApp ? 'Chưa kết nối' : st.state === 'ok' ? `Đã kết nối${st.user ? ' · ' + st.user : ''}` : st.state === 'closed' ? 'App chưa mở' : 'Đã bị ngắt';
+  $('pair-hint').textContent = st.message || (pairedApp ? '' : 'Trong PhuSocial Pro: Kết nối → Thêm khác → Đồng bộ 1-Chạm (Extension) → Tạo mã ghép nối.');
+  $('health-backend').title = pairedApp ? 'PhuSocial Pro' : 'Backend';
+  $('health-worker').title = pairedApp ? 'Dịch vụ tải video của PhuSocial Pro' : 'Worker';
+}
+
+function initPairing() {
+  const connect = async () => {
+    const code = $('pair-code').value.trim();
+    if (!code) return toast('Nhập mã ghép nối hiện trong app.', 'warn');
+    $('pair-on').disabled = true;
+    const res = await bg({ action: 'PAIR_APP', code });
+    $('pair-on').disabled = false;
+    if (!res || !res.success) return toast((res && res.message) || 'Không ghép nối được.', 'err', 5000);
+    $('pair-code').value = '';
+    toast(`Đã kết nối với PhuSocial Pro${res.user ? ' của ' + res.user : ''}.`);
+    await loadPairing();
+    loadLanes();
+    checkHealth();
+  };
+  $('pair-on').addEventListener('click', connect);
+  $('pair-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') connect(); });
+  $('pair-off').addEventListener('click', async () => {
+    await bg({ action: 'UNPAIR_APP' });
+    toast('Đã ngắt kết nối với app.');
+    await loadPairing();
+    loadLanes();
+    checkHealth();
+  });
+}
+
 // ================================================================ nhận diện trang
 function detectSite(url) {
   let u;
@@ -281,7 +322,7 @@ function aiBoxHtml(url) {
     <textarea placeholder="${st.loading ? 'AI đang viết…' : 'Bấm một kiểu ở trên để AI viết lại nội dung bài'}">${esc(st.text || '')}</textarea>
     <div class="row">
       <button class="btn" data-ai="copy">Copy nội dung</button>
-      <button class="btn btn-primary" data-ai="queue">Đưa vào hàng đợi</button>
+      <button class="btn btn-primary" data-ai="queue" data-web-only>Đưa vào hàng đợi</button>
     </div>
   </div>`;
 }
@@ -502,10 +543,11 @@ async function sendInbox(urls, btn) {
   }
 }
 
-async function initLanes() {
+async function loadLanes() {
   const sel = $('lane-select');
   const { tzpLaneId } = await chrome.storage.local.get('tzpLaneId');
   const res = await bg({ action: 'GET_LANES' });
+  sel.length = 1; // giữ "Không chọn tuyến"
   (res && res.lanes || []).forEach((l) => {
     const o = document.createElement('option');
     o.value = l.id;
@@ -513,6 +555,11 @@ async function initLanes() {
     sel.appendChild(o);
   });
   if (tzpLaneId) sel.value = String(tzpLaneId);
+}
+
+function initLanes() {
+  const sel = $('lane-select');
+  loadLanes();
   sel.addEventListener('change', () => chrome.storage.local.set({ tzpLaneId: sel.value ? Number(sel.value) : null }));
 
   $('act-copy-full').addEventListener('click', async () => {
@@ -916,6 +963,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   initCollected();
   initSearch();
   initAccounts();
+  initPairing();
+  const { psPairing } = await chrome.storage.local.get('psPairing');
+  document.body.classList.toggle('is-paired', !!psPairing);
+  loadPairing();
   initSources();
   initLanes();
   loadSentMap();
