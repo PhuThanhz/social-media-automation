@@ -34,11 +34,16 @@ const INVALID_PAGE_NAMES = /^(?:thông báo|tin nhắn|bảng feed|trang chủ|h
 const errMsg = (err: any, fallback: string) =>
   err?.response?.data?.message || err?.response?.data?.detail || err?.message || fallback;
 
+/** Trang người dùng từng xoá kết nối: vẫn hiện để thêm lại được, nhưng không bao giờ tự tick. */
+const isRemovedByUser = (p: FacebookPageAccess) =>
+  p.verificationStatus === 'NO_ACCESS' && (p.verificationMessage || '').startsWith('Người dùng đã xoá kết nối');
+
 const validPagesForVia = (rawPages: FacebookPageAccess[], via: SocialAccount) => rawPages.filter((p) => {
   const id = (p.pageId || '').trim();
   if (!/^\d+$/.test(id) || id === via.platformAccountId) return false;
   if (INVALID_PAGE_NAMES.test((p.pageName || '').trim())) return false;
   if (p.pageUrl && (p.pageUrl.includes('/latest/inbox') || p.pageUrl.includes('/reel/') || p.pageUrl.includes('/ad_center/'))) return false;
+  if (isRemovedByUser(p)) return true;
   return p.verificationStatus !== 'NO_ACCESS'
     && p.verificationStatus !== 'SESSION_INVALID'
     && p.verificationStatus !== 'NOT_SEEN';
@@ -73,6 +78,12 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
 
   const newPageIds = useMemo(
     () => (pages || []).filter((p) => !connectedPageIds.has(p.pageId)).map((p) => p.pageId),
+    [pages, connectedPageIds],
+  );
+
+  // "Chọn tất cả" chỉ gồm Trang Facebook đã xác nhận; Trang chưa xác minh hoặc từng xoá phải tự tick.
+  const autoSelectableIds = useMemo(
+    () => (pages || []).filter((p) => p.verificationStatus === 'VERIFIED' && !connectedPageIds.has(p.pageId)).map((p) => p.pageId),
     [pages, connectedPageIds],
   );
 
@@ -248,7 +259,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
     if (!via || selected.length === 0) return;
     setCreating(true);
     try {
-      const { data } = await api.post(`/connections/${via.id}/import-managed-pages`, { pageIds: selected });
+      const { data } = await api.post(`/connections/${via.id}/import-managed-pages`, { pageIds: selected, includeUnverified: true });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['socialAccounts'] }),
         queryClient.invalidateQueries({ queryKey: ['managedFacebookPages'] }),
@@ -412,12 +423,12 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
                   )}
                   <div className="fbl-page-toolbar">
                     <Checkbox
-                      disabled={newPageIds.length === 0}
-                      checked={newPageIds.length > 0 && selected.length === newPageIds.length}
-                      indeterminate={selected.length > 0 && selected.length < newPageIds.length}
-                      onChange={(e) => setSelected(e.target.checked ? newPageIds : [])}
+                      disabled={autoSelectableIds.length === 0}
+                      checked={autoSelectableIds.length > 0 && autoSelectableIds.every((id) => selected.includes(id))}
+                      indeterminate={selected.length > 0 && !autoSelectableIds.every((id) => selected.includes(id))}
+                      onChange={(e) => setSelected(e.target.checked ? autoSelectableIds : [])}
                     >
-                      Chọn tất cả ({newPageIds.length})
+                      Chọn tất cả ({autoSelectableIds.length})
                     </Checkbox>
                     <Input
                       allowClear
@@ -444,7 +455,7 @@ const FacebookBrowserLoginModal = ({ open, onClose, reloginAccount, scanOnlyAcco
                             <span className="fbl-page-id">{p.pageId}</span>
                           </div>
                           <span className={`fbl-page-state${connected ? ' is-on' : verified ? ' is-ok' : ''}`}>
-                            {connected ? 'Đã kết nối' : verified ? 'Đã xác minh' : 'Đã phát hiện'}
+                            {connected ? 'Đã kết nối' : verified ? 'Đã xác minh' : isRemovedByUser(p) ? 'Từng xoá' : 'Chưa xác minh'}
                           </span>
                           {p.pageUrl && (
                             <Button type="link" size="small" href={p.pageUrl} target="_blank" rel="noreferrer" icon={<LinkOutlined />} />

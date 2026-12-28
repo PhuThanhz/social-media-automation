@@ -93,7 +93,9 @@ public class FacebookPageAuditService {
         }
 
         LocalDateTime scannedAt = parseDateTime(workerResponse.get("scannedAt"), LocalDateTime.now());
-        String profileName = trimTo(stringValue(workerResponse.get("profileName")), 180, "Tài khoản Facebook");
+        // Tên nick trong app đáng tin hơn tên worker đọc từ giao diện Facebook
+        String profileName = trimTo(isViaProfile(source) ? source.getPageName() : null, 180,
+                trimTo(stringValue(workerResponse.get("profileName")), 180, "Tài khoản Facebook"));
         boolean scanComplete = Boolean.TRUE.equals(workerResponse.get("scanComplete"));
         List<Map<String, Object>> rawPages = workerResponse.get("pages") instanceof List<?> list
                 ? list.stream().filter(Map.class::isInstance).map(item -> (Map<String, Object>) item).toList()
@@ -114,10 +116,19 @@ public class FacebookPageAuditService {
                             .firstSeenAt(scannedAt)
                             .build());
 
+            // Người dùng đã xoá kết nối này: giữ nguyên dấu xoá, nếu không Auto-Pilot/extension sẽ tự tạo lại kết nối.
+            if (isRemovedByUser(access)) {
+                access.setPageName(trimTo(stringValue(rawPage.get("name")), 180, access.getPageName()));
+                access.setLastScanAt(scannedAt);
+                resultPages.add(toDto(pageAccessRepository.save(access)));
+                continue;
+            }
+
             String verificationStatus = trimTo(stringValue(rawPage.get("verificationStatus")), 30, "DISCOVERED");
             access.setSourceAccount(source);
             access.setProfileName(profileName);
-            access.setPageName(trimTo(stringValue(rawPage.get("name")), 180, "Facebook Page " + pageId));
+            access.setPageName(trimTo(stringValue(rawPage.get("name")), 180,
+                    access.getPageName() != null ? access.getPageName() : "Facebook Page " + pageId));
             access.setPageUrl(trimTo(stringValue(rawPage.get("url")), 1000, "https://www.facebook.com/profile.php?id=" + pageId));
             access.setAvatarUrl(trimTo(stringValue(rawPage.get("avatarUrl")), 1500, null));
             access.setVerificationStatus(verificationStatus);
@@ -134,42 +145,27 @@ public class FacebookPageAuditService {
             resultPages.add(dto);
         }
 
-        // Tự động liên kết các Fanpage trong social_accounts trùng với các Page vừa kiểm kê vào Via này
-        if (!seenPageIds.isEmpty()) {
-            List<SocialAccount> userAccounts = socialAccountRepository.findByUserId(userId);
-            for (SocialAccount acc : userAccounts) {
-                if (acc.getPlatformAccountId() != null && seenPageIds.contains(acc.getPlatformAccountId())) {
-                    // Page đang đăng bằng một nick khác còn sống thì giữ nguyên, tránh chuyển nhầm Page chính sang Via khác
-                    String currentOwner = acc.getAccessToken() != null && acc.getAccessToken().contains("c_user")
-                            ? extractPersonalProfileId(acc.getAccessToken()) : null;
-                    String ownerStatus = acc.getTokenStatus();
-                    boolean ownerAlive = ownerStatus == null || (!"EXPIRED".equals(ownerStatus) && !"CHECKPOINT".equals(ownerStatus));
-                    if (currentOwner != null && !currentOwner.equals(personalProfileId) && ownerAlive) {
-                        log.info("⏭️ [PageAudit] Bỏ qua liên kết Page '{}' (ID: {}): đang thuộc nick {} còn hoạt động.",
-                                acc.getPageName(), acc.getId(), currentOwner);
-                        continue;
-                    }
-                    boolean changed = false;
-                    if (!source.getId().equals(acc.getPostingIdentityAccountId())) {
-                        acc.setPostingIdentityAccountId(source.getId());
-                        changed = true;
-                    }
-                    if (source.getAccessToken() != null && !source.getAccessToken().equals(acc.getAccessToken())) {
-                        acc.setAccessToken(source.getAccessToken());
-                        acc.setTokenStatus("OK");
-                        acc.setTokenCheckedAt(LocalDateTime.now());
-                        changed = true;
-                    } else if ("OK".equals(source.getTokenStatus()) && "EXPIRED".equals(acc.getTokenStatus())) {
-                        acc.setTokenStatus("OK");
-                        acc.setTokenCheckedAt(LocalDateTime.now());
-                        changed = true;
-                    }
-                    if (changed) {
-                        socialAccountRepository.save(acc);
-                        log.info("🔗 [PageAudit] Tự động liên kết Page '{}' (ID: {}) vào Via '{}' (ID: {}) và đồng bộ cookie mới nhất.",
-                                acc.getPageName(), acc.getId(), source.getPageName(), source.getId());
-                    }
-                }
+        // Làm mới cookie cho các kết nối Trang CỦA CHÍNH NICK NÀY. Không bao giờ đổi chủ kết nối của nick khác, kể cả
+        // khi nick đó hết hạn: 28/12 một lượt quét đã kéo 9 kết nối của 3 nick hết hạn sang via này.
+        for (SocialAccount acc : seenPageIds.isEmpty() ? List.<SocialAccount>of() : socialAccountRepository.findByUserId(userId)) {
+            if (acc.getPlatformAccountId() == null || !seenPageIds.contains(acc.getPlatformAccountId())) continue;
+            if (!belongsToVia(acc, personalProfileId, source.getId())) continue;
+            boolean changed = false;
+            if (isViaProfile(source) && !source.getId().equals(acc.getPostingIdentityAccountId())) {
+                acc.setPostingIdentityAccountId(source.getId());
+                changed = true;
+            }
+            if (!source.getAccessToken().equals(acc.getAccessToken())
+                    || ("OK".equals(source.getTokenStatus()) && "EXPIRED".equals(acc.getTokenStatus()))) {
+                acc.setAccessToken(source.getAccessToken());
+                acc.setTokenStatus("OK");
+                acc.setTokenCheckedAt(LocalDateTime.now());
+                changed = true;
+            }
+            if (changed) {
+                socialAccountRepository.save(acc);
+                log.info("🔗 [PageAudit] Làm mới cookie kết nối Page '{}' (ID: {}) của Via '{}' (ID: {}).",
+                        acc.getPageName(), acc.getId(), source.getPageName(), source.getId());
             }
         }
 
@@ -178,7 +174,7 @@ public class FacebookPageAuditService {
         if (scanComplete) {
             for (FacebookPageAccess oldAccess : pageAccessRepository
                     .findByUserIdAndPersonalProfileIdOrderByActiveDescPageNameAsc(userId, personalProfileId)) {
-                if (!seenPageIds.contains(oldAccess.getPageId())) {
+                if (!seenPageIds.contains(oldAccess.getPageId()) && !isRemovedByUser(oldAccess)) {
                     oldAccess.setActive(false);
                     oldAccess.setVerificationStatus("NOT_SEEN");
                     oldAccess.setVerificationMessage("Không còn xuất hiện trong lần quét đầy đủ gần nhất; cần quét lại để xác nhận mất quyền.");
@@ -220,6 +216,37 @@ public class FacebookPageAuditService {
                 .completedSources(stringList(workerResponse.get("completedSources")))
                 .pages(resultPages)
                 .build();
+    }
+
+    static boolean isViaProfile(SocialAccount acc) {
+        return "FACEBOOK_PROFILE".equals(acc.getPlatform()) || "PERSONAL_PROFILE_COOKIE".equals(acc.getAccountType());
+    }
+
+    /** Kết nối Trang bằng cookie của đúng nick này. Kết nối token Graph không bao giờ khớp (tránh ghi cookie đè token). */
+    static boolean belongsToVia(SocialAccount acc, String personalProfileId, Long viaId) {
+        if (acc.getAccountType() != null && !"PERSONAL_COOKIE".equals(acc.getAccountType())) return false;
+        String token = acc.getAccessToken();
+        if (token == null || token.isBlank()) return viaId.equals(acc.getPostingIdentityAccountId());
+        return personalProfileId.equals(SocialAccountService.extractCUser(token));
+    }
+
+    static boolean isRemovedByUser(FacebookPageAccess access) {
+        return "NO_ACCESS".equals(access.getVerificationStatus()) && access.getVerificationMessage() != null
+                && access.getVerificationMessage().startsWith(SocialAccountService.REMOVED_BY_USER_PREFIX);
+    }
+
+    /** Người dùng tự tick thêm lại Trang từng xoá: bỏ dấu xoá để kết nối mới dùng được. */
+    @Transactional
+    public void restoreRemovedPage(Long userId, Long sourceAccountId, String pageId) {
+        SocialAccount source = requirePersonalCookieAccount(userId, sourceAccountId);
+        pageAccessRepository.findByUserIdAndPersonalProfileIdAndPageId(userId, extractPersonalProfileId(source.getAccessToken()), pageId)
+                .filter(FacebookPageAuditService::isRemovedByUser)
+                .ifPresent(access -> {
+                    access.setActive(true);
+                    access.setVerificationStatus("DISCOVERED");
+                    access.setVerificationMessage("Người dùng thêm lại Trang từng xoá; quét lại để xác minh.");
+                    pageAccessRepository.save(access);
+                });
     }
 
     private SocialAccount requirePersonalCookieAccount(Long userId, Long sourceAccountId) {

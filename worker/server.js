@@ -1,4 +1,5 @@
 const express = require('express');
+const { cleanFacebookPageName, facebookIdForVanity, readManagedPageRows } = require('./fb-page-names');
 const cors = require('cors');
 const { chromium } = require('playwright');
 
@@ -1749,13 +1750,11 @@ async function readFacebookPageSignals(page, includeHtmlSample = false) {
 
 function mergeFacebookPageCandidate(candidateMap, rawCandidate) {
   const href = String(rawCandidate?.url || '').trim();
-  const name = String(rawCandidate?.name || '').replace(/\s+/g, ' ').trim();
-  if (!href || !name || name.length > 180) return;
+  const name = cleanFacebookPageName(rawCandidate?.name);
+  if (!href || !name) return;
   if (!/facebook\.com/i.test(href) || /\/\/business\.facebook\.com/i.test(href)) return;
   if (/\/(groups|events|friends|marketplace|watch|gaming|help|settings|notifications|messages|reel|reels|stories|latest\/inbox|ads|ad_center|adsmanager|business|privacy|policies|saved|memories|boost)(?:\/|\?|$)/i.test(href)) return;
 
-  const isSystemName = /^(?:thông báo|tin nhắn|bảng feed|trang chủ|home|notifications|inbox|messages|bảng tin|reels|stories|quản lý trang|xem tất cả(?: các trang)?|see all pages|cài đặt|chọn trang|menu|promote|quảng cáo|tạo quảng cáo|quảng bá|create ad|boost|boost post|meta business suite|business suite|chuyển ngay|switch|switch now|xem trang|view page)$/i.test(name);
-  if (isSystemName) return;
 
   const pageId = facebookIdFromUrl(href);
   const vanity = facebookVanityFromUrl(href);
@@ -1937,16 +1936,51 @@ async function openFacebookProfileSwitcher(page) {
   return true;
 }
 
+// Danh sách "Trang bạn quản lý" — Facebook tự liệt kê, kèm nút Tạo bài viết cho từng Trang, nên không cần
+// thử đổi danh tính từng Trang nữa. complete = true khi không còn nút "Tải thêm".
+async function collectManagedPagesList(page, candidateMap, maxMs = 5 * 60_000) {
+  const deadline = Date.now() + maxMs;
+  await page.goto('https://www.facebook.com/pages/?category=your_pages', { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
+  let rows = [];
+  for (let wait = 0; wait < 12 && rows.length === 0; wait += 1) {
+    await page.waitForTimeout(1000);
+    rows = await page.evaluate(readManagedPageRows).catch(() => []);
+  }
+  await assertFacebookSession(page);
+  if (rows.length === 0) return false;
+
+  const loadMore = page.locator('[role="main"]').getByText(/^(?:Tải thêm|Load more|See more)$/i).first();
+  let complete = false;
+  while (Date.now() < deadline) {
+    if (!(await loadMore.isVisible().catch(() => false))) { complete = true; break; }
+    const before = rows.length;
+    await loadMore.click({ timeout: 5000 }).catch(() => { });
+    for (let wait = 0; wait < 12 && rows.length <= before; wait += 1) {
+      await page.waitForTimeout(700);
+      rows = await page.evaluate(readManagedPageRows).catch(() => rows);
+    }
+    if (rows.length <= before) {
+      complete = !(await loadMore.isVisible().catch(() => false));
+      break;
+    }
+  }
+  rows.forEach((row) => mergeFacebookPageCandidate(candidateMap, { ...row, source: 'MANAGED_LIST' }));
+  return complete;
+}
+
 async function resolveFacebookPageId(probePage, candidate) {
   if (candidate.pageId) return candidate;
   await probePage.goto(candidate.url, { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => { });
   await probePage.waitForTimeout(1200);
   const signals = await readFacebookPageSignals(probePage, true).catch(() => null);
-  const resolvedId = facebookPageIdFromDocumentSignals(signals);
+  // Ưu tiên ID gắn đúng với tên rút gọn của Trang; link trên thanh điều hướng là của nick đang xem.
+  const fullHtml = await probePage.content().catch(() => '');
+  const resolvedId = facebookIdForVanity(fullHtml, candidate.vanity)
+    || facebookPageIdFromDocumentSignals({ ...signals, identityHrefs: [] });
   return {
     ...candidate,
     pageId: resolvedId,
-    name: signals?.heading || candidate.name,
+    name: candidate.name || cleanFacebookPageName(signals?.heading),
     url: signals?.metaValues?.find((value) => /facebook\.com/i.test(value)) || candidate.url,
   };
 }
@@ -1963,9 +1997,14 @@ async function verifyFacebookPageIdentity(context, probePage, candidate, persona
     path: '/',
   }]);
   await probePage.goto('https://www.facebook.com/me', { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => { });
-  await probePage.waitForTimeout(1100);
-  const signals = await readFacebookPageSignals(probePage, true).catch(() => null);
-  const actualIdentityId = facebookPageIdFromDocumentSignals(signals);
+  // Facebook đổi danh tính lúc nhanh lúc chậm: đợi tới khi đọc đúng Trang, tối đa ~8 giây.
+  let signals = null;
+  let actualIdentityId = null;
+  for (let wait = 0; wait < 8 && actualIdentityId !== candidate.pageId; wait += 1) {
+    await probePage.waitForTimeout(1000);
+    signals = await readFacebookPageSignals(probePage, true).catch(() => null);
+    actualIdentityId = facebookPageIdFromDocumentSignals(signals);
+  }
   const loginRequired = /facebook\.com\/(login|checkpoint)/i.test(signals?.url || '')
     || /đăng nhập|log in/i.test(signals?.title || '');
   const unavailable = /nội dung này hiện không hiển thị|content isn't available|page isn't available/i.test(signals?.bodyText || '');
@@ -1973,7 +2012,7 @@ async function verifyFacebookPageIdentity(context, probePage, candidate, persona
 
   return {
     ...candidate,
-    name: verified && signals?.heading ? signals.heading : candidate.name,
+    name: candidate.name || cleanFacebookPageName(signals?.heading),
     verificationStatus: verified ? 'VERIFIED' : (loginRequired ? 'SESSION_INVALID' : (unavailable ? 'NO_ACCESS' : 'DISCOVERED')),
     verificationMessage: verified
       ? 'Đã chuyển trực tiếp sang danh tính Page.'
@@ -11065,12 +11104,14 @@ app.post('/api/get-account-name', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Cookie đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại và cập nhật cookie.' });
     }
 
-    const name = await page.evaluate(() => {
+    const rawName = await page.evaluate(() => {
       const title = document.title || '';
       if (/đăng nhập|log in|sign up|đăng ký/i.test(title)) return null;
       const isSystemWord = (txt) => !txt || /^(?:thông báo|tin nhắn|bảng feed|trang chủ|home|notifications|inbox|messages|bảng tin|reels|stories|quản lý trang|xem tất cả|cài đặt|chọn trang|menu|facebook)$/i.test(txt.trim());
 
       // Tìm tên trên trang cá nhân
+      const ownLabel = document.querySelector('[role="main"] a[aria-label^="Dòng thời gian của"]')?.getAttribute('aria-label');
+      if (ownLabel) return ownLabel;
       const h1Name = document.querySelector('h1')?.innerText?.trim();
       if (h1Name && h1Name.length > 0 && !isSystemWord(h1Name)) return h1Name;
 
@@ -11086,6 +11127,7 @@ app.post('/api/get-account-name', async (req, res) => {
       return 'Tài khoản Facebook';
     }).catch(() => 'Tài khoản Facebook');
 
+    const name = cleanFacebookPageName(rawName);
     console.log(`[Playwright] ✅ Cookie hợp lệ — URL: ${currentUrl} | Tên Facebook: "${name || 'Tài khoản Facebook'}"`);
     res.json({ success: true, name: name || 'Tài khoản Facebook' });
   } catch (error) {
@@ -11125,13 +11167,25 @@ app.post('/api/scan-managed-pages', async (req, res) => {
     await page.waitForTimeout(1800);
     await assertFacebookSession(page);
     const personalSignals = await readFacebookPageSignals(page, false);
-    const isSystemWord = (txt) => !txt || /^(?:thông báo|tin nhắn|bảng feed|trang chủ|home|notifications|inbox|messages|bảng tin|reels|stories|quản lý trang|xem tất cả|cài đặt|chọn trang|menu|facebook)$/i.test(txt.trim());
-    const profileName = (personalSignals.heading && !isSystemWord(personalSignals.heading)) ? personalSignals.heading : 'Tài khoản Facebook';
+    const ownNameLabel = await page.evaluate(() => (
+      document.querySelector('[role="main"] a[aria-label^="Dòng thời gian của"], [role="main"] a[aria-label$="Timeline"]')?.getAttribute('aria-label') || ''
+    )).catch(() => '');
+    const profileName = cleanFacebookPageName(ownNameLabel) || cleanFacebookPageName(personalSignals.heading) || 'Tài khoản Facebook';
 
     const candidateMap = new Map();
     const completedSources = [];
-    const attemptedSources = [];
+    const attemptedSources = ['MANAGED_LIST'];
 
+    const managedMap = new Map();
+    const managedComplete = await collectManagedPagesList(page, managedMap);
+    const hasManagedList = managedMap.size > 0;
+    if (managedComplete) completedSources.push('MANAGED_LIST');
+
+    // Các nguồn dưới chỉ dùng khi không đọc được danh sách Trang quản lý.
+    const accountsCenterMap = new Map();
+    let accountsCenterExpectedCount = null;
+    let accountsCenterComplete = false;
+    if (!hasManagedList) {
     for (const sourceUrl of [
       'https://www.facebook.com/pages/?category=your_pages',
       'https://www.facebook.com/bookmarks/pages',
@@ -11178,9 +11232,6 @@ app.post('/api/scan-managed-pages', async (req, res) => {
     // không gộp thêm link từ các màn hình điều hướng khác vì chúng có thể chứa profile, quảng cáo
     // hoặc mục hệ thống và làm tổng Page bị phình sai.
     attemptedSources.push('ACCOUNTS_CENTER');
-    const accountsCenterMap = new Map();
-    let accountsCenterExpectedCount = null;
-    let accountsCenterComplete = false;
     try {
       await page.goto('https://accountscenter.facebook.com/profiles', { waitUntil: 'networkidle', timeout: 25000 }).catch(() => { });
       await page.waitForTimeout(2000);
@@ -11211,9 +11262,10 @@ app.post('/api/scan-managed-pages', async (req, res) => {
     } catch (e) {
       console.warn('[PageAudit] Accounts Center scan warning:', e.message);
     }
+    }
 
     const hasAccountsCenterPages = accountsCenterMap.size > 0;
-    const scanCandidateMap = hasAccountsCenterPages ? accountsCenterMap : candidateMap;
+    const scanCandidateMap = hasManagedList ? managedMap : hasAccountsCenterPages ? accountsCenterMap : candidateMap;
     if (hasAccountsCenterPages) {
       console.log(`[PageAudit] ✅ Dùng Accounts Center làm nguồn chuẩn duy nhất: ${accountsCenterMap.size}/${accountsCenterExpectedCount || accountsCenterMap.size} Page.`);
     }
@@ -11246,7 +11298,14 @@ app.post('/api/scan-managed-pages', async (req, res) => {
     const pages = [];
     for (const candidate of resolvedMap.values()) {
       const confirmedByAccountsCenter = candidate.sources?.includes('ACCOUNTS_CENTER');
-      const audited = confirmedByAccountsCenter
+      const audited = candidate.sources?.includes('MANAGED_LIST')
+        ? {
+          ...candidate,
+          verificationStatus: 'VERIFIED',
+          verificationMessage: 'Facebook liệt kê trong mục Trang bạn quản lý.',
+          verifiedAt: new Date().toISOString(),
+        }
+        : confirmedByAccountsCenter
         ? {
           ...candidate,
           verificationStatus: 'VERIFIED',
@@ -11273,8 +11332,10 @@ app.post('/api/scan-managed-pages', async (req, res) => {
     await context.addCookies(personalCookies).catch(() => { });
 
     const verifiedCount = pages.filter((item) => item.verificationStatus === 'VERIFIED').length;
-    const authoritativeTotal = accountsCenterExpectedCount || pages.length;
-    const scanComplete = hasAccountsCenterPages ? accountsCenterComplete : completedSources.length > 0;
+    const authoritativeTotal = Math.max(hasManagedList ? managedMap.size : (accountsCenterExpectedCount || 0), pages.length);
+    // Còn Trang chưa đọc được ID thì chưa coi là đủ, để backend không đánh dấu nhầm "không còn thấy".
+    const scanComplete = hasManagedList ? managedComplete && pages.length >= managedMap.size
+      : hasAccountsCenterPages ? accountsCenterComplete : completedSources.length > 0;
     const scanCompletedAt = new Date().toISOString();
     console.log(`[PageAudit] ✅ Via ${personalProfileId}: Meta báo ${authoritativeTotal} Page, đã tải ${pages.length} chi tiết, ${verifiedCount} Page xác minh.`);
     return res.json({

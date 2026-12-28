@@ -194,6 +194,8 @@ public class SocialAccountService {
         }
     }
 
+    static final String REMOVED_BY_USER_PREFIX = "Người dùng đã xoá kết nối";
+
     /** Đánh dấu NO_ACCESS cho cặp (nick, page) của kết nối sắp xoá — trừ khi còn kết nối khác cùng nick + page. */
     void revokePageAccessIfLastConnection(SocialAccount acc) {
         if (!"FACEBOOK_PAGE".equals(acc.getPlatform()) || !"PERSONAL_COOKIE".equals(acc.getAccountType())) return;
@@ -220,7 +222,7 @@ public class SocialAccountService {
                 .ifPresent(access -> {
                     access.setActive(false);
                     access.setVerificationStatus("NO_ACCESS");
-                    access.setVerificationMessage("Người dùng đã xoá kết nối page này của nick — không tự tạo lại.");
+                    access.setVerificationMessage(REMOVED_BY_USER_PREFIX + " page này của nick — không tự tạo lại.");
                     access.setSourceAccount(viaProfile);
                     facebookPageAccessRepository.save(access);
                     log.info("🚫 Gỡ ghi nhận nick c_user={} quản trị page {} (đã xoá kết nối #{})", cUser, pageId, acc.getId());

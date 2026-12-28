@@ -30,6 +30,8 @@ import java.util.stream.Collectors;
 @Slf4j
 public class SocialAccountController {
 
+    static final int MAX_AUTO_IMPORT_PAGES = 30;
+
     private final SocialAccountService socialAccountService;
     private final FacebookPageAuditService facebookPageAuditService;
     private final com.autopost.saas.service.GroupHealthService groupHealthService;
@@ -639,7 +641,18 @@ public class SocialAccountController {
             selectedPageIds = list.stream().map(String::valueOf).toList();
         }
 
-        List<FacebookPageAccessDto> managedPages = facebookPageAuditService.getManagedPages(user.getId(), id);
+        // includeUnverified = người dùng tự tick từng Trang trong app. Không có cờ này là gọi tự động (extension):
+        // chỉ nhận Trang đã xác minh, và không tự thêm ồ ạt với nick quản lý hàng trăm Trang.
+        boolean pickedByUser = body != null && Boolean.TRUE.equals(body.get("includeUnverified"));
+        final List<String> wantedIds = selectedPageIds;
+        List<FacebookPageAccessDto> managedPages = facebookPageAuditService.getManagedPages(user.getId(), id).stream()
+                .filter(p -> wantedIds == null || wantedIds.isEmpty() || wantedIds.contains(p.getPageId()))
+                .filter(p -> pickedByUser || "VERIFIED".equals(p.getVerificationStatus()))
+                .toList();
+        if (!pickedByUser && managedPages.size() > MAX_AUTO_IMPORT_PAGES) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "addedCount", 0, "message",
+                    "Nick này quản lý " + managedPages.size() + " Trang chưa kết nối. Hãy mở app và tự chọn Trang cần thêm."));
+        }
         List<SocialAccount> userAccounts = socialAccountService.getAccountsByUserId(user.getId());
         // Chỉ khớp kết nối Trang CỦA CHÍNH VIA NÀY. Trước đây khớp theo pageId bất kể Via → quét nick mới đã
         // chuyển kết nối Làm Phước Bảy của Huỳnh Thạnh Phú sang Hồng Thu (19/12). Trang đã có ở Via khác
@@ -662,7 +675,6 @@ public class SocialAccountController {
         for (FacebookPageAccessDto p : managedPages) {
             String pageId = p.getPageId();
             if (pageId == null || pageId.isBlank()) continue;
-            if (selectedPageIds != null && !selectedPageIds.isEmpty() && !selectedPageIds.contains(pageId)) continue;
             // Bỏ qua nếu là chính UID của Via
             if (pageId.equals(via.getPlatformAccountId())) continue;
 
@@ -695,6 +707,7 @@ public class SocialAccountController {
                 fresh.setPostingIdentityAccountId(via.getId());
                 fresh.setTokenStatus(via.getTokenStatus() != null ? via.getTokenStatus() : "OK");
                 fresh.setTokenCheckedAt(now);
+                if (pickedByUser) facebookPageAuditService.restoreRemovedPage(user.getId(), via.getId(), pageId);
                 socialAccountService.saveAccount(fresh);
                 added++;
             }
