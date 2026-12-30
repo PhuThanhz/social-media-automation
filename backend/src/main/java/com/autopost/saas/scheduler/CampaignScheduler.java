@@ -143,6 +143,49 @@ public class CampaignScheduler {
 
     static final String GRAPH_LANE_PREFIX = "graph-page:";
 
+    /**
+     * "Đăng cả đêm": xếp bài chạy từ bây giờ, không theo khung giờ. Trong cùng 1 nhóm mọi bài cách nhau ít nhất
+     * gapSeconds, kể cả với bài đang chờ sẵn (không dời bài cũ) → bài mới lấp chỗ trống sớm nhất.
+     */
+    @Transactional
+    public Map<String, Object> planNight(Collection<Long> postIds, int gapSeconds) {
+        Set<Long> ids = new HashSet<>(postIds);
+        List<PostQueue> waiting = new ArrayList<>(postQueueRepository.findByStatusOrderByIdAsc("PENDING"));
+        List<PostQueue> moving = waiting.stream().filter(p -> ids.contains(p.getId())).toList();
+        waiting.addAll(postQueueRepository.findByStatusOrderByIdAsc("PROCESSING"));
+        Map<String, List<LocalDateTime>> busy = new HashMap<>();
+        for (PostQueue p : waiting) {
+            if (ids.contains(p.getId()) || p.getScheduledAt() == null) continue;
+            for (String g : com.autopost.saas.util.FacebookPostIds.targetGroupKeys(p.getTargetGroupNames())) {
+                busy.computeIfAbsent(g, k -> new ArrayList<>()).add(p.getScheduledAt());
+            }
+        }
+        long gap = Math.max(60, gapSeconds);
+        LocalDateTime cursor = LocalDateTime.now().plusSeconds(30).withNano(0);
+        LocalDateTime first = null;
+        LocalDateTime last = null;
+        for (PostQueue p : moving) {
+            Set<String> groups = com.autopost.saas.util.FacebookPostIds.targetGroupKeys(p.getTargetGroupNames());
+            List<LocalDateTime> taken = groups.stream().flatMap(g -> busy.getOrDefault(g, List.of()).stream()).sorted().toList();
+            LocalDateTime at = cursor;
+            for (LocalDateTime t : taken) {
+                if (at.isAfter(t.minusSeconds(gap)) && at.isBefore(t.plusSeconds(gap))) at = t.plusSeconds(gap);
+            }
+            p.setScheduledAt(at);
+            p.setWindowDeferred(null);
+            for (String g : groups) busy.computeIfAbsent(g, k -> new ArrayList<>()).add(at);
+            if (first == null || at.isBefore(first)) first = at;
+            if (last == null || at.isAfter(last)) last = at;
+        }
+        postQueueRepository.saveAll(moving);
+        log.info("🌙 [Đăng cả đêm] Đã xếp {} bài, cách nhau {}s, từ {} đến {}", moving.size(), gap, first, last);
+        Map<String, Object> result = new HashMap<>();
+        result.put("updated", moving.size());
+        result.put("firstAt", first);
+        result.put("lastAt", last);
+        return result;
+    }
+
     /** Ngoài khung giờ chung: chỉ Story và bài của các nhóm được bật "đăng cả đêm". */
     List<PostQueue> outOfWindowCandidates(LocalDateTime now) {
         org.springframework.data.domain.PageRequest page = org.springframework.data.domain.PageRequest.of(0, PENDING_PAGE_SIZE);

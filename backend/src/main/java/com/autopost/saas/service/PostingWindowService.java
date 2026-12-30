@@ -173,6 +173,13 @@ public class PostingWindowService {
         return false;
     }
 
+    /** Mọi nhóm đích đều được đăng đêm (và có ít nhất 1 nhóm) — điều kiện của chế độ "Đăng cả đêm". */
+    public static boolean onlyNightGroups(String targetGroupNames, java.util.Collection<String> nightGroups) {
+        if (targetGroupNames == null || targetGroupNames.isBlank()) return false;
+        return java.util.Arrays.stream(targetGroupNames.split("[,;|\\s]+")).filter(t -> !t.isBlank())
+                .allMatch(t -> targetsNightGroup(t, nightGroups));
+    }
+
     private String read(String key, String fallback) {
         return repository.findById(key).map(AppSetting::getValue).filter(v -> !v.isBlank()).orElse(fallback);
     }

@@ -1174,8 +1174,11 @@ public class ViralSourceScanService {
                 if (!byHand) req.put("background", true);
                 List<String> knownUrls = new ArrayList<>();
                 if (continuousFb) loadKnownPosts(source, knownUrls, knownCaptions, knownIdByCaption);
-                // Cào liên tục: cuộn từ bài mới nhất tới khi gặp bài đã lấy, nên cho phép lấy nhiều hơn để không sót
-                req.put("limit", knownUrls.isEmpty() ? SCAN_LIMIT_PER_SOURCE : CONTINUOUS_LIMIT);
+                // Lần cào đầu lấy hẳn 100 bài; bài có sẵn từ vòng ngó không được làm dừng cuộn (trùng thì lọc lúc lưu)
+                boolean firstScan = continuousFb && source.getLastScannedAt() == null;
+                if (firstScan) knownUrls.clear();
+                // Các lần sau: cuộn từ bài mới nhất tới khi gặp bài đã lấy, nên cho phép lấy nhiều hơn để không sót
+                req.put("limit", firstScan ? CONTINUOUS_DEEP_LIMIT : knownUrls.isEmpty() ? SCAN_LIMIT_PER_SOURCE : CONTINUOUS_LIMIT);
                 req.put("sortViral", !continuousFb);
                 if (continuousFb) req.put("readTimes", true); // đọc giờ đăng thật của bài group
                 if (!knownUrls.isEmpty()) {

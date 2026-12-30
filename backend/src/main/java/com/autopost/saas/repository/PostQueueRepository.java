@@ -27,6 +27,12 @@ public interface PostQueueRepository extends JpaRepository<PostQueue, Long> {
     @Query("SELECT p.originalUrl, p.status FROM PostQueue p WHERE p.originalUrl LIKE '%threads.%' ORDER BY p.id")
     List<Object[]> findThreadsLinks();
 
+    /** Kho link: bài đã đăng, chỉ đọc cột nhẹ (không kéo nội dung bài). */
+    @Query("SELECT p.id, SUBSTRING(p.title, 1, 140), p.originalUrl, p.publishedPostUrl, p.publishedGroupPostUrls, p.targetFanpageId, p.targetGroupNames, p.publishedAt, p.postType "
+            + "FROM PostQueue p JOIN p.campaign c WHERE c.user.id = :userId AND p.status = 'PUBLISHED' AND p.publishedAt >= :since ORDER BY p.publishedAt DESC, p.id DESC")
+    List<Object[]> findPublishedLinks(@org.springframework.data.repository.query.Param("userId") Long userId,
+                                      @org.springframework.data.repository.query.Param("since") LocalDateTime since);
+
     /** Bản phân trang của findByCampaignId, dùng cho các endpoint/lời gọi mới cần giới hạn kích thước lịch sử trả về. */
     Page<PostQueue> findByCampaignId(Long campaignId, Pageable pageable);
     @Query("SELECT p FROM PostQueue p LEFT JOIN FETCH p.campaign c LEFT JOIN FETCH c.user u WHERE p.status = :status AND p.scheduledAt < :time ORDER BY p.scheduledAt ASC, p.id ASC")

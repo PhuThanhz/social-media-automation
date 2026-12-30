@@ -95,6 +95,7 @@ interface BulkPasteDrawerProps {
   handleApplyAndOpenSwipeReview: () => void;
   scheduleChoice: ScheduleValue;
   setScheduleChoice: (v: ScheduleValue) => void;
+  allowNight?: boolean;
   handleApplyBulkManualPosts?: (
     manualPosts: Array<{
       content: string;
@@ -226,6 +227,7 @@ function BulkPasteDrawer({
   handleApplyAndOpenSwipeReview,
   scheduleChoice,
   setScheduleChoice,
+  allowNight,
   handleApplyBulkManualPosts,
 }: BulkPasteDrawerProps) {
   const { message } = App.useApp();
@@ -915,7 +917,7 @@ function BulkPasteDrawer({
             <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
               <ClockCircleOutlined className="text-blue-400" /> Thời gian:
             </span>
-            <ScheduleChoice value={scheduleChoice} onChange={setScheduleChoice} size="small" compact />
+            <ScheduleChoice value={scheduleChoice} onChange={setScheduleChoice} size="small" compact allowNight={allowNight} />
           </div>
         )}
       </div>
@@ -1044,7 +1046,7 @@ function BulkPasteDrawer({
 
             <div className="bulk-paste-schedule-panel xl:col-span-5 bg-slate-900/80 rounded-2xl border border-slate-800/90 p-4 space-y-2">
               <div className="text-xs font-bold text-slate-300">Lập lịch đăng</div>
-              <ScheduleChoice value={scheduleChoice} onChange={setScheduleChoice} />
+              <ScheduleChoice value={scheduleChoice} onChange={setScheduleChoice} allowNight={allowNight} />
             </div>
           </div>
         </div>

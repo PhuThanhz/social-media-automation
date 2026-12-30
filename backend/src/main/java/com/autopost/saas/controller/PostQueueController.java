@@ -300,6 +300,13 @@ public class PostQueueController {
         return ResponseEntity.ok(postQueueService.getQueueCountsForUser(user.getId()));
     }
 
+    /** Kho link: link nguồn và link bài đã đăng, để copy hàng loạt. */
+    @GetMapping("/links")
+    public ResponseEntity<List<Map<String, Object>>> getPublishedLinks(Authentication authentication,
+                                                                       @RequestParam(required = false, defaultValue = "30") int days) {
+        return ResponseEntity.ok(postQueueService.getPublishedLinks(resolveUser(authentication).getId(), days));
+    }
+
     /** Hàng đợi active + bài đã đăng trong `days` ngày của mọi campaign của user (thay cho 1 + N request /campaign/{id}). */
     @GetMapping("/recent")
     public ResponseEntity<List<PostQueue>> getRecentQueue(
@@ -473,6 +480,7 @@ public class PostQueueController {
         // 3 cách chọn giờ duy nhất: NOW (đăng ngay) / QUEUE (xếp vào lịch theo cài đặt chung) / AT (hẹn giờ cụ thể)
         String scheduleMode = resolveScheduleMode(requestBody);
         boolean publishNow = "NOW".equals(scheduleMode);
+        boolean night = "NIGHT".equals(scheduleMode);
         String targetFanpageId = (String) requestBody.get("targetFanpageId");
         if (targetFanpageId == null || targetFanpageId.trim().isEmpty() || "null".equalsIgnoreCase(targetFanpageId.trim())) {
             User currentUser = resolveUser(authentication);
@@ -536,7 +544,7 @@ public class PostQueueController {
         LocalDateTime baseScheduledAt;
         if (publishNow) {
             baseScheduledAt = LocalDateTime.now();
-        } else if ("QUEUE".equals(scheduleMode)) {
+        } else if ("QUEUE".equals(scheduleMode) || night) {
             // Giờ tạm (đủ xa để scheduler không chộp bài trong lúc còn đang cào các link khác);
             // packContinuous ở cuối request sẽ xếp lại đúng giờ theo lịch đăng chung.
             baseScheduledAt = LocalDateTime.now().plusHours(1);
@@ -562,6 +570,19 @@ public class PostQueueController {
         // Hỗ trợ phân phối đa kênh: cho phép gửi danh sách targetFanpageIds và targetGroupNamesList riêng cho từng bài
         List<?> rawTargetFanpageIds = requestBody.get("targetFanpageIds") instanceof List<?> tfList ? tfList : null;
         List<?> rawTargetGroupNamesList = requestBody.get("targetGroupNamesList") instanceof List<?> tgnList ? tgnList : null;
+
+        // "Đăng cả đêm": chặn trước khi tạo bài, vì ngoài khung giờ scheduler chỉ đăng cho nhóm được phép
+        if (night && postingWindowService.get().enabled()) {
+            List<String> nightGroups = postingWindowService.nightGroups();
+            for (int i = 0; i < urls.size(); i++) {
+                String groups = rawTargetGroupNamesList != null && rawTargetGroupNamesList.size() > i && rawTargetGroupNamesList.get(i) != null
+                        ? rawTargetGroupNamesList.get(i).toString() : targetGroupNames;
+                if (!com.autopost.saas.service.PostingWindowService.onlyNightGroups(groups, nightGroups)) {
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "message",
+                            "Đăng cả đêm chỉ dùng cho nhóm được phép đăng đêm. Bỏ nhóm khác khỏi lựa chọn, hoặc thêm nhóm đó ở Cài đặt → Nhóm được đăng cả đêm."));
+                }
+            }
+        }
 
         List<PostQueue> allCreated = new ArrayList<>();
         List<PostQueue> manualPostsToSave = new ArrayList<>();
@@ -657,7 +678,7 @@ public class PostQueueController {
             tempCampaign.setIncludeCredit(itemIncludeCredit);
 
             LocalDateTime scheduledAtForItem;
-            if (scheduledTimes != null && scheduledTimes.size() > i && scheduledTimes.get(i) != null && !scheduledTimes.get(i).trim().isEmpty()) {
+            if (!night && scheduledTimes != null && scheduledTimes.size() > i && scheduledTimes.get(i) != null && !scheduledTimes.get(i).trim().isEmpty()) {
                 try {
                     scheduledAtForItem = LocalDateTime.parse(scheduledTimes.get(i));
                 } catch (Exception ex) {
@@ -859,11 +880,34 @@ public class PostQueueController {
         }
 
         // Chế độ "Nối đuôi liên tục" hoặc "Rải đều theo nhóm":
-        boolean isSpreadGroups = "SPREAD_DAY".equalsIgnoreCase(String.valueOf(requestBody.get("groupTimingMode")));
+        boolean isSpreadGroups = !night && "SPREAD_DAY".equalsIgnoreCase(String.valueOf(requestBody.get("groupTimingMode")));
         boolean appendToQueue = "QUEUE".equals(scheduleMode) && !isSpreadGroups;
 
         String skippedNote = skippedDuplicates.isEmpty() ? ""
                 : " Bỏ qua " + skippedDuplicates.size() + " bài trùng đã có trong Lịch đăng cho cùng nhóm.";
+
+        if (night && !allCreated.isEmpty()) {
+            int gapSeconds = parseGapSeconds(requestBody.get("gapSeconds"));
+            if (gapSeconds <= 0) gapSeconds = intervalMinutes * 60;
+            Map<String, Object> planned = campaignScheduler.planNight(allCreated.stream().map(PostQueue::getId).toList(), gapSeconds);
+            var hm = java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM");
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", planned.get("firstAt") == null
+                            ? "Đã thêm " + allCreated.size() + " bài, chưa bài nào sẵn sàng để xếp đêm." + skippedNote
+                            : "Đã xếp " + planned.get("updated") + " bài đăng đêm, từ " + ((LocalDateTime) planned.get("firstAt")).format(hm)
+                                    + " đến " + ((LocalDateTime) planned.get("lastAt")).format(hm) + "." + skippedNote,
+                    "count", allCreated.size(),
+                    "cachedUrls", allCachedUrls,
+                    "skippedDuplicates", skippedDuplicates,
+                    "items", allCreated.stream()
+                            .map(p -> Map.of(
+                                    "id", p.getId(),
+                                    "originalUrl", p.getOriginalUrl() != null ? p.getOriginalUrl() : "",
+                                    "status", p.getStatus() != null ? p.getStatus() : ""))
+                            .toList()
+            ));
+        }
 
         // Nếu người dùng chọn rải đều các nhóm
         if (!publishNow && !allCreated.isEmpty() && isSpreadGroups) {
@@ -1022,14 +1066,14 @@ public class PostQueueController {
     }
 
     /**
-     * Chế độ chọn giờ: "scheduleMode" = NOW | QUEUE | AT. Request cũ (publishNow / appendToQueue) vẫn được hiểu
+     * Chế độ chọn giờ: "scheduleMode" = NOW | QUEUE | AT | NIGHT (đăng cả đêm). Request cũ (publishNow / appendToQueue) vẫn được hiểu
      * để không gãy các client chưa cập nhật.
      */
     static String resolveScheduleMode(Map<String, Object> body) {
         Object raw = body.get("scheduleMode");
         if (raw != null) {
             String v = raw.toString().trim().toUpperCase();
-            if (v.equals("NOW") || v.equals("QUEUE") || v.equals("AT")) return v;
+            if (v.equals("NOW") || v.equals("QUEUE") || v.equals("AT") || v.equals("NIGHT")) return v;
         }
         Object pn = body.get("publishNow");
         if (Boolean.TRUE.equals(pn) || "true".equalsIgnoreCase(String.valueOf(pn))) return "NOW";

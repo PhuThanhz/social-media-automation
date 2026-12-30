@@ -916,3 +916,36 @@ body .ant-segmented.app-tabs .app-tabs-count.is-error { display: inline-flex; al
   body .poster-swipe-review-modal .poster-swipe-actions { flex: none; }
   body .poster-swipe-review-modal .poster-swipe-caption-content { flex: none; height: auto; max-height: none; }
 }
+
+/* ---- Kho link ---- */
+.lk { display: flex; flex-direction: column; flex: 1; min-height: 0; height: calc(100dvh - 176px); padding: 16px; border: 1px solid var(--sf-line); border-radius: 18px; background: rgba(38, 41, 58, 0.94); }
+.lk-bar, .lk-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.lk-place { width: 230px; }
+.lk-find { flex: 1 1 200px; min-width: 180px; }
+.lk-copy { padding: 14px 0; }
+.lk-copy > b { min-width: 86px; font-size: 16px; font-weight: 600; color: var(--sf-text); font-variant-numeric: tabular-nums; }
+.lk-copy-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.lk-hide { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: var(--sf-text-2); font-size: 13px; cursor: pointer; }
+.lk-note { margin: 0 0 12px; color: var(--sf-text-2); font-size: 13px; }
+.lk-list { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--sf-line); }
+.lk-row { display: grid; grid-template-columns: 24px 36px minmax(0, 1fr) minmax(0, 170px) 92px 32px 28px; align-items: center; gap: 8px; min-height: 56px; padding: 6px 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.lk-row:hover { background: rgba(255, 255, 255, 0.04); }
+.lk-row.is-picked { background: rgba(46, 124, 214, 0.2); }
+.lk-no, .lk-time { color: var(--sf-text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.lk-time em { display: block; color: #54d6a5; font-style: normal; }
+.lk-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; cursor: pointer; }
+.lk-where { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lk-main > *, .lk-where > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk-main b, .lk-where b { font-size: 13.5px; font-weight: 500; color: var(--sf-text); }
+.lk-main span { font-size: 12.5px; color: #9cc5f2; }
+.lk-where span { font-size: 12.5px; color: var(--sf-text-3); }
+.lk-row > a { color: var(--sf-text-2); text-align: center; }
+.lk-more { padding: 14px; color: var(--sf-text-3); font-size: 12.5px; text-align: center; }
+@media (max-width: 860px) {
+  .lk-row { grid-template-columns: 24px minmax(0, 1fr) 32px 28px; }
+  .lk-no, .lk-where, .lk-time { display: none; }
+  .lk-place { width: 100%; }
+}
+/* Hàng tab Săn bài có 6 mục: thu gọn lề, chật quá thì vuốt ngang */
+body .vh-mode-row > .ant-segmented.app-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+body .vh-mode-row > .app-tabs .ant-segmented-item-label { padding: 0 10px !important; }

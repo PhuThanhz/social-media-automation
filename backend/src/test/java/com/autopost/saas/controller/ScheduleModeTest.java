@@ -13,6 +13,7 @@ class ScheduleModeTest {
         assertEquals("QUEUE", PostQueueController.resolveScheduleMode(Map.of("scheduleMode", "queue", "publishNow", true)));
         assertEquals("NOW", PostQueueController.resolveScheduleMode(Map.of("scheduleMode", "NOW")));
         assertEquals("AT", PostQueueController.resolveScheduleMode(Map.of("scheduleMode", "AT")));
+        assertEquals("NIGHT", PostQueueController.resolveScheduleMode(Map.of("scheduleMode", "NIGHT", "publishNow", false)));
     }
 
     @Test

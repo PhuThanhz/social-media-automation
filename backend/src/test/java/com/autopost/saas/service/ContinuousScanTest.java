@@ -92,7 +92,9 @@ class ContinuousScanTest {
                 Map.of("url", "https://www.facebook.com/s1/posts/pfbidNEW", "caption", CAPTION),
                 Map.of("url", "https://www.facebook.com/s1/posts/known", "caption", "ngắn", "isKnown", true),
                 Map.of("url", "https://www.facebook.com/s1/posts/fresh", "caption", "Một bài hoàn toàn khác về chứng khoán và lãi suất ngân hàng"));
-        assertThat(service.scanSourceNow(source(1, "PAGE", true))).isEqualTo(1);
+        ViralSource s = source(1, "PAGE", true);
+        s.setLastScannedAt(java.time.LocalDateTime.now().minusHours(1));
+        assertThat(service.scanSourceNow(s)).isEqualTo(1);
         ArgumentCaptor<Map<String, Object>> req = ArgumentCaptor.captor();
         verify(videoToolController).huntFacebookGroup(req.capture());
         assertThat(req.getValue()).containsEntry("limit", 48).containsEntry("sortViral", false).containsKeys("knownUrls", "knownSnippets");
@@ -130,11 +132,24 @@ class ContinuousScanTest {
 
     private ViralSource scannedBefore() {
         ViralSource s = source(1, "PAGE", true);
+        s.setLastScannedAt(java.time.LocalDateTime.now().minusHours(1));
         when(sourceRepository.findById(1L)).thenReturn(java.util.Optional.of(s));
         when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
         when(inboxRepository.findBySourceIdOrderByFoundAtDesc(any(), any())).thenReturn(List.of(
                 com.autopost.saas.entity.ViralInboxItem.builder().postUrl("https://www.facebook.com/s1/posts/old").payload("{}").build()));
         return s;
+    }
+
+    @Test
+    void firstScanTakesOneHundredEvenWhenPeekAlreadySavedAPost() {
+        ViralSource s = scannedBefore();
+        s.setLastScannedAt(null);
+        when(videoToolController.huntFacebookGroup(any())).thenReturn(ResponseEntity.ok(body("", 100, 0)));
+        assertThat(service.scanSourceNow(s)).isEqualTo(100);
+        ArgumentCaptor<Map<String, Object>> req = ArgumentCaptor.captor();
+        verify(videoToolController).huntFacebookGroup(req.capture()); // một lượt là đủ
+        assertThat(req.getValue()).containsEntry("limit", 100).containsEntry("sortViral", false).doesNotContainKey("knownUrls");
+        assertThat(s.getLastScanNote()).isNull();
     }
 
     @Test
@@ -235,6 +250,7 @@ class ContinuousScanTest {
     @Test
     void sourcesWaitWithoutErrorWhenNicksAreSpent() {
         ViralSource s = scannedBefore();
+        LocalDateTime lastScan = s.getLastScannedAt();
         when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(s));
         when(videoToolController.scanNicksSpent()).thenReturn(true);
         assertThat(service.startTargetScan("bấm tay")).isTrue();
@@ -243,7 +259,7 @@ class ContinuousScanTest {
             try { Thread.sleep(20); } catch (InterruptedException e) { throw new IllegalStateException(e); }
         }
         verify(videoToolController, never()).huntFacebookGroup(any());
-        assertThat(s.getLastScannedAt()).isNull();
+        assertThat(s.getLastScannedAt()).isEqualTo(lastScan);
         assertThat(s.getLastScanStatus()).isNull();
         assertThat(service.getStatus()).containsEntry("targetWaiting", 1);
     }

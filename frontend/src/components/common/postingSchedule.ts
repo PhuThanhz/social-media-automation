@@ -5,10 +5,11 @@ import api from '../../config/axios';
 /**
  * Lịch đăng chung — nguồn sự thật duy nhất nằm ở server (bảng app_settings):
  * khung giờ đăng, giãn cách giữa 2 bài cùng nick, giới hạn bài/giờ/nick.
- * Mọi nơi đăng bài chỉ chọn 1 trong 3 cách: Đăng ngay / Xếp vào lịch / Hẹn giờ cụ thể.
+ * Mọi nơi đăng bài chỉ chọn: Đăng ngay / Xếp vào lịch / Hẹn giờ cụ thể. Đăng vào nhóm có thêm Đăng cả đêm
+ * (chạy từ bây giờ, bỏ qua khung giờ, chỉ cho nhóm được phép đăng đêm).
  */
 
-export type ScheduleMode = 'NOW' | 'QUEUE' | 'AT';
+export type ScheduleMode = 'NOW' | 'QUEUE' | 'AT' | 'NIGHT';
 
 export type ScheduleValue = {
   mode: ScheduleMode;
@@ -127,4 +128,5 @@ export const scheduleModeLabel: Record<ScheduleMode, string> = {
   NOW: 'Đăng ngay',
   QUEUE: 'Xếp vào lịch',
   AT: 'Hẹn giờ',
+  NIGHT: 'Đăng cả đêm',
 };

@@ -164,6 +164,19 @@ public class PostQueueService {
         return postQueueRepository.findActiveAndRecentByUserId(userId, since, type);
     }
 
+    /** Kho link của các bài đã đăng trong `days` ngày (0 = tất cả), mới nhất trước. */
+    public List<Map<String, Object>> getPublishedLinks(Long userId, int days) {
+        LocalDateTime since = days > 0 ? LocalDateTime.now().minusDays(days) : LocalDateTime.of(2000, 1, 1, 0, 0);
+        String[] keys = {"id", "title", "source", "post", "groupPosts", "target", "groups", "at", "type"};
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (Object[] row : postQueueRepository.findPublishedLinks(userId, since)) {
+            Map<String, Object> m = new java.util.HashMap<>();
+            for (int i = 0; i < keys.length; i++) if (row[i] != null && !"".equals(row[i])) m.put(keys[i], row[i]);
+            out.add(m);
+        }
+        return out;
+    }
+
     public Map<String, Object> getQueueCountsForUser(Long userId) {
         List<Object[]> rows = postQueueRepository.countByStatusForUser(userId);
         long pending = 0;

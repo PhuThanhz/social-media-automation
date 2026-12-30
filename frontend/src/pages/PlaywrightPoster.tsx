@@ -964,6 +964,10 @@ const PlaywrightPoster = () => {
     if (v.mode !== 'AT') localStorage.setItem('poster_schedule_mode', v.mode);
     if (v.intervalMinutes) localStorage.setItem('poster_schedule_interval', String(v.intervalMinutes));
   };
+  // "Đăng cả đêm" chỉ có khi đăng vào Nhóm: đổi kiểu đăng thì về lại "Xếp vào lịch"
+  useEffect(() => {
+    if (postMode !== 'GROUP_ONLY') setScheduleChoiceState((v) => (v.mode === 'NIGHT' ? { ...v, mode: 'QUEUE' } : v));
+  }, [postMode]);
   // "Hẹn giờ" nhiều bài = bắt đầu từ mốc đã chọn, server tự nối đuôi theo nick → không gửi giờ riêng từng bài
   const scheduleBody = {
     ...schedulePayload(scheduleChoice),
@@ -4719,7 +4723,7 @@ const PlaywrightPoster = () => {
   const canSetPerPostTimes = scheduleChoice.mode === 'AT' && postMode === 'FANPAGE_ONLY' && composableItems.length > 0;
   const queueModeControl = (
     <>
-      <ScheduleChoice value={scheduleChoice} onChange={setScheduleChoice} size="small" />
+      <ScheduleChoice value={scheduleChoice} onChange={setScheduleChoice} size="small" allowNight={postMode === 'GROUP_ONLY'} />
       {canSetPerPostTimes && (
         <Button type="link" size="small" className="per-post-times-link" onClick={() => setPerPostTimesOpen(true)}>
           Đặt giờ từng bài ({composableItems.length}){customTimeCount > 0 ? ` · đã đặt ${customTimeCount}` : ''}
@@ -4876,7 +4880,7 @@ const PlaywrightPoster = () => {
               : 'Chọn Page & Nhóm';
             const contentSub = hasContent ? `${validLinkCount} bài` : 'Chưa có bài';
             const submitSub = readyToPublish
-              ? (scheduleChoice.mode === 'QUEUE' ? 'Xếp lịch' : scheduleChoice.mode === 'NOW' ? 'Đăng ngay' : 'Hẹn giờ')
+              ? (scheduleChoice.mode === 'QUEUE' ? 'Xếp lịch' : scheduleChoice.mode === 'NOW' ? 'Đăng ngay' : scheduleChoice.mode === 'NIGHT' ? 'Đăng cả đêm' : 'Hẹn giờ')
               : 'Chưa sẵn sàng';
 
             const steps = [
@@ -5291,7 +5295,7 @@ const PlaywrightPoster = () => {
                     </span>
                     {postMode !== 'FANPAGE_ONLY' && <span>{selectedGroupDisplayNames.length} nhóm</span>}
                     <span>{validLinkCount} bài</span>
-                    <span>{scheduleChoice.mode === 'QUEUE' ? 'Xếp vào lịch' : scheduleChoice.mode === 'NOW' ? 'Đăng ngay' : `Hẹn ${scheduleChoice.at ? scheduleChoice.at.format('HH:mm DD/MM') : ''}`}</span>
+                    <span>{scheduleChoice.mode === 'QUEUE' ? 'Xếp vào lịch' : scheduleChoice.mode === 'NOW' ? 'Đăng ngay' : scheduleChoice.mode === 'NIGHT' ? 'Đăng cả đêm' : `Hẹn ${scheduleChoice.at ? scheduleChoice.at.format('HH:mm DD/MM') : ''}`}</span>
                   </>
                 ) : (
                   <em>Thêm nội dung hoặc dán link ở bước 3 để bắt đầu.</em>
@@ -5322,6 +5326,8 @@ const PlaywrightPoster = () => {
                 >
                   {scheduleChoice.mode === 'QUEUE'
                     ? 'Xếp vào lịch đăng'
+                    : scheduleChoice.mode === 'NIGHT'
+                    ? 'Đăng cả đêm'
                     : postMode === 'GROUP_ONLY'
                       ? (isFirstItemImmediate ? 'Đăng ngay vào nhóm' : 'Lên lịch đăng vào nhóm')
                       : postMode === 'FANPAGE_ONLY'
@@ -5381,7 +5387,7 @@ const PlaywrightPoster = () => {
               icon={isFirstItemImmediate ? <RocketOutlined /> : <ScheduleOutlined />}
               onClick={() => form.submit()}
             >
-              {scheduleChoice.mode === 'QUEUE' ? 'Xếp vào lịch' : isFirstItemImmediate ? 'Đăng ngay' : 'Lên lịch đăng'}
+              {scheduleChoice.mode === 'QUEUE' ? 'Xếp vào lịch' : scheduleChoice.mode === 'NIGHT' ? 'Đăng cả đêm' : isFirstItemImmediate ? 'Đăng ngay' : 'Lên lịch đăng'}
             </Button>
             {(() => {
               const step = !selectedTargetAccountNames.length ? { id: 'poster-step-2', text: 'Chọn tài khoản đăng' }
@@ -5575,6 +5581,7 @@ const PlaywrightPoster = () => {
         <Suspense fallback={null}>
           <BulkPasteDrawer
             scheduleChoice={scheduleChoice}
+            allowNight={postMode === 'GROUP_ONLY'}
             setScheduleChoice={setScheduleChoice}
             bulkDrawerPreviews={bulkDrawerPreviews}
             setBulkDrawerPreviews={setBulkDrawerPreviews}
