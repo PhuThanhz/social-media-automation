@@ -66,6 +66,51 @@ public class SourceTemplateService {
         return added;
     }
 
+    /**
+     * Nguồn cào riêng của nhóm (resources/team-sources.json, tạo bằng scripts/xuat-nguon.mjs): máy kéo code về
+     * chỉ cần thêm nick là cào được. Mỗi phiên bản file nạp một lần; nguồn đã tự tắt thì giữ nguyên.
+     */
+    @Transactional
+    @SuppressWarnings("unchecked")
+    public Map<String, Integer> ensureTeamSources(AppSettingRepository settings) {
+        byte[] raw;
+        try (var in = getClass().getResourceAsStream("/team-sources.json")) {
+            if (in == null) return null;
+            raw = in.readAllBytes();
+        } catch (java.io.IOException e) {
+            return null;
+        }
+        String key = "source_template.team_applied";
+        String version;
+        Map<String, Object> data;
+        try {
+            version = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(raw), 0, 8);
+            data = new com.fasterxml.jackson.databind.ObjectMapper().readValue(raw, Map.class);
+        } catch (Exception e) {
+            return null;
+        }
+        if (settings.findById(key).map(AppSetting::getValue).filter(version::equals).isPresent()) return null;
+        Map<String, Integer> result = apply(data);
+        int off = 0;
+        if (data.get("off") instanceof List<?> urls) {
+            for (Object url : urls) {
+                ViralSource s = sourceRepository.findByUrl(String.valueOf(url)).orElse(null);
+                // Chỉ tắt nguồn chưa từng quét (máy mới); máy đang dùng thì giữ lựa chọn của người dùng
+                if (s == null || s.getLastScannedAt() != null || !Boolean.TRUE.equals(s.getAutoScan())) continue;
+                s.setAutoScan(false);
+                sourceRepository.save(s);
+                off++;
+            }
+        }
+        result.put("off", off);
+        Integer minutes = intOrNull(data.get("targetMinutes"));
+        if (minutes != null && settings.findById(ViralSourceScanService.KEY_TARGET_MINUTES).isEmpty()) {
+            settings.save(new AppSetting(ViralSourceScanService.KEY_TARGET_MINUTES, String.valueOf(minutes)));
+        }
+        settings.save(new AppSetting(key, version));
+        return result;
+    }
+
     public boolean hasLanes() {
         return laneRepository.count() > 0;
     }
@@ -221,10 +266,17 @@ public class SourceTemplateService {
         Optional<ViralSource> existing = sourceRepository.findByUrl(url);
         if (existing.isPresent()) {
             ViralSource src = existing.get();
+            boolean changed = false;
             if (src.getLaneId() == null && laneId != null) {
                 src.setLaneId(laneId);
-                sourceRepository.save(src);
+                changed = true;
             }
+            if (src.getContinuous() == null && bool(s.get("continuous"), false)) {
+                src.setContinuous(true);
+                src.setAutoScan(true);
+                changed = true;
+            }
+            if (changed) sourceRepository.save(src);
             return false;
         }
         ViralSource src = ViralSource.builder()
@@ -237,6 +289,7 @@ public class SourceTemplateService {
                 .autoScan(bool(s.get("autoScan"), true))
                 .trust(trustOrNull(s.get("trust")))
                 .laneId(laneId)
+                .continuous(bool(s.get("continuous"), false) ? Boolean.TRUE : null)
                 .build();
         sourceRepository.save(src);
         return true;

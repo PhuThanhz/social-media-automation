@@ -923,6 +923,10 @@ public class TelegramBotService {
                 head = "<b>Nick bị Facebook giới hạn tần suất</b> · " + page + post;
                 action = "Hệ thống đã tự cho nick nghỉ và dời bài sang sau, không cần làm gì. Nếu báo lại nhiều lần, giảm số bài/giờ của nick.";
             }
+            case "SCAN_NICK_LOW" -> {
+                head = "<b>Thiếu nick để cào bài</b>";
+                action = "Vào Kết nối cập nhật cookie cho thêm nick Facebook. Nên dùng nick phụ, không dùng nick đăng bài chính.";
+            }
             default -> {
                 head = "<b>Lỗi đăng bài cần xử lý</b> · " + page + post;
                 action = "";

@@ -71,6 +71,7 @@ import { usePresetHub } from './playwright-poster/usePresetHub';
 import { useGroupMembership } from './playwright-poster/useGroupMembership';
 import { useReassignNick } from './playwright-poster/useReassignNick';
 import { useCreditHashtag } from './playwright-poster/useCreditHashtag';
+import { stripSourceHashtags } from '../utils/scrapedCaption';
 import { useQueueDispatch } from './playwright-poster/useQueueDispatch';
 import { useCaptionFormatting } from './playwright-poster/useCaptionFormatting';
 import { useFailedPostActions } from './playwright-poster/useFailedPostActions';
@@ -696,7 +697,7 @@ const PlaywrightPoster = () => {
           return;
         }
 
-        const fetchedCaption = formatMultiLineCaption(rawFetched);
+        const fetchedCaption = stripSourceHashtags(formatMultiLineCaption(rawFetched));
         const urls = (res.data.item.mediaUrls || []) as string[];
         const kinds = (res.data.item.mediaKinds || []) as Array<'video' | 'image'>;
         const threadsAuthorMatch = item.url.match(/threads\.(?:net|com)\/@([^/?#]+)/i);
@@ -2498,7 +2499,7 @@ const PlaywrightPoster = () => {
           });
           return;
         }
-        const fetchedCaption = formatMultiLineCaption(rawFetched);
+        const fetchedCaption = stripSourceHashtags(formatMultiLineCaption(rawFetched));
         const urls = (res.data.item.mediaUrls || []) as string[];
         const kinds = (res.data.item.mediaKinds || []) as Array<'video' | 'image'>;
         setBulkDrawerPreviews((prev) => ({

@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 class ContinuousSourceTest {
 
     @Mock ViralSourceRepository sourceRepository;
+    @Mock com.autopost.saas.repository.ContentLaneRepository laneRepository;
     @InjectMocks ViralSourceController controller;
     private final List<ViralSource> db = new ArrayList<>();
 
@@ -78,9 +79,19 @@ class ContinuousSourceTest {
                 "https://www.facebook.com/share/g/abc/",
                 "https://www.threads.net/@meo/post/ABC",
                 "https://vnexpress.net/bai-viet-1.html",
-                "abc xyz");
+                "htp:/facebook.com/sai link");
         assertThat(r).allMatch(x -> "ERROR".equals(x.get("status")) && x.get("error") != null);
         assertThat(db).isEmpty();
+    }
+
+    @Test
+    void plainTextBecomesThreadsKeyword() {
+        List<Map<String, Object>> r = add(9L, "Mèo  con", "mèo con", "@meo.cute");
+        assertThat(r).extracting(x -> x.get("status")).containsExactly("ADDED", "ALREADY", "ADDED");
+        assertThat(db).extracting(ViralSource::getUrl).containsExactly(
+                "https://www.threads.net/search?q=m%C3%A8o+con&serp_type=default", "https://www.threads.net/@meo.cute");
+        assertThat(db.get(0).getName()).isEqualTo("Threads: Mèo con");
+        assertThat(db).allMatch(s -> "THREADS".equals(s.getType()) && Boolean.TRUE.equals(s.getContinuous()));
     }
 
     @Test
@@ -98,5 +109,28 @@ class ContinuousSourceTest {
     @Test
     void placeholderNameReadsProfileId() {
         assertThat(ViralSourceScanService.placeholderName("https://www.facebook.com/profile.php?id=61550")).isEqualTo("Fanpage 61550");
+    }
+
+    @Test
+    void lineCanNameItsLane() {
+        when(laneRepository.findAll()).thenReturn(List.of(
+                com.autopost.saas.entity.ContentLane.builder().id(5L).name("Tin tức giải trí").build(),
+                com.autopost.saas.entity.ContentLane.builder().id(7L).name("Kinh tế").build()));
+        db.add(ViralSource.builder().id(1L).name("Cũ").url("https://www.facebook.com/groups/cu").type("GROUP").laneId(5L).build());
+        List<Map<String, Object>> r = add(9L,
+                "https://www.facebook.com/groups/moi | tin tức  GIẢI TRÍ",
+                "https://www.facebook.com/groups/khongghi",
+                "https://www.facebook.com/groups/cu|Kinh tế",
+                "https://www.facebook.com/groups/sai | Không có");
+        assertThat(r).extracting(x -> x.get("status")).containsExactly("ADDED", "ADDED", "ENABLED", "ERROR");
+        assertThat(db).extracting(ViralSource::getLaneId).containsExactly(7L, 5L, 9L);
+        assertThat(r.get(3).get("error").toString()).contains("Không có");
+    }
+
+    @Test
+    void sameLinkTwiceInOnePasteIsOneSource() {
+        List<Map<String, Object>> r = add(9L, "https://www.facebook.com/groups/a", "https://www.facebook.com/groups/a/?ref=share");
+        assertThat(r).extracting(x -> x.get("status")).containsExactly("ADDED", "ALREADY");
+        assertThat(db).hasSize(1);
     }
 }

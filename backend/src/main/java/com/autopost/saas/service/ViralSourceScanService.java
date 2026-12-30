@@ -62,6 +62,7 @@ public class ViralSourceScanService {
     private final InboxLiteCache inboxLiteCache;
     private final com.autopost.saas.repository.SocialAccountRepository socialAccountRepository;
     private final com.autopost.saas.repository.FacebookPageAccessRepository pageAccessRepository;
+    private final org.springframework.context.ApplicationEventPublisher events;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private static ExecutorService daemonPool(String name, int n) {
@@ -113,6 +114,8 @@ public class ViralSourceScanService {
     private final AtomicBoolean targetRunning = new AtomicBoolean(false);
     private volatile String targetCurrentSource;
     private volatile int targetTotal;
+    /** Số nguồn phải chờ ở vòng gần nhất vì mọi nick đã đủ lượt trong giờ. */
+    private volatile int targetWaiting;
     private final java.util.concurrent.atomic.AtomicInteger targetDone = new java.util.concurrent.atomic.AtomicInteger();
     /**
      * Mỗi báo (host) được gọi thưa: cách nhau ≥ 4s giữa 2 mục cùng báo, và khi báo không phản hồi (timeout / từ chối
@@ -152,6 +155,221 @@ public class ViralSourceScanService {
         return LocalDateTime.now().plusNanos(ms * 1_000_000).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
     }
 
+    // ── Công tắc của máy này + từ khoá Threads ──
+    /** Tắt = máy này không tự lấy bài (mọi vòng tự động); cào bấm tay và lịch đăng bài vẫn chạy. */
+    public static final String KEY_MACHINE_ENABLED = "viral_machine_scan_enabled";
+    private static final int DEFAULT_TARGET_MINUTES = 15;
+    static final int KEYWORD_MINUTES = 60;
+    static final int DEFAULT_KEYWORD_MIN_LIKES = 100;
+    private static final int KEYWORD_LIMIT = 60;
+    private static final long KEYWORD_GAP_MS = 5_000;
+    /** Hai từ khoá liền nhau cùng lỗi = Threads đang chặn hoặc mất mạng → nghỉ cả vòng, không gọi dồn. */
+    private static final int KEYWORD_FAILS_TO_PAUSE = 2;
+    private static final long KEYWORD_PAUSE_MS = 30 * 60_000L;
+    /** Worker chỉ trả bài đăng trong 45 ngày; nhớ lâu hơn mức đó để bài đã bỏ qua không hiện lại. */
+    private static final int KEYWORD_KEEP_DAYS = 50;
+    private final ExecutorService keywordExecutor = daemonPool("viral-keyword", 1);
+    private final AtomicBoolean keywordRunning = new AtomicBoolean(false);
+    private volatile long keywordPausedUntil;
+
+    public boolean isMachineEnabled() {
+        return !"false".equals(getSetting(KEY_MACHINE_ENABLED, "true"));
+    }
+
+    /** Bật mà nhịp cào đang "Tắt" thì đặt nhịp mặc định, để một công tắc là đủ cho máy chạy. */
+    public void updateMachineEnabled(boolean on) {
+        saveSetting(KEY_MACHINE_ENABLED, String.valueOf(on));
+        if (on && getTargetMinutes() <= 0) updateTargetMinutes(DEFAULT_TARGET_MINUTES);
+    }
+
+    /** Nguồn "từ khoá Threads": đọc bằng HTTP thường, không cần nick, không mở trình duyệt. */
+    static boolean isKeywordSource(ViralSource s) {
+        return "THREADS".equals(s.getType()) && s.getUrl() != null && s.getUrl().contains("/search?");
+    }
+
+    List<ViralSource> keywordSources() {
+        return sourceRepository.findByContinuousTrue().stream().filter(ViralSourceScanService::isKeywordSource).toList();
+    }
+
+    private boolean keywordDue(ViralSource s, LocalDateTime now) {
+        if (!backoff.errorRestOver(s.getId(), System.currentTimeMillis())) return false;
+        return s.getLastScannedAt() == null
+                || !now.isBefore(s.getLastScannedAt().plusNanos(backoff.targetDelayMs(s.getId(), KEYWORD_MINUTES) * 1_000_000));
+    }
+
+    /** Gọi từ scheduler mỗi phút: mỗi từ khoá 1 lần/giờ, lần lượt từng từ. */
+    public void runKeywordsIfDue() {
+        if (!isMachineEnabled() || getTargetMinutes() <= 0 || System.currentTimeMillis() < keywordPausedUntil) return;
+        LocalDateTime now = LocalDateTime.now();
+        startKeywordScan(keywordSources().stream().filter(s -> keywordDue(s, now)).toList(), false);
+    }
+
+    /** Bấm "Cào ngay": tìm lại mọi từ khoá, không chờ hẹn. */
+    public boolean startKeywordsNow() {
+        keywordPausedUntil = 0;
+        return startKeywordScan(keywordSources(), true);
+    }
+
+    private boolean startKeywordScan(List<ViralSource> sources, boolean byHand) {
+        if (sources.isEmpty() || !keywordRunning.compareAndSet(false, true)) return false;
+        keywordExecutor.submit(() -> {
+            int fails = 0;
+            int added = 0;
+            try {
+                for (int i = 0; i < sources.size(); i++) {
+                    if (i > 0) Thread.sleep(KEYWORD_GAP_MS);
+                    ViralSource src = sources.get(i);
+                    added += scanOne(src);
+                    boolean ok = sourceRepository.findById(src.getId()).map(s -> "OK".equals(s.getLastScanStatus())).orElse(true);
+                    fails = ok ? 0 : fails + 1;
+                    if (fails >= KEYWORD_FAILS_TO_PAUSE) {
+                        keywordPausedUntil = System.currentTimeMillis() + KEYWORD_PAUSE_MS;
+                        log.warn("[KeywordScan] {} từ khoá liền nhau lỗi, nghỉ tới {}", fails, nowPlusText(KEYWORD_PAUSE_MS));
+                        break;
+                    }
+                }
+                log.info("[KeywordScan] {} từ khoá{}, {} bài mới", sources.size(), byHand ? " (bấm tay)" : "", added);
+                pruneInbox();
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                log.warn("[KeywordScan] Lỗi lượt tìm: {}", e.getMessage());
+            } finally {
+                keywordRunning.set(false);
+            }
+        });
+        return true;
+    }
+
+    // ── Ngó bài mới (page, group công khai): không cần nick, ra bài là lấy ngay ──
+    static final int PEEK_MINUTES = 3;
+    private static final long PEEK_GAP_MS = 2_500;
+    private static final int PEEK_MAX_AGE_HOURS = 24;
+    /** Chừng này nguồn liền nhau bị Facebook chặn → nghỉ, trong lúc đó nick quét theo nhịp thường. */
+    private static final int PEEK_BLOCKS_TO_PAUSE = 4;
+    private static final long PEEK_PAUSE_MS = 30 * 60_000L;
+    /** Page đang ngó được thì nick chỉ cần quét bù mỗi giờ (lấy bài đăng dồn trong vài phút, cập nhật số liệu). */
+    static final int PEEKED_NICK_MINUTES = 60;
+    /** Từ chừng này nguồn tới hẹn thì ngó hai luồng, để 100 page vẫn kịp vòng khoảng 3 phút. */
+    private static final int PEEK_TWO_LANES_FROM = 20;
+
+    /** okAt: lần ngó được gần nhất; newestAt: giờ đăng của bài mới nhất lúc đó. */
+    private record Peek(long triedAt, long okAt, long newestAt, Set<String> seen) {}
+
+    private final Map<Long, Peek> peeks = new java.util.concurrent.ConcurrentHashMap<>();
+    private final ExecutorService peekExecutor = daemonPool("viral-peek", 2);
+    private final AtomicBoolean peekRunning = new AtomicBoolean(false);
+    private volatile long peekPausedUntil;
+    private volatile LocalDateTime peekAddedAt;
+
+    /** Gọi từ scheduler: lần lượt các page/group tới hẹn; danh sách dài thì vòng tự dài ra chứ không gọi dồn. */
+    public void runPeekIfDue() {
+        long now = System.currentTimeMillis();
+        if (!isMachineEnabled() || getTargetMinutes() <= 0 || now < peekPausedUntil) return;
+        List<ViralSource> due = targetSources().stream().filter(ViralSourceScanService::isFacebookSource)
+                .filter(s -> !peeks.containsKey(s.getId()) || now - peeks.get(s.getId()).triedAt() >= PEEK_MINUTES * 60_000L)
+                .toList();
+        if (due.isEmpty() || !peekRunning.compareAndSet(false, true)) return;
+        int lanes = due.size() >= PEEK_TWO_LANES_FROM ? 2 : 1;
+        java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger blocked = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger(lanes);
+        for (int k = 0; k < lanes; k++) {
+            peekExecutor.submit(() -> {
+                try {
+                    for (int i = next.getAndIncrement(); i < due.size() && isMachineEnabled(); i = next.getAndIncrement()) {
+                        if (i >= lanes) Thread.sleep(PEEK_GAP_MS);
+                        if (blocked.get() >= PEEK_BLOCKS_TO_PAUSE) break;
+                        if (peekOne(due.get(i))) {
+                            blocked.set(0);
+                        } else if (blocked.incrementAndGet() == PEEK_BLOCKS_TO_PAUSE) {
+                            peekPausedUntil = System.currentTimeMillis() + PEEK_PAUSE_MS;
+                            log.warn("[Peek] {} nguồn liền nhau bị chặn, nghỉ tới {}", PEEK_BLOCKS_TO_PAUSE, nowPlusText(PEEK_PAUSE_MS));
+                            break;
+                        }
+                    }
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                } catch (Exception e) {
+                    log.warn("[Peek] Lỗi vòng ngó: {}", e.getMessage());
+                } finally {
+                    if (open.decrementAndGet() == 0) peekRunning.set(false);
+                }
+            });
+        }
+    }
+
+    /** false = bị chặn / mất mạng. Group kín không đọc được thì vẫn là true: nguồn khác không liên quan. */
+    @SuppressWarnings("unchecked")
+    boolean peekOne(ViralSource source) {
+        long now = System.currentTimeMillis();
+        Peek old = peeks.get(source.getId());
+        Set<String> seen = old == null ? Set.of() : old.seen();
+        Map<String, Object> r = videoToolController.peekFacebook(source.getUrl());
+        if (!Boolean.TRUE.equals(r.get("success"))) {
+            peeks.put(source.getId(), new Peek(now, old == null ? 0 : old.okAt(), old == null ? 0 : old.newestAt(), seen));
+            return !Boolean.TRUE.equals(r.get("blocked"));
+        }
+        List<Map<String, Object>> fresh = new ArrayList<>();
+        Set<String> ids = new HashSet<>(seen);
+        long newest = 0;
+        for (Map<String, Object> it : r.get("items") instanceof List<?> l ? (List<Map<String, Object>>) l : List.<Map<String, Object>>of()) {
+            long at = it.get("postedAt") instanceof Number n ? n.longValue() : 0;
+            newest = Math.max(newest, at);
+            if (now - at > PEEK_MAX_AGE_HOURS * 3_600_000L || ids.contains(String.valueOf(it.get("postId")))) continue;
+            fresh.add(it);
+        }
+        if (!fresh.isEmpty()) {
+            // Nick đang quét đúng nguồn này → để lượt ngó sau, chưa ghi là đã thấy
+            if (!scanningIds.add(source.getId())) return true;
+            try {
+                int added = doScanOne(source, false, false, fresh);
+                fresh.forEach(it -> ids.add(String.valueOf(it.get("postId"))));
+                if (added > 0) {
+                    peekAddedAt = LocalDateTime.now();
+                    log.info("[Peek] {}: {} bài mới", source.getName(), added);
+                }
+            } finally {
+                scanningIds.remove(source.getId());
+            }
+        }
+        if (ids.size() > 200) ids.retainAll(fresh.stream().map(it -> String.valueOf(it.get("postId"))).toList());
+        peeks.put(source.getId(), new Peek(now, now, newest, ids));
+        return true;
+    }
+
+    /** Page vẫn ngó được và đang thấy bài gần đây (không phải bài ghim cũ) → nick khỏi phải mở liên tục. */
+    boolean coveredByPeek(ViralSource s, long now) {
+        Peek p = "PAGE".equals(s.getType()) ? peeks.get(s.getId()) : null;
+        return p != null && now - p.okAt() < 15 * 60_000L && now - p.newestAt() < 12 * 3_600_000L;
+    }
+
+    /**
+     * Nhịp quét bù bằng nick cho page đang ngó được. Nhiều page thì giãn ra để phần này chỉ dùng nửa số lượt mở
+     * của nick trong giờ, nửa còn lại dành cho group (group không ngó đủ bài nên phải dùng nick).
+     */
+    static int peekedNickMinutes(int coveredPages, int nicks) {
+        int perHour = Math.max(1, Math.max(1, nicks) * ScanNickLimits.MAX_OPENS_PER_HOUR / 2);
+        return Math.max(PEEKED_NICK_MINUTES, (int) Math.ceil(coveredPages * 60.0 / perHour));
+    }
+
+    private boolean nickScanDue(ViralSource s, long now, int peekedMinutes) {
+        if (!coveredByPeek(s, now) || s.getLastScannedAt() == null) return true;
+        return !LocalDateTime.now().isBefore(s.getLastScannedAt().plusMinutes(peekedMinutes - 2));
+    }
+
+    static boolean mediaMatches(String mode, Object mediaType) {
+        String t = mediaType == null ? "TEXT" : mediaType.toString();
+        return mode == null || ("VIDEO".equals(mode) ? "VIDEO".equals(t) : "VIDEO".equals(t) || "IMAGE".equals(t));
+    }
+
+    private int pruneInbox() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> keep = new ArrayList<>(sourceRepository.findAll().stream().filter(ViralSourceScanService::isKeywordSource).map(ViralSource::getId).toList());
+        if (keep.isEmpty()) keep.add(-1L); // "not in ()" rỗng không hợp lệ ở mọi CSDL
+        return inboxRepository.deleteOlderThanExcept(now.minusDays(14), keep, now.minusDays(KEYWORD_KEEP_DAYS));
+    }
+
     /** Hai vòng quét (tuyến + báo nhanh) cùng ghi hộp bài → khoá để không lưu trùng 1 link. */
     private final Object inboxLock = new Object();
 
@@ -159,7 +377,7 @@ public class ViralSourceScanService {
         // Công tắc "Tự động quét kho nguồn" là công tắc tổng: khi tắt thì cả vòng báo nhanh
         // lẫn lịch riêng từng tuyến đều phải dừng. KEY_NEWS_FAST chỉ là công tắc phụ để có thể
         // tắt riêng báo nhanh khi công tắc tổng vẫn bật.
-        return isEnabled() && !"false".equals(getSetting(KEY_NEWS_FAST, "true"));
+        return isMachineEnabled() && isEnabled() && !"false".equals(getSetting(KEY_NEWS_FAST, "true"));
     }
 
     /** Nguồn báo đọc thẳng (RSS báo, tin theo từ khoá) — không gồm feed mạng xã hội qua RSSHub. */
@@ -310,7 +528,7 @@ public class ViralSourceScanService {
 
     /** Nguồn người dùng đưa vào "Nguồn cào liên tục" và đang bật. */
     static boolean isTargetSource(ViralSource s) {
-        return Boolean.TRUE.equals(s.getContinuous()) && !TelegramInboxService.SOURCE_TYPE.equals(s.getType());
+        return Boolean.TRUE.equals(s.getContinuous()) && !TelegramInboxService.SOURCE_TYPE.equals(s.getType()) && !isKeywordSource(s);
     }
 
     /** Tên tạm cho group/page mới thêm bằng link — lượt quét đầu đọc được tên thật thì thay. */
@@ -347,6 +565,8 @@ public class ViralSourceScanService {
     /** Nguồn đang được quét (vòng liên tục / vòng tuyến / bấm tay chạy khác luồng) → không quét trùng 1 nguồn cùng lúc. */
     private final Set<Long> scanningIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile int targetLastDurationSec;
+    /** Giây cho mỗi nguồn ở lượt gần nhất (0 = chưa đo) → giao diện ước tính thời gian một vòng. */
+    private volatile int targetSecPerSource;
 
     /** Nguồn đang vắng bài / hỏng lâu ngày thì lượt tự động quét thưa ra. */
     private final ScanBackoff backoff = new ScanBackoff();
@@ -400,10 +620,42 @@ public class ViralSourceScanService {
      * không phải chờ lượt quét tuyến (có thể kéo dài hàng giờ). Có công tắc riêng — không phụ thuộc lịch chung.
      */
     public void runTargetsIfDue() {
-        if (getTargetMinutes() <= 0 || targetRunning.get()) return;
+        if (!isMachineEnabled() || getTargetMinutes() <= 0 || targetRunning.get()) return;
+        checkScanNicks();
         LocalDateTime next = getTargetNextRunAt();
         if (next != null && LocalDateTime.now().isBefore(next)) return;
         startTargetScan("định kỳ");
+    }
+
+    private static final String KEY_NICK_LEVEL = "viral_scan_nick_level";
+
+    /** Còn 1 nick hoặc hết nick cào → báo Telegram một lần; có thêm nick rồi lại thiếu thì mới báo tiếp. */
+    void checkScanNicks() {
+        if (events == null || targetSources().stream().noneMatch(ViralSourceScanService::isFacebookSource)) return;
+        int level = Math.min(2, videoToolController.healthyScanNickCount());
+        int before;
+        try {
+            before = Integer.parseInt(getSetting(KEY_NICK_LEVEL, "2"));
+        } catch (NumberFormatException e) {
+            before = 2;
+        }
+        if (level == before) return;
+        saveSetting(KEY_NICK_LEVEL, String.valueOf(level));
+        if (level > before) return;
+        events.publishEvent(new AccountAlertEvent(null, null, "SCAN_NICK_LOW", level == 0
+                ? "Không còn nick nào cào được. Group/page đang ngừng cập nhật bài mới."
+                : "Chỉ còn 1 nick cào được. Nick này bị đăng xuất là mọi group/page ngừng cập nhật.", null, "scan-nick:" + level));
+    }
+
+    /** Nguồn quá hẹn lâu nhất đi trước: khi không đủ nick/giờ cho cả danh sách thì không nguồn nào bị bỏ đói. */
+    List<ViralSource> mostOverdueFirst(List<ViralSource> sources) {
+        int minutes = Math.max(1, getTargetMinutes());
+        Map<Long, LocalDateTime> dueAt = new HashMap<>();
+        for (ViralSource s : sources) {
+            dueAt.put(s.getId(), s.getLastScannedAt() == null ? LocalDateTime.MIN
+                    : s.getLastScannedAt().plusNanos(backoff.targetDelayMs(s.getId(), minutes) * 1_000_000));
+        }
+        return sources.stream().sorted(java.util.Comparator.comparing(s -> dueAt.get(s.getId()))).toList();
     }
 
     public boolean startTargetScan(String reason) {
@@ -412,8 +664,11 @@ public class ViralSourceScanService {
         targetExecutor.submit(() -> {
             try {
                 List<ViralSource> all = targetSources();
+                int peekedMinutes = peekedNickMinutes((int) all.stream().filter(s -> coveredByPeek(s, System.currentTimeMillis())).count(),
+                        videoToolController.healthyScanNickCount());
                 List<ViralSource> sources = isScheduled(reason)
-                        ? all.stream().filter(s -> backoff.targetDue(s.getId(), getTargetMinutes(), System.currentTimeMillis())).toList()
+                        ? all.stream().filter(s -> backoff.targetDue(s.getId(), getTargetMinutes(), System.currentTimeMillis()))
+                                .filter(s -> nickScanDue(s, System.currentTimeMillis(), peekedMinutes)).toList()
                         : all;
                 if (sources.size() < all.size()) log.info("[TargetScan] {}/{} nguồn đang vắng bài, để lượt sau", all.size() - sources.size(), all.size());
                 if (sources.isEmpty()) return;
@@ -421,7 +676,8 @@ public class ViralSourceScanService {
                 targetDone.set(0);
                 targetTotal = sources.size();
                 int lanes = effectiveParallel(sources.size());
-                int totalNew = scanTargets(sources, lanes);
+                int totalNew = scanTargets(mostOverdueFirst(sources), lanes);
+                targetSecPerSource = (int) Math.max(1, (System.currentTimeMillis() - t0) / 1000 * lanes / sources.size());
                 targetLastDurationSec = (int) ((System.currentTimeMillis() - t0) / 1000);
                 log.info("[TargetScan] {} nguồn ({}, {} luồng) xong trong {}s, {} bài mới", sources.size(), reason, lanes,
                         (System.currentTimeMillis() - t0) / 1000, totalNew);
@@ -460,6 +716,7 @@ public class ViralSourceScanService {
         java.util.Queue<ViralSource> queue = new java.util.concurrent.ConcurrentLinkedQueue<>(sources);
         java.util.concurrent.atomic.AtomicInteger totalNew = new java.util.concurrent.atomic.AtomicInteger();
         Set<String> scanningNames = java.util.Collections.synchronizedSet(new LinkedHashSet<>());
+        java.util.concurrent.atomic.AtomicInteger waiting = new java.util.concurrent.atomic.AtomicInteger();
         ExecutorService pool = daemonPool("viral-target-lane", n);
         try {
             List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
@@ -467,6 +724,12 @@ public class ViralSourceScanService {
                 futures.add(pool.submit(() -> {
                     ViralSource src = queue.poll();
                     while (src != null) {
+                        if (isFacebookSource(src) && videoToolController.scanNicksSpent()) {
+                            // Hết lượt mở trong giờ: để nguyên giờ cào cũ, vòng sau nguồn này được xếp lên đầu
+                            waiting.incrementAndGet();
+                            src = queue.poll();
+                            continue;
+                        }
                         scanningNames.add(src.getName());
                         targetCurrentSource = String.join(", ", new ArrayList<>(scanningNames));
                         try {
@@ -500,6 +763,8 @@ public class ViralSourceScanService {
         } finally {
             pool.shutdownNow();
         }
+        targetWaiting = waiting.get();
+        if (targetWaiting > 0) log.info("[TargetScan] {} nguồn chờ vòng sau vì nick đã đủ lượt trong giờ", targetWaiting);
         return totalNew.get();
     }
 
@@ -562,11 +827,24 @@ public class ViralSourceScanService {
                 : null);
         m.put("newCount", inboxRepository.countByStatus("NEW"));
         int tm = getTargetMinutes();
+        m.put("machineEnabled", isMachineEnabled());
+        m.put("keywordRunning", keywordRunning.get());
+        m.put("peekMinutes", PEEK_MINUTES);
+        m.put("peekAddedAt", fmt(peekAddedAt));
+        m.put("peekPaused", peekPausedUntil > System.currentTimeMillis());
+        long peekFrom = System.currentTimeMillis() - 15 * 60_000L;
+        m.put("peekIds", peeks.entrySet().stream().filter(e -> e.getValue().okAt() > peekFrom
+                && e.getValue().newestAt() > System.currentTimeMillis() - PEEK_MAX_AGE_HOURS * 3_600_000L).map(Map.Entry::getKey).toList());
+        m.put("keywordPausedUntil", keywordPausedUntil > System.currentTimeMillis()
+                ? fmt(LocalDateTime.now().plusNanos((keywordPausedUntil - System.currentTimeMillis()) * 1_000_000)) : null);
         m.put("targetMinutes", tm);
         m.put("targetParallel", getTargetParallel());
         m.put("targetNicks", videoToolController.usableScanNickCount());
         m.put("targetCount", targetSources().size());
         m.put("targetLastDurationSec", targetLastDurationSec);
+        m.put("targetSecPerSource", targetSecPerSource);
+        m.put("targetWaiting", targetWaiting);
+        m.put("nickOpensPerHour", ScanNickLimits.MAX_OPENS_PER_HOUR);
         m.put("targetRunning", targetRunning.get());
         m.put("targetLastRunAt", fmt(getTargetLastRunAt()));
         m.put("targetNextRunAt", fmt(getTargetNextRunAt()));
@@ -584,7 +862,7 @@ public class ViralSourceScanService {
         // Trước đây công tắc tổng chỉ dừng nguồn chung; các tuyến có scanIntervalHours vẫn tiếp tục
         // cào ngầm. Trả về ngay để checkbox trên UI thực sự dừng toàn bộ quét tự động. Quét tay qua
         // startScanAll() vẫn hoạt động bình thường.
-        if (!isEnabled() || running.get()) return;
+        if (!isMachineEnabled() || !isEnabled() || running.get()) return;
         Map<Long, ContentLane> lanes = lanesById();
         LocalDateTime next = getNextRunAt();
         if (next != null && !LocalDateTime.now().isBefore(next)) {
@@ -650,6 +928,7 @@ public class ViralSourceScanService {
         final boolean skipTargets = isScheduled(reason) && getTargetMinutes() > 0;
         final boolean skipNews = isScheduled(reason) && isNewsFastEnabled();
         final List<ViralSource> sources = !isScheduled(reason) ? sourcesIn : sourcesIn.stream()
+                .filter(src -> !isKeywordSource(src)) // có vòng riêng theo giờ
                 .filter(src -> !(skipTargets && isTargetSource(src)))
                 .filter(src -> !(skipNews && isNewsSource(src)))
                 .filter(src -> backoff.errorRestOver(src.getId(), System.currentTimeMillis()))
@@ -687,7 +966,7 @@ public class ViralSourceScanService {
                     log.warn("[ViralScan] Lỗi nhóm báo: {}", ex.getMessage());
                 }
                 log.info("[ViralScan] {} nguồn ({} báo song song, {} mạng xã hội) xong trong {}s", sources.size(), news.size(), social.size(), (System.currentTimeMillis() - t0) / 1000);
-                int pruned = inboxRepository.deleteOlderThan(LocalDateTime.now().minusDays(14));
+                int pruned = pruneInbox();
                 imageCacheService.pruneOlderThanDays(16);
                 log.info("[ViralScan] Xong: {} bài mới vào hộp duyệt{}", totalNew, pruned > 0 ? ", dọn " + pruned + " bài cũ >14 ngày" : "");
                 if (afterDone != null) afterDone.run();
@@ -731,7 +1010,7 @@ public class ViralSourceScanService {
         if (scanningIds.contains(source.getId()) || !running.compareAndSet(false, true)) return -1;
         try {
             currentSourceName = source.getName();
-            return scanOne(source);
+            return scanOne(source, false, true);
         } finally {
             running.set(false);
             currentSourceName = null;
@@ -743,9 +1022,14 @@ public class ViralSourceScanService {
     }
 
     private int scanOne(ViralSource source, boolean conditional) {
+        return scanOne(source, conditional, false);
+    }
+
+    /** byHand = người dùng bấm cào đúng nguồn này → không bị chặn bởi trần lượt mỗi giờ. */
+    private int scanOne(ViralSource source, boolean conditional, boolean byHand) {
         if (!scanningIds.add(source.getId())) return 0; // luồng khác đang quét đúng nguồn này
         try {
-            return doScanOne(source, conditional);
+            return doScanOne(source, conditional, byHand, null);
         } finally {
             scanningIds.remove(source.getId());
         }
@@ -756,6 +1040,35 @@ public class ViralSourceScanService {
         if (caption == null) return "";
         String c = com.autopost.saas.util.FacebookPostIds.normalizeContentForDedup(caption.toString());
         return c.length() < 30 ? "" : c.substring(0, Math.min(80, c.length()));
+    }
+
+    /** Nội dung quá ngắn để so một mình ("M.N nghĩ sao??") thì kèm thêm ngày đăng, khỏi lưu hai lần từ hai cách đọc. */
+    static String sameKey(Object caption, Object postedAt) {
+        String key = captionKey(caption);
+        if (!key.isEmpty() || caption == null || !(postedAt instanceof Number n)) return key;
+        String c = com.autopost.saas.util.FacebookPostIds.normalizeContentForDedup(caption.toString());
+        return c.length() < 6 ? "" : c + "#" + n.longValue() / 86_400_000L;
+    }
+
+    private static final long USED_TTL_MS = 60_000L;
+    private static final int USED_DAYS = 14;
+    private volatile Set<String> usedCaptions = Set.of();
+    private volatile long usedCaptionsAt;
+
+    /** Đoạn đầu nội dung các bài đã đưa vào hàng đợi 14 ngày qua: page khác đăng lại y vậy thì không bày ra nữa. */
+    private Set<String> usedCaptions() {
+        long now = System.currentTimeMillis();
+        if (now - usedCaptionsAt < USED_TTL_MS) return usedCaptions;
+        Set<String> keys = new HashSet<>();
+        for (ViralInboxItem i : inboxRepository.findByStatusAndFoundAtAfterOrderByFoundAtDesc("QUEUED", LocalDateTime.now().minusDays(USED_DAYS))) {
+            try {
+                String key = captionKey(objectMapper.readTree(i.getPayload()).path("caption").asText(""));
+                if (!key.isEmpty()) keys.add(key);
+            } catch (Exception ignored) { /* payload hỏng: bỏ qua bài này */ }
+        }
+        usedCaptions = keys;
+        usedCaptionsAt = now;
+        return keys;
     }
 
     /** Tên page/nick của mình (chữ thường): bài mình tự đăng vào group thì không cào ngược về hộp duyệt. */
@@ -778,7 +1091,8 @@ public class ViralSourceScanService {
         for (ViralInboxItem i : inboxRepository.findBySourceIdOrderByFoundAtDesc(source.getId(), org.springframework.data.domain.PageRequest.of(0, KNOWN_POSTS_PER_SOURCE))) {
             urls.add(i.getPostUrl());
             try {
-                String key = captionKey(objectMapper.readTree(i.getPayload()).path("caption").asText(""));
+                com.fasterxml.jackson.databind.JsonNode n = objectMapper.readTree(i.getPayload());
+                String key = sameKey(n.path("caption").asText(""), n.path("postedAt").isNumber() ? n.path("postedAt").asLong() : null);
                 if (!key.isEmpty()) {
                     captions.add(key);
                     if (i.getId() != null) idByCaption.putIfAbsent(key, i.getId()); // mới nhất trước → giữ bài mới nhất
@@ -787,7 +1101,8 @@ public class ViralSourceScanService {
         }
     }
 
-    private int doScanOne(ViralSource source, boolean conditional) {
+    /** peeked != null: bài đã đọc sẵn từ vòng ngó → chỉ lọc trùng và lưu, không cào lại, không tính là một lượt quét. */
+    private int doScanOne(ViralSource source, boolean conditional, boolean byHand, List<Map<String, Object>> peeked) {
         int added = 0;
         String note = null;
         String staleNote = null;
@@ -799,7 +1114,10 @@ public class ViralSourceScanService {
         if (TelegramInboxService.SOURCE_TYPE.equals(source.getType())) return 0;
         try {
             List<Map<String, Object>> items;
-            if ("REDDIT".equals(source.getType())) {
+            if (peeked != null) {
+                loadKnownPosts(source, new ArrayList<>(), knownCaptions, knownIdByCaption);
+                items = peeked;
+            } else if ("REDDIT".equals(source.getType())) {
                 items = redditService.fetchPosts(source.getUrl(), SCAN_LIMIT_PER_SOURCE);
             } else if ("GOOGLE_TRENDS".equals(source.getType())) {
                 items = googleTrendsService.articles();
@@ -823,6 +1141,12 @@ public class ViralSourceScanService {
                 req.put("targetUrl", source.getUrl());
                 req.put("limit", SCAN_LIMIT_PER_SOURCE);
                 req.put("sortViral", false);
+                ContentLane kwLane = isKeywordSource(source) && source.getLaneId() != null ? laneRepository.findById(source.getLaneId()).orElse(null) : null;
+                if (isKeywordSource(source)) {
+                    req.put("limit", KEYWORD_LIMIT);
+                    req.put("minReactions", kwLane != null && kwLane.getKeywordMinLikes() != null ? kwLane.getKeywordMinLikes() : DEFAULT_KEYWORD_MIN_LIKES);
+                    if (!byHand) req.put("fastOnly", true);
+                }
                 ResponseEntity<Map<String, Object>> resp = videoToolController.huntThreads(req);
                 Map<String, Object> body = resp.getBody();
                 if (body == null || !Boolean.TRUE.equals(body.get("success"))) {
@@ -833,6 +1157,7 @@ public class ViralSourceScanService {
                 List<Map<String, Object>> raw = body.get("items") instanceof List<?> l ? (List<Map<String, Object>>) l : List.of();
                 items = new ArrayList<>();
                 for (Map<String, Object> r : raw) {
+                    if (kwLane != null && !mediaMatches(kwLane.getReviewMedia(), r.get("mediaType"))) continue;
                     Map<String, Object> it = new HashMap<>(r);
                     if (r.get("mediaUrls") instanceof List<?> mu && !mu.isEmpty()) {
                         it.put("images", mu);
@@ -842,9 +1167,11 @@ public class ViralSourceScanService {
                     it.put("kind", "THREADS");
                     items.add(it);
                 }
+                if (isKeywordSource(source) && items.isEmpty()) note = "Không có bài nào đủ số thích và đúng loại bài, nên đổi từ khoá hoặc giảm số thích";
             } else {
                 Map<String, Object> req = new HashMap<>();
                 req.put("groupUrl", source.getUrl());
+                if (!byHand) req.put("background", true);
                 List<String> knownUrls = new ArrayList<>();
                 if (continuousFb) loadKnownPosts(source, knownUrls, knownCaptions, knownIdByCaption);
                 // Cào liên tục: cuộn từ bài mới nhất tới khi gặp bài đã lấy, nên cho phép lấy nhiều hơn để không sót
@@ -860,6 +1187,7 @@ public class ViralSourceScanService {
                 ResponseEntity<Map<String, Object>> resp = videoToolController.huntFacebookGroup(req);
                 Map<String, Object> body = resp.getBody();
                 if (body == null || !Boolean.TRUE.equals(body.get("success"))) {
+                    if (body != null && VideoToolController.SCAN_NICK_BUSY.equals(body.get("code"))) return 0; // chờ vòng sau, không phải lỗi
                     String err = body != null && body.get("error") != null ? body.get("error").toString() : "Worker không phản hồi";
                     if (err.contains("chưa tham gia nhóm riêng tư")) err = "Không nick nào vào được group kín này. Cho một nick tham gia group rồi cào lại.";
                     boolean transientErr = isTransientMessage(err);
@@ -911,6 +1239,7 @@ public class ViralSourceScanService {
             fresh.forEach(it -> urls.add(it.get("url").toString()));
             synchronized (inboxLock) {
             Set<String> existing = urls.isEmpty() ? Set.of() : inboxRepository.findExistingUrls(urls);
+            Set<String> used = fresh.isEmpty() || isNewsSource(source) ? Set.of() : usedCaptions();
             for (Map<String, Object> it : fresh) {
                 String url = it.get("url").toString();
                 if (url.length() > 700) continue;
@@ -920,13 +1249,15 @@ public class ViralSourceScanService {
                 }
                 if (continuousFb) {
                     // Cùng bài nhưng link khác (pfbid đổi theo nick quét) → không lưu trùng, chỉ cập nhật số liệu bài cũ
-                    String key = captionKey(it.get("caption"));
+                    String key = sameKey(it.get("caption"), it.get("postedAt"));
                     if (Boolean.TRUE.equals(it.get("isKnown")) || (!key.isEmpty() && !knownCaptions.add(key))) {
                         Long oldId = key.isEmpty() ? null : knownIdByCaption.get(key);
                         if (oldId != null) refreshSamePost(oldId, it);
                         continue;
                     }
                 }
+                String usedKey = captionKey(it.get("caption"));
+                boolean alreadyUsed = !usedKey.isEmpty() && used.contains(usedKey);
                 Map<String, Object> payload = new HashMap<>(it);
                 payload.put("sourceGroup", source.getName());
                 // Mốc đo số liệu → điểm "đang lên" = tương tác ÷ số giờ từ lúc đăng tới lúc đo
@@ -938,14 +1269,25 @@ public class ViralSourceScanService {
                         .postUrl(url)
                         .payload(objectMapper.writeValueAsString(payload))
                         .viralScore(it.get("viralScore") instanceof Number n ? n.intValue() : 0)
-                        .status("NEW")
+                        .status(alreadyUsed ? "DISMISSED" : "NEW")
                         .build());
+                if (alreadyUsed) {
+                    // Vẫn lưu để lượt sau nhận ra link, nhưng không bày ra cho lấy lần hai
+                    log.info("[ViralScan] {}: ẩn 1 bài trùng nội dung bài đã đưa vào hàng đợi", source.getName());
+                    existing = new HashSet<>(existing);
+                    existing.add(url);
+                    continue;
+                }
                 // Toàn văn bài báo + lưu ảnh: làm nền sau khi đã lưu (trước đây làm tuần tự ngay trong vòng quét)
                 enrichLater(saved.getId(), url, article);
                 existing = new HashSet<>(existing);
                 existing.add(url);
                 added++;
             }
+            }
+            if (peeked != null) {
+                if (added > 0) backoff.reset(source.getId());
+                return added;
             }
             markSource(source, "OK", null, added, items.size(), note);
             // Lưu riêng: link chết ngầm vẫn tính là lượt trống bình thường để giãn nhịp
@@ -967,6 +1309,28 @@ public class ViralSourceScanService {
             }
         }
         return added;
+    }
+
+    static final int NEWS_KEEP_DAYS = 3;
+    static final int SOCIAL_KEEP_DAYS = 7;
+
+    /**
+     * Ẩn bài chưa duyệt đã nguội khỏi Hộp bài: tin báo quá 3 ngày, bài mạng xã hội quá 7 ngày → EXPIRED.
+     * Không xoá gì (việc xoá sau 14 ngày vẫn như cũ); kho link Telegram và bài đã xếp hàng giữ nguyên.
+     */
+    public int expireOldItems() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> news = new ArrayList<>();
+        List<Long> social = new ArrayList<>();
+        for (ViralSource s : sourceRepository.findAll()) {
+            if (TelegramInboxService.SOURCE_TYPE.equals(s.getType())) continue;
+            (isNewsSource(s) ? news : social).add(s.getId());
+        }
+        int n = 0;
+        if (!news.isEmpty()) n += inboxRepository.expireOlderThan(news, now.minusDays(NEWS_KEEP_DAYS), now);
+        if (!social.isEmpty()) n += inboxRepository.expireOlderThan(social, now.minusDays(SOCIAL_KEEP_DAYS), now);
+        if (n > 0) log.info("[ViralScan] Ẩn {} bài cũ chưa duyệt khỏi Hộp bài", n);
+        return n;
     }
 
     /** Tin rác không đăng được cho tuyến nội dung: kết quả xổ số, soi cầu, lô đề… (báo nào cũng đăng hằng ngày). */

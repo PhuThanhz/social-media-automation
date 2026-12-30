@@ -1,5 +1,6 @@
 // Trích xuất danh sách Group Facebook theo Từ khoá (Facebook Group Search) & Xếp hạng Chất Lượng
 const browserPool = require('./browserPool');
+const { isLoggedOutHtml } = require('./fb-feed-hunter');
 
 function parseMemberCount(text) {
   if (!text) return 0;
@@ -61,6 +62,12 @@ async function searchFacebookGroups({ keyword = '', cookieString = '', limit = 2
 
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
     await page.waitForTimeout(3000);
+
+    // Chưa đăng nhập thì Facebook không cho tìm nhóm → báo rõ thay vì trả "0 nhóm"
+    if (/facebook\.com\/(login|checkpoint)/i.test(page.url()) || isLoggedOutHtml(await page.content().catch(() => ''))) {
+      console.warn('[FB_Group_Search] ⚠️ Nick tìm nhóm đã bị đăng xuất.');
+      return { success: false, loggedOut: true, error: 'Nick Facebook dùng để tìm nhóm đã đăng xuất. Vào Quản lý kết nối cập nhật cookie rồi tìm lại.', groups: [] };
+    }
 
     const targetLimit = Math.min(Math.max(Number(limit) || 25, 10), 100);
     const collectedMap = new Map();

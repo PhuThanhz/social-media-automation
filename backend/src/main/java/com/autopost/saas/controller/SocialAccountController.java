@@ -450,6 +450,22 @@ public class SocialAccountController {
         }
     }
 
+    /** Body: {role: "PREFER" | "NEVER" | null} — nick này có dùng để cào bài không (áp dụng cho cả nick). */
+    @PutMapping("/{id}/scan-role")
+    public ResponseEntity<Map<String, Object>> setScanRole(@PathVariable Long id, @RequestBody Map<String, Object> body, Authentication authentication) {
+        User user = resolveUser(authentication);
+        Object raw = body.get("role");
+        String role = raw == null || raw.toString().isBlank() ? null : raw.toString().trim().toUpperCase();
+        try {
+            List<String> names = socialAccountService.setScanRole(user.getId(), id, role);
+            Map<String, Object> out = new java.util.HashMap<>(Map.of("success", true, "accounts", names));
+            out.put("role", role);
+            return ResponseEntity.ok(out);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
     /** Body: {enabled: true|false} — đăng tường page qua Graph API (token cùng page) thay vì cookie; nhóm vẫn đi cookie. */
     @PutMapping("/{id}/graph-posting")
     public ResponseEntity<Map<String, Object>> setGraphPosting(@PathVariable Long id, @RequestBody Map<String, Object> body, Authentication authentication) {

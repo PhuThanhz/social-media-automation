@@ -230,10 +230,10 @@ function renderState(state) {
   $('scrape-stop').classList.toggle('hidden', !j.running);
   $('scrape-progress').classList.toggle('hidden', !j.running);
   if (j.running) {
-    $('scrape-bar').style.width = `${Math.round(((j.step || 0) / Math.max(1, j.total || 1)) * 100)}%`;
-    $('scrape-line').textContent = `Lượt cuộn ${j.step}/${j.total} · thêm ${j.added} bài${j.skipped ? ` · ${j.skipped} bài bị lọc` : ''}`;
+    $('scrape-bar').style.width = `${Math.round(((j.added || 0) / Math.max(1, j.total || 1)) * 100)}%`;
+    $('scrape-line').textContent = `Đã lấy ${j.added}/${j.total} bài${j.skipped ? ` · ${j.skipped} bài bị lọc` : ''}`;
   } else if (renderState._wasRunning) {
-    $('scrape-line').textContent = `Cào xong: thêm ${j.added} bài${j.skipped ? `, ${j.skipped} bài bị lọc` : ''}${j.failed ? `, ${j.failed} bài không lấy được link` : ''}.`;
+    $('scrape-line').textContent = `Cào xong: thêm ${j.added}/${j.total} bài${j.ended ? ', trang không còn bài' : ''}${j.skipped ? `, ${j.skipped} bài bị lọc` : ''}${j.failed ? `, ${j.failed} bài không lấy được link` : ''}.`;
   }
   renderState._wasRunning = !!j.running;
 
@@ -445,7 +445,7 @@ function initPick() {
   });
 
   // nhớ thông số cào + bộ lọc
-  ['scrape-scrolls', 'scrape-likes', 'scrape-replies', 'f-age', 'f-perhour', 'f-words'].forEach((id) => {
+  ['scrape-limit', 'scrape-likes', 'scrape-replies', 'f-age', 'f-perhour', 'f-words'].forEach((id) => {
     const v = localStorage.getItem('tzp_' + id);
     if (v !== null) $(id).value = v;
     $(id).addEventListener('change', () => { localStorage.setItem('tzp_' + id, $(id).value); updateFilterSummary(); });
@@ -510,7 +510,7 @@ function initPick() {
 
 function scrapeOpts() {
   return {
-    scrolls: parseInt($('scrape-scrolls').value, 10) || 0,
+    limit: Math.max(1, Math.min(300, parseInt($('scrape-limit').value, 10) || 20)),
     minLikes: parseInt($('scrape-likes').value, 10) || 0,
     minReplies: parseInt($('scrape-replies').value, 10) || 0,
     skipSeen: $('f-skip-seen').checked,

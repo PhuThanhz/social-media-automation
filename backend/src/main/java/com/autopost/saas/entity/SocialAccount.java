@@ -86,6 +86,9 @@ public class SocialAccount {
     @Column(name = "paused")
     private Boolean paused; // true = người dùng tạm dừng nick (scheduler không tự đăng bài của kết nối này; "Đăng ngay" vẫn chạy)
 
+    @Column(name = "scan_role", length = 10)
+    private String scanRole; // PREFER = ưu tiên dùng nick này để cào, NEVER = không dùng để cào, null = tự động
+
     /**
      * Chỉ dùng cho kết nối PERSONAL_COOKIE của Fanpage: true = phần đăng lên TƯỜNG page đi qua Graph API bằng
      * kết nối PAGE_TOKEN cùng page (dòng riêng, cookie vẫn giữ nguyên); đăng Nhóm vẫn đi cookie/Playwright.

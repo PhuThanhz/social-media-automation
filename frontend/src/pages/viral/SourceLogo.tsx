@@ -55,7 +55,8 @@ export default SourceLogo;
 export const sourceKindLabel = (type?: string, url = '') =>
   type === 'REDDIT' ? 'Reddit'
     : type === 'THREADS' ? 'Threads'
-      : type === 'NEWS_SEARCH' ? 'Tin theo từ khoá'
+      // site:baoX.vn = đọc đúng một tờ báo qua Bing, không phải tìm theo từ khoá
+      : type === 'NEWS_SEARCH' ? (/site(%3A|:)/i.test(url) ? 'Báo' : 'Tin theo từ khoá')
       : type === 'GOOGLE_TRENDS' ? 'Xu hướng Google'
         : type === 'RSS' ? (hubPlatform(url) ? HUB_LABEL[hubPlatform(url)] || 'Mạng xã hội' : /youtube\.com/.test(url) ? 'YouTube' : 'Báo')
           : type === 'PAGE' ? 'Fanpage' : 'Group';

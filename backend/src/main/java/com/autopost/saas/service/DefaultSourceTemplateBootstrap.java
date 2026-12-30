@@ -31,5 +31,11 @@ public class DefaultSourceTemplateBootstrap {
         } catch (Exception e) {
             log.warn("[Template] Không nạp được bộ mặc định: {}", e.getMessage());
         }
+        try {
+            Map<String, Integer> team = templateService.ensureTeamSources(settingRepository);
+            if (team != null) log.info("[Template] Đã nạp nguồn cào của nhóm: {}", team);
+        } catch (Exception e) {
+            log.warn("[Template] Không nạp được nguồn cào của nhóm: {}", e.getMessage());
+        }
     }
 }

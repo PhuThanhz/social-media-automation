@@ -8665,7 +8665,11 @@ const FB_UNAVAILABLE_TEXT_RE = /(?:chủ sở hữu chỉ chia sẻ|owner only s
 const TRANSIENT_SCRAPE_ERROR_RE = /Execution context was destroyed|Target page, context or browser has been closed|Target closed|page\.goto: Timeout|Navigation timeout|net::ERR_(?:NETWORK_CHANGED|CONNECTION_RESET|TIMED_OUT|ABORTED)/i;
 const isTransientScrapeError = (err) => TRANSIENT_SCRAPE_ERROR_RE.test(String(err?.message || err || ''));
 
-app.post('/api/scrape-content', (req, res) => scrapeContentHandler(req, res));
+app.post('/api/scrape-content', (req, res) => {
+  const send = res.json.bind(res);
+  res.json = (body) => send(require('./caption-clean').cleanScrapeResult(body)); // bỏ hashtag của kênh nguồn
+  return scrapeContentHandler(req, res);
+});
 
 async function scrapeContentHandler(req, res) {
   let { sourceUrl, sourceType = 'WEBSITE_CRAWLER', limit, minViews, includeCredit, forceRefresh, socialAccountId, cookieString } = req.body;
@@ -12248,6 +12252,15 @@ app.post('/api/hunt-facebook-group', async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 const { huntThreads } = require('./threads-hunter');
 const { searchFacebookGroups } = require('./fb-group-search');
+
+// Ngó bài mới nhất của page/group công khai, không cần nick (vòng "ra bài là lấy ngay")
+app.post('/api/peek-facebook', async (req, res) => {
+  try {
+    return res.json(await require('./fb-peek').peekFacebook(req.body?.url));
+  } catch (e) {
+    return res.json({ success: false, error: e.message, items: [] });
+  }
+});
 
 app.post('/api/hunt-threads', async (req, res) => {
   try {

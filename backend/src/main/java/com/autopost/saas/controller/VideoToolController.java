@@ -292,6 +292,20 @@ public class VideoToolController {
     }
 
 
+    /** Bài mới nhất của page/group công khai, đọc không cần nick. Không ném lỗi: hỏng thì success=false. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> peekFacebook(String url) {
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            Map<String, Object> r = restTemplate.postForObject(workerRouterService.getScrapingWorkerUrl("/api/peek-facebook"),
+                    new HttpEntity<>(Map.of("url", url), headers), Map.class);
+            return r != null ? r : Map.of("success", false);
+        } catch (Exception e) {
+            return Map.of("success", false, "blocked", true, "error", String.valueOf(e.getMessage()));
+        }
+    }
+
     @SuppressWarnings("unchecked")
     @PostMapping("/hunt-threads")
     public ResponseEntity<Map<String, Object>> huntThreads(@RequestBody Map<String, Object> body) {
@@ -306,24 +320,19 @@ public class VideoToolController {
                 try {
                     // 1000 bài gần nhất như nhánh Facebook (trước findAll() cả bảng hàng đợi mỗi lần săn)
                     List<com.autopost.saas.entity.PostQueue> allPosts = postQueueRepository.findTop1000ByOrderByIdDesc();
+                    // Link: so theo mã bài trên cả lịch sử (hàng đợi thường lưu threads.com, kết quả tìm là threads.net)
+                    Map<String, String> usedCodes = new java.util.HashMap<>();
+                    for (Object[] row : postQueueRepository.findThreadsLinks()) {
+                        String code = com.autopost.saas.util.ThreadsPostIds.code((String) row[0]);
+                        if (code != null) usedCodes.put(code, row[1] == null ? "PUBLISHED" : row[1].toString());
+                    }
                     int alreadyCount = 0;
                     for (Map<String, Object> item : items) {
                         String url = (String) item.get("url");
                         String caption = (String) item.get("caption");
                         if (caption == null) caption = (String) item.get("content");
-                        boolean already = false;
-                        String status = null;
-
-                        if (url != null && !url.isBlank()) {
-                            String trimmed = url.trim().toLowerCase();
-                            for (com.autopost.saas.entity.PostQueue pq : allPosts) {
-                                if (pq.getOriginalUrl() != null && pq.getOriginalUrl().trim().equalsIgnoreCase(trimmed)) {
-                                    already = true;
-                                    status = pq.getStatus();
-                                    break;
-                                }
-                            }
-                        }
+                        String status = usedCodes.get(com.autopost.saas.util.ThreadsPostIds.code(url));
+                        boolean already = status != null;
                         if (!already && caption != null && !caption.isBlank()) {
                             for (com.autopost.saas.entity.PostQueue pq : allPosts) {
                                 if (com.autopost.saas.util.FacebookPostIds.isSameContent(caption, pq.getContent())) {
@@ -357,9 +366,17 @@ public class VideoToolController {
         try {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
-            Map<String, Object> response = restTemplate.postForObject(
-                    LocalServices.WORKER_BASE + "/api/hunt-facebook-groups-by-keyword", request, Map.class);
+            Map<String, Object> reqBody = new java.util.HashMap<>(body);
+            List<String> cookies = scanCookiesFor((String) reqBody.get("cookieString"), null);
+            Map<String, Object> response = null;
+            // Nick đã đăng xuất (hoặc bị Facebook trả trang trống) thì tìm lại bằng nick khác
+            for (int i = 0; i < Math.max(1, Math.min(3, cookies.size())); i++) {
+                if (!cookies.isEmpty()) reqBody.put("cookieString", cookies.get(i));
+                response = restTemplate.postForObject(LocalServices.WORKER_BASE + "/api/hunt-facebook-groups-by-keyword",
+                        new HttpEntity<>(reqBody, headers), Map.class);
+                if (response != null && response.get("groups") instanceof List<?> groups && !groups.isEmpty()) break;
+                if (response != null && Boolean.TRUE.equals(response.get("loggedOut"))) coolDownScanCookie((String) reqBody.get("cookieString"));
+            }
             return ResponseEntity.ok(response != null ? response : Map.of("success", false, "error", "Không nhận được phản hồi từ Worker"));
         } catch (Exception e) {
             log.error("Lỗi khi gọi Worker hunt-groups-by-keyword: {}", e.getMessage());
@@ -502,13 +519,10 @@ public class VideoToolController {
         return out;
     }
 
-    private static final long SCAN_COOKIE_COOLDOWN_MS = 60 * 60 * 1000L;
-    /**
-     * Cookie (nguyên chuỗi) → thời điểm hết tạm bỏ qua vì bị Facebook đá ra khi cào. Nhớ theo cookie chứ không theo nick:
-     * nick vừa có cookie mới (đăng nhập lại, gia hạn sau khi đăng) là cào lại ngay, không phải chờ hết giờ của cookie cũ.
-     * Không đụng tokenStatus để không ảnh hưởng đăng bài.
-     */
-    private final Map<String, Long> scanCookieCooldown = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Nghỉ tăng dần khi bị đăng xuất + trần số lượt mở nguồn mỗi giờ cho từng nick cào. */
+    private final com.autopost.saas.service.ScanNickLimits nickLimits = new com.autopost.saas.service.ScanNickLimits();
+    /** Mã trả về khi lượt cào tự động phải chờ vì mọi nick đã đủ lượt trong giờ. */
+    public static final String SCAN_NICK_BUSY = "SCAN_NICK_BUSY";
     private final java.util.concurrent.atomic.AtomicInteger scanCookieCursor = new java.util.concurrent.atomic.AtomicInteger();
 
     /**
@@ -519,16 +533,20 @@ public class VideoToolController {
         return pickScanCookies(null);
     }
 
-    private void coolDownScanCookie(String cookie) {
-        if (blank(cookie)) return;
-        long now = System.currentTimeMillis();
-        scanCookieCooldown.values().removeIf(until -> until <= now);
-        scanCookieCooldown.put(cookie.trim(), now + SCAN_COOKIE_COOLDOWN_MS);
+    /** Nick người dùng chọn đứng đầu (trừ khi vừa bị Facebook đăng xuất), sau đó là các nick khác để đổi khi cần. */
+    private List<String> scanCookiesFor(String chosen, Object url) {
+        List<String> others = pickScanCookies(url);
+        if (blank(chosen)) return others;
+        return isCoolingDown(chosen) && !others.isEmpty() ? others : chosenFirst(chosen, others);
+    }
+
+    /** Trả số giờ cookie này phải nghỉ. */
+    private long coolDownScanCookie(String cookie) {
+        return blank(cookie) ? 0 : nickLimits.loggedOut(cookie, System.currentTimeMillis());
     }
 
     private boolean isCoolingDown(String cookie) {
-        Long until = scanCookieCooldown.get(cookie.trim());
-        return until != null && until > System.currentTimeMillis();
+        return nickLimits.resting(cookie, System.currentTimeMillis());
     }
 
     /** Nick đang mở Facebook để cào: luồng khác ưu tiên nick rảnh. */
@@ -546,22 +564,55 @@ public class VideoToolController {
         return usableScanCookies().size();
     }
 
-    /** Nick rảnh trước, nick biết chắc không vào được link này xuống cuối; còn lại xoay vòng. */
+    /** Số nick chắc chắn còn cào được: không tính nick vừa bị đăng xuất và chưa cào lại được lần nào. */
+    public int healthyScanNickCount() {
+        return (int) usableScanCookies().stream().filter(c -> !nickLimits.suspect(c)).count();
+    }
+
+    /** Có nick nhưng nick nào cũng đã đủ lượt trong giờ → vòng cào tự động nên chờ. */
+    public boolean scanNicksSpent() {
+        List<String> list = usableScanCookies();
+        return !list.isEmpty() && list.stream().allMatch(this::isSpent);
+    }
+
+    private boolean isSpent(String cookie) {
+        return nickLimits.spent(com.autopost.saas.service.SocialAccountService.extractCUser(cookie), System.currentTimeMillis());
+    }
+
+    /** Còn lượt trước, vào được link này, đang rảnh, rồi tới nick người dùng ưu tiên để cào; còn lại xoay vòng. */
     private List<String> pickScanCookies(Object url) {
         List<String> list = usableScanCookies();
         if (list.size() > 1) java.util.Collections.rotate(list, -Math.floorMod(scanCookieCursor.getAndIncrement(), list.size()));
         long now = System.currentTimeMillis();
-        list.sort(java.util.Comparator.comparingInt(c -> {
+        java.util.Set<String> preferred = nicksWithRole(SCAN_PREFER);
+        Map<String, Integer> rank = new java.util.HashMap<>();
+        for (String c : list) {
             String cUser = com.autopost.saas.service.SocialAccountService.extractCUser(c);
             Long until = url == null ? null : groupNoAccessUntil.get(accessKey(url, cUser));
-            return (until != null && until > now ? 2 : 0) + (scanCookiesInUse.contains(cUser) ? 1 : 0);
-        }));
+            rank.put(c, (isSpent(c) ? 8 : 0) + (until != null && until > now ? 4 : 0)
+                    + (scanCookiesInUse.contains(cUser) ? 2 : 0) + (preferred.contains(cUser) ? 0 : 1));
+        }
+        list.sort(java.util.Comparator.comparingInt(rank::get));
         return list;
+    }
+
+    private static final String SCAN_PREFER = com.autopost.saas.service.SocialAccountService.SCAN_PREFER;
+    private static final String SCAN_NEVER = com.autopost.saas.service.SocialAccountService.SCAN_NEVER;
+
+    /** Vai trò cào đặt ở một kết nối thì áp dụng cho cả nick (kết nối thêm sau cũng theo). */
+    private java.util.Set<String> nicksWithRole(String role) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        socialAccountRepository.findAll().stream().filter(a -> role.equals(a.getScanRole())).forEach(a -> {
+            String cUser = com.autopost.saas.service.SocialAccountService.extractCUser(a.getAccessToken());
+            if (cUser != null) out.add(cUser);
+        });
+        return out;
     }
 
     private List<String> usableScanCookies() {
         Map<String, String> byCUser = new java.util.LinkedHashMap<>();
         try {
+            java.util.Set<String> never = nicksWithRole(SCAN_NEVER);
             socialAccountRepository.findAll().stream()
                     .filter(a -> "OK".equalsIgnoreCase(a.getTokenStatus()) && !Boolean.TRUE.equals(a.getPaused()))
                     .filter(a -> a.getPlatform() == null || a.getPlatform().toUpperCase().startsWith("FACEBOOK"))
@@ -569,7 +620,7 @@ public class VideoToolController {
                     .forEach(a -> {
                         String c = a.getAccessToken();
                         String cUser = com.autopost.saas.service.SocialAccountService.extractCUser(c);
-                        if (cUser == null || !c.contains("xs=")) return;
+                        if (cUser == null || !c.contains("xs=") || never.contains(cUser)) return;
                         if (isCoolingDown(c)) return;
                         byCUser.putIfAbsent(cUser, c);
                     });
@@ -613,16 +664,26 @@ public class VideoToolController {
                 }
             }
 
+            // Lượt cào tự động (không phải người dùng bấm) phải giữ trần lượt mở mỗi giờ của từng nick
+            boolean background = Boolean.TRUE.equals(reqBody.remove("background"));
             // Tự chọn cookie (khi không truyền / cookie truyền vào đã hết hạn) — có thể thử lần lượt vài via
             List<String> fallbackCookies = java.util.Collections.emptyList();
             if (cookieString == null || cookieString.isBlank() || isProvidedCookieExpired) {
                 fallbackCookies = pickScanCookies(reqBody.get("groupUrl"));
+                if (background && !fallbackCookies.isEmpty()) {
+                    fallbackCookies = fallbackCookies.stream().filter(c -> !isSpent(c)).toList();
+                    if (fallbackCookies.isEmpty()) {
+                        return ResponseEntity.ok(Map.of("success", false, "code", SCAN_NICK_BUSY,
+                                "error", "Các nick đã đủ lượt cào trong giờ này, tự cào lại sau"));
+                    }
+                }
                 if (!fallbackCookies.isEmpty()) {
                     cookieString = fallbackCookies.get(0);
                     reqBody.put("cookieString", cookieString);
                 }
-            } else if (isKeywordSearch(reqBody)) {
-                fallbackCookies = chosenFirst(cookieString, pickScanCookies(null));
+            } else {
+                fallbackCookies = scanCookiesFor(cookieString, reqBody.get("groupUrl"));
+                if (!fallbackCookies.isEmpty()) reqBody.put("cookieString", fallbackCookies.get(0));
             }
 
             // Lấy danh sách URL, ID và trích đoạn nội dung các bài viết đã có trong Lịch Đăng để báo cho Worker cuộn sâu lấy đủ số bài MỚI chưa đăng
@@ -669,9 +730,11 @@ public class VideoToolController {
                 HttpEntity<Map<String, Object>> request = new HttpEntity<>(reqBody, headers);
                 String scanCUser = com.autopost.saas.service.SocialAccountService.extractCUser((String) reqBody.get("cookieString"));
                 boolean marked = scanCUser != null && scanCookiesInUse.add(scanCUser);
+                nickLimits.opened(scanCUser, System.currentTimeMillis());
                 try {
                     Map<String, Object> got = restTemplate.postForObject(
                             workerRouterService.getScrapingWorkerUrl("/api/hunt-facebook-group"), request, Map.class);
+                    nickLimits.worked((String) reqBody.get("cookieString"));
                     int before = itemCount(response), now = itemCount(got);
                     // Giữ kết quả nhiều bài hơn; nick thấy ít hẳn (nhóm chỉ hiện bài xem trước) thì lần sau xếp cuối
                     boolean firstWasSparse = response != null && now > Math.max(SPARSE_ITEMS, before);
@@ -697,8 +760,8 @@ public class VideoToolController {
                         continue;
                     }
                     if (!cookieDead || fallbackCookies.isEmpty()) throw hse;
-                    coolDownScanCookie((String) reqBody.get("cookieString"));
-                    log.warn("Cookie quét c_user={} đã chết khi cào — tạm bỏ qua cookie này 1h{}", scanCUser, attempt + 1 < attempts ? ", thử via khác" : "");
+                    long restHours = coolDownScanCookie((String) reqBody.get("cookieString"));
+                    log.warn("Cookie quét c_user={} đã chết khi cào — tạm bỏ qua cookie này {}h{}", scanCUser, restHours, attempt + 1 < attempts ? ", thử via khác" : "");
                     if (attempt + 1 >= attempts) throw hse;
                 } finally {
                     if (marked) scanCookiesInUse.remove(scanCUser);

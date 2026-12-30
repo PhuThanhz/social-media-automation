@@ -416,6 +416,38 @@ public class SocialAccountService {
      */
     @CacheEvict(value = "socialAccountsByUser", allEntries = true)
     public List<String> setPaused(Long userId, Long accountId, boolean paused, boolean wholeNick) {
+        List<SocialAccount> affected = sameNick(userId, accountId, wholeNick);
+        List<String> names = new java.util.ArrayList<>();
+        for (SocialAccount acc : affected) {
+            acc.setPaused(paused ? Boolean.TRUE : null);
+            repository.save(acc);
+            names.add(acc.getPageName() != null ? acc.getPageName() : String.valueOf(acc.getId()));
+        }
+        log.info("{} {} kết nối: {}", paused ? "⏸️ Tạm dừng" : "▶️ Tiếp tục", names.size(), names);
+        return names;
+    }
+
+    public static final String SCAN_PREFER = "PREFER";
+    public static final String SCAN_NEVER = "NEVER";
+
+    /** Nick này có dùng để cào bài không: PREFER | NEVER | null (tự động). Áp dụng cho mọi kết nối cùng nick. */
+    @CacheEvict(value = "socialAccountsByUser", allEntries = true)
+    public List<String> setScanRole(Long userId, Long accountId, String role) {
+        if (role != null && !SCAN_PREFER.equals(role) && !SCAN_NEVER.equals(role)) {
+            throw new IllegalArgumentException("Vai trò cào không hợp lệ: " + role);
+        }
+        List<String> names = new java.util.ArrayList<>();
+        for (SocialAccount acc : sameNick(userId, accountId, true)) {
+            acc.setScanRole(role);
+            repository.save(acc);
+            names.add(acc.getPageName() != null ? acc.getPageName() : String.valueOf(acc.getId()));
+        }
+        log.info("Vai trò cào {} cho {} kết nối: {}", role == null ? "tự động" : role, names.size(), names);
+        return names;
+    }
+
+    /** Kết nối này, hoặc mọi kết nối của user dùng chung c_user với nó. */
+    private List<SocialAccount> sameNick(Long userId, Long accountId, boolean wholeNick) {
         SocialAccount target = repository.findById(accountId).orElseThrow(() -> new IllegalArgumentException("Không tìm thấy kết nối " + accountId));
         if (target.getUser() == null || !target.getUser().getId().equals(userId)) {
             throw new IllegalArgumentException("Kết nối " + accountId + " không thuộc tài khoản này");
@@ -432,14 +464,7 @@ public class SocialAccountService {
                 }
             }
         }
-        List<String> names = new java.util.ArrayList<>();
-        for (SocialAccount acc : affected) {
-            acc.setPaused(paused ? Boolean.TRUE : null);
-            repository.save(acc);
-            names.add(acc.getPageName() != null ? acc.getPageName() : String.valueOf(acc.getId()));
-        }
-        log.info("{} {} kết nối: {}", paused ? "⏸️ Tạm dừng" : "▶️ Tiếp tục", names.size(), names);
-        return names;
+        return affected;
     }
 
     @CacheEvict(value = "socialAccountsByUser", allEntries = true)

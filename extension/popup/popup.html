@@ -65,12 +65,12 @@
           <div class="block">
             <div class="block-head">
               <span class="label-strong">Cào tự động</span>
-              <span class="muted small">Tự cuộn trang và chọn bài</span>
+              <span class="muted small">Tự cuộn tới khi đủ số bài</span>
             </div>
             <div class="grid3">
               <label class="field">
-                <span>Số lần cuộn</span>
-                <input type="number" id="scrape-scrolls" min="0" max="50" value="5">
+                <span>Số bài cần lấy</span>
+                <input type="number" id="scrape-limit" min="1" max="300" value="20">
               </label>
               <label class="field">
                 <span>Like tối thiểu</span>
@@ -190,7 +190,7 @@
         <div class="block">
           <div class="block-head">
             <span class="label-strong">Cào lần lượt</span>
-            <span class="muted small">Dùng số lần cuộn và bộ lọc ở tab Lấy bài</span>
+            <span class="muted small">Mỗi nguồn lấy đủ số bài và theo bộ lọc ở tab Lấy bài</span>
           </div>
           <button class="btn btn-primary btn-block" id="harvest-start">Cào tất cả nguồn đang bật</button>
           <button class="btn btn-danger btn-block hidden" id="harvest-stop">Dừng</button>

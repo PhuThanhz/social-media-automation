@@ -357,7 +357,7 @@ async function runHarvest(opts) {
       await tabMessage(tabId, { action: 'TZP_SCRAPE', ...opts });
       const started = Date.now();
       let state = null;
-      while (!harvest.stop && Date.now() - started < 6 * 60 * 1000) {
+      while (!harvest.stop && Date.now() - started < 15 * 60 * 1000) {
         await sleepMs(1500);
         const r = await tabMessage(tabId, { action: 'TZP_STATE' });
         state = r && r.state;

@@ -44,7 +44,7 @@ public class ViralInboxItem {
 
     @Builder.Default
     @Column(nullable = false, length = 20)
-    private String status = "NEW"; // NEW | QUEUED | DISMISSED
+    private String status = "NEW"; // NEW | QUEUED | DISMISSED | EXPIRED (quá cũ, tự ẩn)
 
     @CreationTimestamp
     @Column(name = "found_at", updatable = false)

@@ -1313,8 +1313,11 @@
     return Math.round(v);
   }
 
-  // job: { running, step, total, added, skipped, failed, stop }
-  let job = { running: false, step: 0, total: 0, added: 0, skipped: 0, failed: 0, stop: false };
+  // job: { running, total: số bài cần lấy, added, skipped, failed, stop, ended: trang hết bài trước khi đủ }
+  let job = { running: false, total: 0, added: 0, skipped: 0, failed: 0, stop: false, ended: false };
+  const MAX_POSTS = 300;
+  /** Ở cuối trang ngần này lượt mà không có bài mới thì coi như hết bài. */
+  const END_ROUNDS = 5;
 
   function passFilters(item, f) {
     const lowLikes = f.minLikes > 0 && item.likes !== '' && parseCount(item.likes) < f.minLikes;
@@ -1330,14 +1333,16 @@
     return null;
   }
 
-  async function scrape({ scrolls = 5, minLikes = 0, minReplies = 0, skipSeen = true, mediaOnly = false, maxAgeHours = 0, minPerHour = 0, excludeWords = '' } = {}) {
+  /** Cuộn từ đầu trang tới khi lấy đủ `limit` bài mới (bài bị lọc và bài đã chọn sẵn không tính). */
+  async function scrape({ limit = 20, minLikes = 0, minReplies = 0, skipSeen = true, mediaOnly = false, maxAgeHours = 0, minPerHour = 0, excludeWords = '' } = {}) {
     const f = {
       minLikes, minReplies, skipSeen, mediaOnly, maxAgeHours, minPerHour,
       excludeWords: String(excludeWords || '').split(/[,\n]/).map((w) => w.trim().toLowerCase()).filter(Boolean),
     };
     if (job.running) return job;
     if (!modeOn) setMode(true);
-    job = { running: true, step: 0, total: scrolls, added: 0, skipped: 0, failed: 0, stop: false };
+    job = { running: true, total: limit, added: 0, skipped: 0, failed: 0, stop: false, ended: false };
+    const enough = () => job.stop || job.added >= limit;
     if (stopBtn) stopBtn.style.display = '';
     // Bài chưa lấy được link (Facebook chưa tải xong khung bài) được thử lại tối đa MAX_TRY lần ở các lượt
     // sau, chờ lâu hơn — chỉ khi bài còn gần màn hình. KHÔNG cuộn ngược về bài lỗi: khung không phải bài
@@ -1361,7 +1366,7 @@
         return true;
       });
       for (const box of boxes) {
-        if (job.stop) return;
+        if (enough()) return;
         const attempt = (box.__tzpTry || 0) + 1;
         box.__tzpTry = attempt;
         const item = await resolveBox(box);
@@ -1390,29 +1395,37 @@
         window.scrollTo(0, 0);
         await sleep(1200);
       }
-      for (let i = 0; i <= scrolls && !job.stop; i++) {
-        job.step = i;
-        setStatus(`Đang cào: lượt cuộn ${i}/${scrolls}, thêm ${job.added} bài…`);
+      // Lọc quá chặt thì có thể không bao giờ đủ bài → chặn số lượt cuộn
+      const maxRounds = Math.max(60, limit * 4);
+      let idle = 0;
+      let height = 0;
+      for (let i = 0; i < maxRounds && !enough(); i++) {
+        setStatus(`Đang cào: ${job.added}/${limit} bài${job.skipped ? `, bỏ ${job.skipped} bài bị lọc` : ''}…`);
         await pick();
-        if (i === scrolls || job.stop) break;
+        if (enough()) break;
+        const h = document.documentElement.scrollHeight;
+        const atEnd = window.scrollY + window.innerHeight >= h - 80;
+        idle = atEnd && h <= height ? idle + 1 : 0;
+        height = h;
+        if (idle >= END_ROUNDS) { job.ended = true; break; }
         window.scrollBy(0, Math.round(window.innerHeight * 0.9));
         await sleep(1400);
       }
       // Vét lại bài còn đang chờ thử lại (lỗi ở lượt cuối)
-      for (let k = 0; k < MAX_TRY - 1 && !job.stop; k++) {
+      for (let k = 0; k < MAX_TRY - 1 && !enough(); k++) {
         const pending = allBoxes().some((b) => !b.dataset.tzpSeen && b.__tzpTry && !(b.dataset.key && selected.has(b.dataset.key)));
         if (!pending) break;
         setStatus(`Đang thử lại bài chưa lấy được link, thêm ${job.added} bài…`);
         await pick();
       }
-      job.failed += allBoxes().filter((b) => !b.dataset.tzpSeen && b.__tzpTry && !(b.dataset.key && selected.has(b.dataset.key))).length;
+      if (job.added < limit) job.failed += allBoxes().filter((b) => !b.dataset.tzpSeen && b.__tzpTry && !(b.dataset.key && selected.has(b.dataset.key))).length;
     } finally {
       job.running = false;
       if (stopBtn) stopBtn.style.display = 'none';
       allBoxes().forEach((b) => { delete b.dataset.tzpSeen; delete b.__tzpTry; b.classList.remove('skip'); });
       paintAll();
       const extra = [job.skipped && `${job.skipped} bài bị lọc`, job.failed && `${job.failed} bài không lấy được link`].filter(Boolean).join(', ');
-      setStatus(`${job.stop ? 'Đã dừng' : 'Cào xong'}: thêm ${job.added} bài${extra ? ' (' + extra + ')' : ''}.`, 'ok');
+      setStatus(`${job.stop ? 'Đã dừng' : 'Cào xong'}: thêm ${job.added}/${limit} bài${job.ended ? ', trang không còn bài' : ''}${extra ? ' (' + extra + ')' : ''}.`, 'ok');
     }
     return job;
   }
@@ -1423,7 +1436,7 @@
       modeOn,
       loaded: allBoxes().length || adapter.findPosts().length,
       items: selectedList(),
-      job: { running: job.running, step: job.step, total: job.total, added: job.added, skipped: job.skipped, failed: job.failed },
+      job: { running: job.running, total: job.total, added: job.added, skipped: job.skipped, failed: job.failed, ended: job.ended },
     };
   }
 
@@ -1449,7 +1462,7 @@
           case 'TZP_CSV': doCsv(); break;
           case 'TZP_SCRAPE':
             scrape({
-              scrolls: Math.max(0, Math.min(50, msg.scrolls | 0)),
+              limit: Math.max(1, Math.min(MAX_POSTS, (msg.limit | 0) || 20)),
               minLikes: msg.minLikes | 0,
               minReplies: msg.minReplies | 0,
               skipSeen: msg.skipSeen !== false,

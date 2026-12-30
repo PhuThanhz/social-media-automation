@@ -31,6 +31,7 @@ public class ViralSourceController {
     private final RssFeedService rssFeedService;
     private final com.autopost.saas.service.GoogleTrendsService googleTrendsService;
     private final com.autopost.saas.service.GeminiService geminiService;
+    private final com.autopost.saas.service.telegram.ThreadsMediaFetcher threadsMediaFetcher;
 
     /** "Đang hot trên Google" — từ khoá người Việt đang tìm nhiều nhất + bài báo đi kèm + nhãn Mới nổi / Đang lên. */
     @GetMapping("/google-trends")
@@ -45,6 +46,7 @@ public class ViralSourceController {
     private final com.autopost.saas.repository.FacebookPageAccessRepository pageAccessRepository;
     private final com.autopost.saas.service.InboxLiteCache inboxLiteCache;
     private final com.autopost.saas.service.TelegramInboxService telegramInboxService;
+    private final com.autopost.saas.repository.ContentLaneRepository laneRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @GetMapping
@@ -68,7 +70,8 @@ public class ViralSourceController {
         if ("THREADS".equals(type0)) {
             String raw = str(body.get("url")) != null ? str(body.get("url")) : str(body.get("keyword"));
             if (raw == null) return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Thiếu tài khoản hoặc từ khoá Threads"));
-            String t = raw.trim().replaceAll("(?i)threads\\.com", "threads.net");
+            // Link tìm kiếm (từ ô dán nguồn) → lấy lại từ khoá, không mã hoá link thêm lần nữa
+            String t = str(body.get("keyword")) != null && raw.contains("/search?") ? str(body.get("keyword")).toLowerCase(Locale.ROOT) : raw.trim().replaceAll("(?i)threads\\.com", "threads.net");
             String user = null;
             java.util.regex.Matcher um = java.util.regex.Pattern.compile("(?:threads\\.net/)?@([A-Za-z0-9._]{1,40})").matcher(t);
             if (um.find()) user = um.group(1);
@@ -124,11 +127,11 @@ public class ViralSourceController {
         return ResponseEntity.ok(upsertOne(body, url));
     }
 
-    private static final int MAX_CONTINUOUS_LINKS = 50;
+    private static final int MAX_CONTINUOUS_LINKS = 200;
 
     /**
      * "Nguồn cào liên tục": dán nhiều link một lần. Tự nhận loại nguồn; nguồn đã có thì chỉ bật cào liên tục
-     * (giữ nguyên tên + tuyến). Trả kết quả từng link để người dùng biết link nào hỏng và vì sao.
+     * (giữ nguyên tên + tuyến). Dòng dạng "link | tên tuyến" thì xếp vào đúng tuyến đó, kể cả nguồn đã có. Trả kết quả từng link để người dùng biết link nào hỏng và vì sao.
      */
     @PostMapping("/continuous")
     public ResponseEntity<?> addContinuous(@RequestBody Map<String, Object> body) {
@@ -139,11 +142,24 @@ public class ViralSourceController {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Mỗi lần thêm tối đa " + MAX_CONTINUOUS_LINKS + " link"));
         Long laneId = toLong(body.get("laneId"));
         List<Map<String, Object>> results = new ArrayList<>();
-        for (String link : links) {
+        List<ViralSource> all = new ArrayList<>(sourceRepository.findAll());
+        Map<String, Long> laneByName = new HashMap<>();
+        if (links.stream().anyMatch(l -> l.contains("|"))) {
+            laneRepository.findAll().forEach(l -> laneByName.putIfAbsent(nameKey(l.getName()), l.getId()));
+        }
+        for (String line : links) {
             Map<String, Object> r = new LinkedHashMap<>();
-            r.put("url", link);
+            r.put("url", line);
             try {
-                addContinuousOne(link, laneId, r);
+                int bar = line.indexOf('|');
+                String laneName = bar < 0 ? "" : line.substring(bar + 1).trim();
+                Long named = laneName.isEmpty() ? null : laneByName.get(nameKey(laneName));
+                if (!laneName.isEmpty() && named == null) {
+                    r.put("status", "ERROR");
+                    r.put("error", "Không có tuyến tên \"" + laneName + "\"");
+                } else {
+                    addContinuousOne(bar < 0 ? line : line.substring(0, bar).trim(), named != null ? named : laneId, named != null, all, r);
+                }
             } catch (Exception e) {
                 log.warn("Thêm nguồn cào liên tục lỗi: {}", e.getMessage());
                 r.put("status", "ERROR");
@@ -154,7 +170,12 @@ public class ViralSourceController {
         return ResponseEntity.ok(Map.of("success", true, "results", results));
     }
 
-    private void addContinuousOne(String link, Long laneId, Map<String, Object> r) {
+    private static String nameKey(String name) {
+        return name == null ? "" : java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC).trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    }
+
+    /** all: mọi nguồn đang có, đọc một lần cho cả loạt; nguồn vừa thêm được bổ sung vào đây. */
+    private void addContinuousOne(String link, Long laneId, boolean moveLane, List<ViralSource> all, Map<String, Object> r) {
         Map<String, Object> req = continuousRequest(link);
         if (req.get("error") != null) {
             r.put("status", "ERROR");
@@ -162,7 +183,6 @@ public class ViralSourceController {
             return;
         }
         String url = req.get("url").toString();
-        List<ViralSource> all = sourceRepository.findAll();
         ViralSource saved = null;
         if (com.autopost.saas.service.TelegramInboxService.kindOf(url).equals("FACEBOOK")) {
             // Cùng group nhưng link khác đuôi "/" hoặc tham số chia sẻ → coi là một nguồn
@@ -184,7 +204,9 @@ public class ViralSourceController {
             existed = oldNames.containsKey(s.getId());
             if (existed) saved.setName(oldNames.get(s.getId()));
             else if (laneId != null) saved.setLaneId(laneId);
+            if (!existed) all.add(saved);
         }
+        if (moveLane) saved.setLaneId(laneId);
         r.put("status", !existed ? "ADDED" : Boolean.TRUE.equals(saved.getContinuous()) ? "ALREADY" : "ENABLED");
         saved.setContinuous(true);
         r.put("source", sourceRepository.save(saved));
@@ -201,7 +223,17 @@ public class ViralSourceController {
             req.put("type", "REDDIT");
             return req;
         }
-        if (!u.matches("(?i)^https?://.*")) return Map.of("error", "Không phải link");
+        if (u.matches("@[A-Za-z0-9._]{1,40}")) u = "https://www.threads.net/" + u;
+        if (!u.matches("(?i)^https?://.*")) {
+            // Không phải link → từ khoá tìm trên Threads. Có "/" hay "://" là link gõ sai, đừng biến thành từ khoá
+            String kw = u.replaceAll("\\s+", " ");
+            if (kw.contains("/") || kw.length() < 2 || kw.length() > 60) return Map.of("error", "Không phải link, cũng không phải từ khoá (2 đến 60 chữ)");
+            req.put("type", "THREADS");
+            req.put("keyword", kw);
+            req.put("name", "Threads: " + kw);
+            req.put("url", "https://www.threads.net/search?q=" + java.net.URLEncoder.encode(kw.toLowerCase(Locale.ROOT), java.nio.charset.StandardCharsets.UTF_8) + "&serp_type=default");
+            return req;
+        }
         String host = com.autopost.saas.service.TelegramInboxService.kindOf(u);
         if ("FACEBOOK".equals(host)) {
             if (u.matches("(?i).*/share/.*"))
@@ -382,6 +414,7 @@ public class ViralSourceController {
             if (body.get("intervalHours") != null) hours = Integer.parseInt(body.get("intervalHours").toString());
         } catch (NumberFormatException ignored) {}
         scanService.updateSettings(enabled, hours);
+        if (body.get("machineEnabled") != null) scanService.updateMachineEnabled(Boolean.parseBoolean(body.get("machineEnabled").toString()));
         if (body.get("targetParallel") != null) {
             try {
                 scanService.updateTargetParallel(Integer.parseInt(body.get("targetParallel").toString()));
@@ -398,7 +431,8 @@ public class ViralSourceController {
     /** Quét ngay mọi fanpage/group mục tiêu (luồng riêng, không chờ lượt tuyến). */
     @PostMapping("/scan-targets-now")
     public ResponseEntity<?> scanTargetsNow() {
-        boolean started = scanService.startTargetScan("bấm tay");
+        boolean keywords = scanService.startKeywordsNow();
+        boolean started = scanService.startTargetScan("bấm tay") || keywords;
         Map<String, Object> status = new LinkedHashMap<>(scanService.getStatus());
         status.put("started", started);
         return ResponseEntity.ok(status);
@@ -459,6 +493,24 @@ public class ViralSourceController {
     /** Các trường lấy từ cột DB (không cache, đổi được: trạng thái, tuyến của nguồn…). */
     private static final List<String> DYNAMIC_KEYS = List.of("inboxId", "status", "sourceGroup", "foundAt", "sourceId", "laneId");
 
+    /** Vừa mở app: dựng sẵn Hộp bài 7 ngày ở nền, lần mở đầu khỏi chờ đọc lại toàn bộ bài. */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void warmInbox() {
+        Thread t = new Thread(() -> {
+            try {
+                Thread.sleep(3_000);
+                liteInboxJson(7);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception ignored) {
+                // Chỉ là làm nóng trước; hỏng thì lần mở đầu tự dựng như cũ
+            }
+        }, "inbox-warm");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
     /** Bỏ trường giao diện không dùng; toàn văn chỉ gửi độ dài (mở bài mới tải /inbox/{id}/content). */
     private static void toLite(Map<String, Object> m) {
         for (String k : List.of("id", "isAlreadyImported", "isViral", "publishedAt", "viralScore", "status")) m.remove(k);
@@ -470,7 +522,7 @@ public class ViralSourceController {
     }
 
     /**
-     * Hộp bài bản lite, dựng thẳng JSON: chỉ đọc cột nhẹ + độ dài payload; phần payload đã rút gọn lấy từ
+     * Hộp bài bản lite, dựng thẳng JSON: chỉ đọc cột nhẹ; phần payload đã rút gọn lấy từ
      * InboxLiteCache, chỉ bài mới/đổi mới đọc + parse payload (trước đây parse lại ~73MB mỗi lần mở).
      */
     private String liteInboxJson(Integer days) {
@@ -491,7 +543,7 @@ public class ViralSourceController {
         return liteJson(heads);
     }
 
-    /** heads: [id, status, sourceId, sourceName, foundAt, độ dài payload] → mảng JSON bài bản lite. */
+    /** heads: [id, status, sourceId, sourceName, foundAt, lần đổi gần nhất] → mảng JSON bài bản lite. */
     private String liteJson(List<Object[]> heads) {
         if (heads.isEmpty()) return "[]";
         Map<Long, Long> laneBySourceId = new HashMap<>();
@@ -500,13 +552,13 @@ public class ViralSourceController {
             if (src.getLaneId() != null) laneBySourceId.put(src.getId(), src.getLaneId());
             if (src.getName() != null) sourceIdByName.put(src.getName().trim().toLowerCase(), src.getId());
         }
-        Map<Long, Integer> lenById = new HashMap<>();
+        Map<Long, Object> versionById = new HashMap<>();
         List<Long> missing = new ArrayList<>();
         for (Object[] h : heads) {
             Long id = ((Number) h[0]).longValue();
-            int len = h[5] == null ? 0 : ((Number) h[5]).intValue();
-            lenById.put(id, len);
-            if (inboxLiteCache.get(id, len) == null) missing.add(id);
+            Object version = h[5];
+            versionById.put(id, version);
+            if (inboxLiteCache.get(id, version) == null) missing.add(id);
         }
         for (int i = 0; i < missing.size(); i += 500) {
             for (ViralInboxItem it : inboxRepository.findAllById(missing.subList(i, Math.min(missing.size(), i + 500)))) {
@@ -521,7 +573,7 @@ public class ViralSourceController {
                 DYNAMIC_KEYS.forEach(m::remove);
                 try {
                     String json = objectMapper.writeValueAsString(m);
-                    inboxLiteCache.put(it.getId(), lenById.getOrDefault(it.getId(), 0), json.substring(0, json.length() - 1));
+                    inboxLiteCache.put(it.getId(), versionById.get(it.getId()), json.substring(0, json.length() - 1));
                 } catch (Exception ignored) { }
             }
         }
@@ -530,7 +582,7 @@ public class ViralSourceController {
         boolean first = true;
         for (Object[] h : heads) {
             Long id = ((Number) h[0]).longValue();
-            String prefix = inboxLiteCache.get(id, lenById.get(id));
+            String prefix = inboxLiteCache.get(id, versionById.get(id));
             if (prefix == null) continue;
             String sourceName = (String) h[3];
             Long sourceId = h[2] == null ? null : ((Number) h[2]).longValue();
@@ -574,6 +626,17 @@ public class ViralSourceController {
             body.put("content", content);
             return ResponseEntity.ok(body);
         }).orElse(ResponseEntity.notFound().build());
+    }
+
+    /** Link video còn hạn của bài Threads (link lưu lúc cào hết hạn sau vài ngày) → màn duyệt phát được tại chỗ. */
+    @GetMapping("/inbox/{id}/video")
+    public ResponseEntity<?> inboxVideo(@PathVariable Long id) {
+        String url = inboxRepository.findById(id).map(ViralInboxItem::getPostUrl).orElse(null);
+        if (com.autopost.saas.util.ThreadsPostIds.code(url) == null) return ResponseEntity.notFound().build();
+        return threadsMediaFetcher.fetch(url)
+                .flatMap(r -> r.media().stream().filter(m -> m.video()).findFirst())
+                .<ResponseEntity<?>>map(m -> ResponseEntity.ok(Map.of("url", m.url())))
+                .orElse(ResponseEntity.notFound().build());
     }
 
     /**

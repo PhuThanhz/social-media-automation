@@ -52,6 +52,22 @@ public class PostQueueController {
     private final org.springframework.web.client.RestTemplate extractVideoClient =
             com.autopost.saas.util.PooledRestTemplateFactory.create(10000, 180000);
 
+    /** Bài lấy từ Hộp bài đã thật sự vào hàng đợi → ẩn khỏi hộp. Lỗi ở đây không được làm hỏng việc lên lịch. */
+    private void markInboxUsed(List<String> urls) {
+        try {
+            java.util.Set<String> variants = new java.util.HashSet<>();
+            for (String u : urls) {
+                variants.add(u);
+                variants.add(u.replaceAll("(?i)threads\\.com/", "threads.net/").replaceAll("[?#].*$", ""));
+            }
+            List<com.autopost.saas.entity.ViralInboxItem> used = viralInboxItemRepository.findByStatusAndPostUrlIn("NEW", variants);
+            used.forEach(i -> i.setStatus("QUEUED"));
+            viralInboxItemRepository.saveAll(used);
+        } catch (Exception e) {
+            log.warn("Không đánh dấu được bài đã dùng trong Hộp bài: {}", e.getMessage());
+        }
+    }
+
     private User resolveUser(Authentication authentication) {
         if (authentication != null && authentication.getName() != null) {
             return userRepository.findByEmail(authentication.getName())
@@ -817,6 +833,7 @@ public class PostQueueController {
             List<PostQueue> saved = postQueueRepository.saveAll(manualPostsToSave);
             allCreated.addAll(saved);
         }
+        if (!allCreated.isEmpty()) markInboxUsed(urls);
 
         if (publishNow && !allCreated.isEmpty()) {
             boolean anyFailed = false;

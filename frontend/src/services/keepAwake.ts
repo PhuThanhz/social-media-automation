@@ -20,7 +20,7 @@ export async function syncKeepAwakeFromSettings(): Promise<void> {
   if (!isTauri()) return;
   try {
     const res = await api.get('/viral-sources/auto-scan');
-    await setKeepAwake(Number(res.data?.targetMinutes) > 0);
+    await setKeepAwake(res.data?.machineEnabled !== false && Number(res.data?.targetMinutes) > 0);
   } catch {
     // backend chưa sẵn sàng — lần mở trang Hộp bài sẽ đồng bộ lại
   }

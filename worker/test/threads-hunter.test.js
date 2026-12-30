@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { collectSearchPosts, shorterKeywords, rankSearchPosts } = require('../threads-hunter');
+const { collectSearchPosts, shorterKeywords, rankSearchPosts, keywordFromSearchUrl, huntThreads } = require('../threads-hunter');
 
 const post = (code, extra = {}) => ({ code, user: { username: 'thu' }, like_count: 5, taken_at: 1797900000, caption: { text: 'bài ' + code }, text_post_app_info: { direct_reply_count: 2, repost_count: 1 }, ...extra });
 
@@ -13,6 +13,7 @@ test('chỉ lấy bài gốc của chuỗi, đọc đủ ảnh/video/số liệu
   const it = map.get('A');
   assert.deepStrictEqual(it.mediaUrls, ['x1', 'x2']);
   assert.strictEqual(it.mediaType, 'VIDEO');
+  assert.strictEqual(it.videoUrl, 'v');
   assert.strictEqual(it.viralScore, 5 + 2 * 2 + 3);
   assert.strictEqual(it.url, 'https://www.threads.net/@thu/post/A');
 });
@@ -33,4 +34,16 @@ test('bỏ bài quá cũ, bài đúng cụm từ khoá lên trước bài nhiề
     mk('dung', 'Giá vàng hôm nay tăng', 10, '2026-12-20T00:00:00Z'),
   ], 'giá vàng hôm nay', now);
   assert.deepStrictEqual(out.map((x) => x.id), ['dung', 'gan']);
+});
+
+test('link tìm kiếm Threads ra từ khoá', () => {
+  assert.strictEqual(keywordFromSearchUrl('https://www.threads.net/search?q=m%C3%A8o+con&serp_type=default'), 'mèo con');
+  assert.strictEqual(keywordFromSearchUrl('https://www.threads.net/@meo'), '');
+});
+
+test('nguồn từ khoá đi đường đọc nhanh; fastOnly lỗi thì không mở trình duyệt', async (t) => {
+  t.mock.method(global, 'fetch', async () => ({ ok: false, status: 429 }));
+  const r = await huntThreads({ targetUrl: 'https://www.threads.net/search?q=meo', fastOnly: true });
+  assert.strictEqual(r.success, false);
+  assert.match(r.error, /429/);
 });

@@ -66,4 +66,14 @@ class ScanBackoffTest {
         assertThat(ScanBackoff.isPermanentMessage("Báo trả lỗi HTTP 502")).isFalse();
         assertThat(ScanBackoff.isPermanentMessage(null)).isFalse();
     }
+
+    @Test
+    void longQuietTargetIsReadEveryTwoHours() {
+        for (int i = 0; i < 7; i++) b.ok(1L, 0, 0);
+        assertThat(b.targetDelayMs(1L, 15)).isEqualTo(60 * M);
+        b.ok(1L, 0, 0);
+        assertThat(b.targetDelayMs(1L, 15)).isEqualTo(120 * M);
+        b.ok(1L, 1, 0);
+        assertThat(b.targetDelayMs(1L, 15)).isEqualTo(15 * M);
+    }
 }

@@ -85,6 +85,8 @@ export interface SocialAccount {
   userAgent?: string;
   postingIdentityAccountId?: number;
   paused?: boolean | null;
+  /** PREFER = ưu tiên dùng để cào, NEVER = không dùng để cào, trống = tự động */
+  scanRole?: 'PREFER' | 'NEVER' | null;
   graphPosting?: boolean | null;
   graphPageId?: string | null;
 }
@@ -476,6 +478,19 @@ const Connections = () => {
     },
     onError: (err: any) => {
       message.error(err?.response?.data?.message || 'Không đổi được trạng thái nick');
+    },
+  });
+
+  // Nick này có dùng để cào bài không (áp dụng cho mọi kết nối cùng nick)
+  const scanRoleMutation = useMutation({
+    mutationFn: async ({ id, role }: { id: number; role: 'PREFER' | 'NEVER' | null }) =>
+      (await api.put(`/connections/${id}/scan-role`, { role })).data as { role: string | null },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['socialAccounts'] });
+      message.success(data.role === 'PREFER' ? 'Nick này được ưu tiên để cào bài' : data.role === 'NEVER' ? 'Nick này sẽ không dùng để cào bài' : 'Để app tự chọn nick cào');
+    },
+    onError: (err: any) => {
+      message.error(err?.response?.data?.message || 'Không đổi được vai trò cào của nick');
     },
   });
 
@@ -1035,6 +1050,16 @@ const Connections = () => {
                         { key: 'add', icon: <EditOutlined />, label: 'Nhập Page thủ công' },
                         { key: 'check', icon: <SafetyCertificateOutlined />, label: 'Kiểm tra cookie ngay' },
                         { key: 'config', icon: <SettingOutlined />, label: 'Cấu hình Via' },
+                        {
+                          key: 'scanRole',
+                          icon: <SearchOutlined />,
+                          label: 'Dùng để cào bài',
+                          children: [
+                            { key: 'scanRole:auto', label: 'Tự động', disabled: !selectedVia.viaAccount.scanRole },
+                            { key: 'scanRole:PREFER', label: 'Ưu tiên cào', disabled: selectedVia.viaAccount.scanRole === 'PREFER' },
+                            { key: 'scanRole:NEVER', label: 'Không dùng để cào', disabled: selectedVia.viaAccount.scanRole === 'NEVER' },
+                          ],
+                        },
                         { type: 'divider' as const },
                         { key: 'delete', icon: <DeleteOutlined />, label: 'Xóa Via', danger: true },
                       ],
@@ -1045,6 +1070,10 @@ const Connections = () => {
                         else if (key === 'check') checkHealthMutation.mutate(via.id);
                         else if (key === 'config') openConfigDrawer(via);
                         else if (key === 'delete') confirmDelete(via, true);
+                        else if (key.startsWith('scanRole:')) {
+                          const role = key.slice(9);
+                          scanRoleMutation.mutate({ id: via.id, role: role === 'PREFER' || role === 'NEVER' ? role : null });
+                        }
                         else if (key === 'add') {
                           form.setFieldsValue({
                             platform: 'FACEBOOK_PAGE',

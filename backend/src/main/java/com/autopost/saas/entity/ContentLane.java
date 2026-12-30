@@ -53,6 +53,18 @@ public class ContentLane {
     @Column(name = "auto_scan", nullable = false)
     private Boolean autoScan = true;
 
+    /** Loại bài của tuyến khi duyệt và khi tìm theo từ khoá Threads: null = mọi bài, MEDIA = có ảnh/video, VIDEO = chỉ video. */
+    @Column(name = "review_media", length = 10)
+    private String reviewMedia;
+
+    /** Từ khoá Threads: bỏ bài ít lượt thích hơn mức này (null = mặc định). */
+    @Column(name = "keyword_min_likes")
+    private Integer keywordMinLikes;
+
+    /** Số bài tối đa của tuyến trong một lượt duyệt (null = mặc định). */
+    @Column(name = "review_limit")
+    private Integer reviewLimit;
+
     @Column(name = "last_scan_at")
     private LocalDateTime lastScanAt;
 

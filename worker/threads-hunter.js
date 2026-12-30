@@ -69,12 +69,30 @@ function collectSearchPosts(root, map) {
   }
 }
 
+/** Threads xếp bản nét nhất ở type nhỏ nhất (101 → 102 → 103). */
+function bestVideo(m) {
+  const list = (Array.isArray(m.video_versions) ? m.video_versions : []).filter((v) => v && v.url);
+  return list.sort((a, b) => (a.type ?? 999) - (b.type ?? 999))[0]?.url || '';
+}
+
+/** Link trang tìm kiếm Threads → từ khoá; link khác → ''. */
+function keywordFromSearchUrl(url) {
+  try {
+    const u = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`);
+    if (!/(^|\.)threads\.(net|com)$/i.test(u.hostname) || !/^\/search\/?$/i.test(u.pathname)) return '';
+    return (u.searchParams.get('q') || '').trim();
+  } catch (_) {
+    return '';
+  }
+}
+
 function toSearchItem(post) {
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   const info = post.text_post_app_info || {};
   const parts = Array.isArray(post.carousel_media) && post.carousel_media.length ? post.carousel_media : [post];
   const mediaUrls = [...new Set(parts.map((m) => m.image_versions2?.candidates?.[0]?.url).filter(Boolean))];
   const hasVideo = parts.some((m) => Array.isArray(m.video_versions) && m.video_versions.length > 0);
+  const videoUrl = parts.map(bestVideo).find(Boolean) || '';
   const reactions = num(post.like_count);
   const comments = num(info.direct_reply_count);
   const shares = num(info.repost_count) + num(info.quote_count) + num(info.reshare_count);
@@ -87,6 +105,7 @@ function toSearchItem(post) {
     caption: post.caption?.text || '',
     mediaUrls,
     hasVideo,
+    ...(videoUrl ? { videoUrl } : {}),
     mediaType: hasVideo ? 'VIDEO' : mediaUrls.length ? 'IMAGE' : 'TEXT',
     mediaCount: mediaUrls.length,
     reactions,
@@ -172,6 +191,7 @@ async function searchThreadsFast(keyword, limit) {
  * @param {string} options.targetUrl - Đường dẫn tuỳ chọn (vd: https://www.threads.net/search?q=... hoặc https://www.threads.net/@username)
  * @param {number} options.limit - Số bài cần lấy (mặc định 20)
  * @param {number} options.minReactions - Ngưỡng tương tác tối thiểu
+ * @param {boolean} options.fastOnly - Chỉ đọc nhanh; lỗi thì trả lỗi chứ không mở trình duyệt (vòng tự động)
  * @param {boolean} options.sortViral - Có sắp xếp theo viralScore giảm dần hay không
  */
 async function huntThreads({
@@ -180,12 +200,14 @@ async function huntThreads({
   limit = 20,
   minReactions = 0,
   sortViral = true,
+  fastOnly = false,
 }) {
   const targetLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 60);
   let searchUrl = '';
 
   const cleanTarget = (targetUrl || '').trim();
-  const cleanKeyword = (keyword || '').trim();
+  const cleanKeyword = (keyword || '').trim() || keywordFromSearchUrl(cleanTarget);
+  const isSearch = cleanKeyword && !cleanKeyword.startsWith('@') && (!cleanTarget || keywordFromSearchUrl(cleanTarget));
 
   if (cleanTarget) {
     searchUrl = cleanTarget.replace(/threads\.com/gi, 'threads.net');
@@ -202,13 +224,14 @@ async function huntThreads({
     searchUrl = 'https://www.threads.net/search?q=review&serp_type=default';
   }
 
-  if (!cleanTarget && cleanKeyword && !cleanKeyword.startsWith('@')) {
+  if (isSearch) {
     const startedAt = Date.now();
     try {
       const items = (await searchThreadsFast(cleanKeyword, targetLimit)).filter((it) => it.reactions >= (Number(minReactions) || 0));
       console.log(`[ThreadsHunter] ⚡ "${cleanKeyword}": ${items.length} bài trong ${Date.now() - startedAt}ms`);
       return { success: true, platform: 'THREADS', keyword: cleanKeyword, targetUrl: searchUrl, items };
     } catch (e) {
+      if (fastOnly) return { success: false, error: e.message, items: [] };
       console.warn(`[ThreadsHunter] ⚡ Đọc nhanh lỗi (${e.message}), chuyển sang trình duyệt`);
     }
   }
@@ -433,4 +456,5 @@ module.exports = {
   collectSearchPosts,
   shorterKeywords,
   rankSearchPosts,
+  keywordFromSearchUrl,
 };

@@ -23,6 +23,10 @@ public interface PostQueueRepository extends JpaRepository<PostQueue, Long> {
     /** Lấy 1000 bài gần nhất để dedup nhanh mà không tải toàn bộ CSDL 10,000+ bài */
     List<PostQueue> findTop1000ByOrderByIdDesc();
 
+    /** [link gốc, trạng thái] của mọi bài lấy từ Threads → nhận ra bài đã dùng dù link threads.net hay threads.com. */
+    @Query("SELECT p.originalUrl, p.status FROM PostQueue p WHERE p.originalUrl LIKE '%threads.%' ORDER BY p.id")
+    List<Object[]> findThreadsLinks();
+
     /** Bản phân trang của findByCampaignId, dùng cho các endpoint/lời gọi mới cần giới hạn kích thước lịch sử trả về. */
     Page<PostQueue> findByCampaignId(Long campaignId, Pageable pageable);
     @Query("SELECT p FROM PostQueue p LEFT JOIN FETCH p.campaign c LEFT JOIN FETCH c.user u WHERE p.status = :status AND p.scheduledAt < :time ORDER BY p.scheduledAt ASC, p.id ASC")

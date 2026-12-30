@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import TrendBadge from '../../components/common/TrendBadge';
-import { computeTrend, type TrendInput } from '../../utils/trendScore';
+import { computeTrend, type Trend, type TrendInput } from '../../utils/trendScore';
+import { pickWorthPosting, sourceBaselines, type HotInfo } from '../../utils/pickScore';
 import { useNavigate } from 'react-router-dom';
 import { Button, Checkbox, Dropdown, Empty, Input, Modal, Popconfirm, Popover, Select, Spin, Switch, Tooltip, message } from 'antd';
 import {
@@ -36,12 +37,14 @@ import { schedulePayload, type ScheduleValue } from '../../components/common/pos
 import { NEWS_AREAS, NEWS_FEEDS, feedName, type NewsArea } from './newsFeeds';
 import { OLD_PROVINCES, PROVINCES, PROVINCE_REGIONS, provinceBodies, provinceKeywordQueries, provinceKeywords, type ProvinceRegion } from './provinceSources';
 import SourceLogo, { sourceKindLabel } from './SourceLogo';
-import ContinuousSources from './ContinuousSources';
+import ContinuousSources, { isKeywordSource, machineOn } from './ContinuousSources';
 import SwipeReview, { type SwipePost } from './SwipeReview';
 import { groupSameTitle, mergeInbox, newestFoundAt, shiftServerTime, type InboxChanges } from './inboxSync';
 import HotNewsView, { type HotEvent } from './HotNewsView';
 import { isTauri } from '../../services/license.service';
 import { setKeepAwake } from '../../services/keepAwake';
+import { stripSourceHashtags } from '../../utils/scrapedCaption';
+import { DEFAULT_REVIEW_LIMIT, buildReviewDeck, type ReviewMedia } from '../../utils/reviewDeck';
 import { getStoredGeminiKeys } from '../../components/modals/AiSettingsModal';
 
 dayjs.extend(relativeTime);
@@ -139,6 +142,9 @@ interface Lane {
   studioChannelName?: string | null;
   scanIntervalHours?: number | null;
   autoScan: boolean;
+  reviewMedia?: ReviewMedia;
+  keywordMinLikes?: number | null;
+  reviewLimit?: number | null;
   lastScanAt?: string | null;
 }
 
@@ -159,6 +165,17 @@ interface AutoScanState {
   targetLastRunAt?: string | null;
   targetCurrentSource?: string | null;
   targetLastDurationSec?: number;
+  targetSecPerSource?: number;
+  targetWaiting?: number;
+  nickOpensPerHour?: number;
+  /** Công tắc của máy này: false = dừng mọi vòng tự lấy bài */
+  machineEnabled?: boolean;
+  keywordRunning?: boolean;
+  peekMinutes?: number;
+  peekIds?: number[];
+  /** Lần gần nhất vòng ngó lấy được bài mới */
+  peekAddedAt?: string | null;
+  keywordPausedUntil?: string | null;
 }
 
 const TARGET_SCAN_OPTIONS = [
@@ -183,11 +200,13 @@ interface StudioChannel {
 }
 
 type MediaFilter = 'ALL' | 'ARTICLE' | 'IMAGE' | 'VIDEO' | 'TEXT';
-type SortBy = 'TRENDING' | 'VIRAL' | 'NEW';
+/** PICK = Đáng đăng: mỗi tuyến một danh sách ngắn kèm lý do. */
+type SortBy = 'PICK' | 'TRENDING' | 'VIRAL' | 'NEW';
 type TimeFilter = 'ALL' | '1' | '3' | '7';
 
 const NO_LANE = 'NONE';
-const PAGE_SIZE = 48;
+/** Mỗi lần bày thêm ngần này thẻ; cuộn gần cuối thì tự bày tiếp */
+const PAGE_SIZE = 24;
 
 type OriginFilter = 'ALL' | 'VN' | 'FOREIGN';
 
@@ -196,8 +215,12 @@ const TOP_OUTLETS = /(vnexpress|tuoitre|thanhnien|dantri|vietnamnet|vov\.vn|nhan
 const TRUST_LABELS: Record<number, string> = { 5: 'Rất tin cậy', 4: 'Tin cậy', 3: 'Bình thường', 2: 'Ít tin cậy', 1: 'Không tin cậy' };
 const TRUST_WEIGHT: Record<number, number> = { 1: 0.4, 2: 0.7, 3: 1, 4: 1.4, 5: 2 };
 /** Nhóm loại nguồn cho danh sách bên trái (thứ tự = thứ tự hiển thị) */
-const SOURCE_GROUP_ORDER = ['Facebook', 'Tin theo từ khoá', 'Báo trong nước', 'Threads', 'TikTok', 'YouTube', 'Instagram', 'Báo nước ngoài', 'Reddit'];
-const sourceGroupOf = (s: { type?: string; url: string; category?: string | null }) => {
+const SOURCE_GROUP_ORDER = ['Facebook', 'Tin theo từ khoá', 'Báo trong nước', 'Page công an, báo tỉnh', 'Threads', 'TikTok', 'YouTube', 'Instagram', 'Báo nước ngoài', 'Reddit'];
+/** Page tỉnh thành có sẵn trong danh mục (tên dạng "FB · Công an An Giang"): gom riêng, khỏi lẫn với page người dùng tự thêm */
+const PROVINCE_FB = /^FB · /;
+const sourceTitle = (name: string) => name.replace(PROVINCE_FB, '');
+const sourceGroupOf = (s: { type?: string; url: string; category?: string | null; name?: string; continuous?: boolean | null }) => {
+  if (!s.continuous && PROVINCE_FB.test(s.name || '')) return 'Page công an, báo tỉnh';
   const kind = sourceKindLabel(s.type, s.url);
   if (kind === 'Tin theo từ khoá' || kind === 'Xu hướng Google') return 'Tin theo từ khoá';
   if (kind === 'Fanpage' || kind === 'Group' || kind === 'Facebook') return 'Facebook';
@@ -274,6 +297,9 @@ const FIRST_DAYS = 1;
 
 const withMedia = (p: InboxPost): InboxPost => ({
   ...p,
+  // Hashtag của kênh nguồn không bày ra, cũng không mang theo khi đăng
+  caption: p.caption && stripSourceHashtags(p.caption),
+  title: p.title && stripSourceHashtags(p.title),
   // Bản gọn (lite) bỏ ảnh bìa khi trùng ảnh đầu → lấy lại từ images
   previewCover: p.previewCover || p.images?.[0] ? mediaUrl(p.previewCover || p.images?.[0]) : undefined,
   images: p.images?.map((u) => mediaUrl(u)),
@@ -288,7 +314,6 @@ const KIND_DOMAIN: Partial<Record<AddKind, string>> = { THREADS: 'threads.net', 
 const ADD_KINDS: { value: AddKind; label: string; placeholder?: string; hint?: string }[] = [
   { value: 'NEWS', label: 'Báo' },
   { value: 'PROVINCE', label: 'Tỉnh thành' },
-  { value: 'NEWS_SEARCH', label: 'Tin theo từ khoá', placeholder: 'VD: Quảng Ninh, giá vàng, bệnh viện Chợ Rẫy', hint: 'Gom tin của mọi báo có nhắc từ khoá (qua Bing News). Miễn phí, hợp cho tin địa phương.' },
   { value: 'THREADS', label: 'Threads', placeholder: '@tentaikhoan, link threads.net/@… hoặc từ khoá', hint: 'Quét bằng worker (không cần nick Threads). Tốn worker hơn báo, nên đặt lịch thưa.' },
   { value: 'YOUTUBE', label: 'YouTube', placeholder: 'Link kênh: youtube.com/@tenkenh', hint: 'Tự lấy tên + ảnh đại diện kênh, video mới vào hộp. Miễn phí.' },
   { value: 'TIKTOK', label: 'TikTok', placeholder: '@tenkenh hoặc link tiktok.com/@…', hint: 'Video mới của kênh (ảnh bìa + caption). Miễn phí, không cần nick.' },
@@ -328,7 +353,95 @@ const whenOf = (p: InboxPost) => {
   return t ? dayjs(t).locale('vi').fromNow() : p.postedTime || '';
 };
 const laneKey = (id?: number | null) => (id ? String(id) : NO_LANE);
-const keywordsOf = (l?: Lane | null) => (l?.keywords || '').split(/\n|,/).map((k) => k.trim()).filter(Boolean);
+/** Bài đã bấm lấy đi đăng: nhớ trên máy 14 ngày để không lấy nhầm lần hai trong lúc chưa lên lịch xong. */
+const TAKEN_KEY = 'viralHub.taken';
+const TAKEN_DAYS = 14;
+const loadTaken = (): Map<number, number> => {
+  try {
+    const rows = JSON.parse(localStorage.getItem(TAKEN_KEY) || '[]') as [number, number][];
+    return new Map(rows.filter(([, at]) => Date.now() - at < TAKEN_DAYS * 86_400_000));
+  } catch {
+    return new Map();
+  }
+};
+const takenText = (at: number) => `Đã lấy ${dayjs(at).format(dayjs(at).isSame(dayjs(), 'day') ? 'HH:mm' : 'DD/MM HH:mm')}`;
+
+interface CardActions { open: (id: number) => void; toggle: (id: number) => void; broken: (url: string) => void }
+
+/** Thẻ bài trong lưới. memo: bấm một thẻ hay gõ tìm thì chỉ thẻ thật sự đổi mới vẽ lại. */
+const PostCard = memo(function PostCard({ p, source, cover, isActive, isChecked, takenAt, reason, byKeyword, dupCount, dupNames, actions }: {
+  p: InboxPost; source?: Source; cover: string; isActive: boolean; isChecked: boolean; takenAt?: number; reason?: string;
+  byKeyword: boolean; dupCount: number; dupNames: string; actions: CardActions;
+}) {
+  return (
+    <article
+      data-id={p.inboxId}
+      className={`ch-card ${isActive ? 'is-active' : ''} ${isChecked ? 'is-checked' : ''} ${takenAt ? 'is-taken' : ''}`}
+      onClick={() => actions.open(p.inboxId)}
+    >
+      <div className="ch-card-media">
+        {cover ? (
+          <img src={cover} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => actions.broken(cover)} />
+        ) : p.fromTelegram && p.fetchState === 'PENDING' ? (
+          <div className="ch-card-text tg-state"><LoadingOutlined /> Đang lấy nội dung…</div>
+        ) : p.fromTelegram && (!p.fetchState || p.fetchState === 'IDLE') && !p.caption ? (
+          <div className="ch-card-text tg-state">Chưa lấy nội dung — chỉ giữ link</div>
+        ) : p.fromTelegram && p.fetchState === 'FAILED' && !p.caption ? (
+          <div className="ch-card-text tg-state is-failed">Chưa lấy được nội dung{p.fetchError ? `: ${p.fetchError}` : ''}</div>
+        ) : (
+          <div className="ch-card-text">{(p.caption || '').slice(0, 160)}</div>
+        )}
+        {p.mediaType === 'VIDEO' && <PlayCircleFilled className="ch-card-play" />}
+        {(p.mediaCount || p.images?.length || 0) > 1 && (
+          <span className="ch-card-count"><PictureOutlined /> {p.mediaCount || p.images?.length}</span>
+        )}
+        {!!takenAt && <span className="ch-card-taken">{takenText(takenAt)}</span>}
+        <Checkbox
+          className="ch-card-check"
+          aria-label="Chọn bài này"
+          checked={isChecked}
+          onClick={(e) => e.stopPropagation()}
+          onChange={() => actions.toggle(p.inboxId)}
+        />
+      </div>
+      <div className="ch-card-body">
+        {KIND_BADGE[p.kind || ''] && !p.reactions ? (
+          <div className="ch-card-stats"><span className="ch-news-badge">{KIND_BADGE[p.kind || '']} · {p.author}</span></div>
+        ) : (
+          <div className="ch-card-stats">
+            <span className="is-like"><HeartFilled /> {fmt(p.reactions)}</span>
+            <span><CommentOutlined /> {fmt(p.comments)}</span>
+            <span><ShareAltOutlined /> {fmt(p.shares)}</span>
+            {!byKeyword && <TrendBadge post={trendInputOf(p)} compact />}
+          </div>
+        )}
+        {p.titleVi ? (
+          <Tooltip title={`Bản gốc: ${headlineOf(p)}`} placement="topLeft">
+            <p className={`ch-card-caption ${p.kind === 'NEWS' ? 'is-news' : ''}`}>
+              <span className="ch-vi-tag">Dịch</span>{p.titleVi}
+            </p>
+          </Tooltip>
+        ) : (
+          <p className={`ch-card-caption ${p.kind === 'NEWS' ? 'is-news' : ''}`}>{p.title || p.caption || (p.fromTelegram && p.fetchState !== 'OK' ? p.url : 'Bài không có chữ')}</p>
+        )}
+        {reason && <p className="ch-card-why">{reason}</p>}
+        <div className="ch-card-src">
+          <span className="ch-card-srcname">
+            <SourceLogo url={source?.url || p.url} type={source?.type} logoUrl={source?.logoUrl} name={source?.name || p.sourceGroup} size={16} />
+            <span>{sourceTitle(source?.name || p.sourceGroup || p.author || '') || 'Không rõ nguồn'}</span>
+          </span>
+          {dupNames && (
+            <Tooltip title={`Cùng tiêu đề: ${dupNames}`}>
+              <span className="ch-card-dups">+{dupCount} bản trùng</span>
+            </Tooltip>
+          )}
+          <span>{whenOf(p)}</span>
+        </div>
+      </div>
+    </article>
+  );
+});
+
 const connValue = (c: Connection) => `${c.platformAccountId}:${c.accountType}:${c.id}`;
 
 /** Phân loại thứ người dùng dán vào ô nhập chung. */
@@ -412,6 +525,8 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
 
   const [laneFilter, setLaneFilter] = useState<string>('ALL');
   const [sourceFilter, setSourceFilter] = useState<number | null>(null);
+  /** Đã tự chuyển sang "Mới" vì chọn một nguồn → bỏ chọn thì trả lại "Đáng đăng" */
+  const autoNew = useRef(false);
   /** Lúc hộp bài được tải lần gần nhất — bấm vào nguồn khi dữ liệu đã cũ thì tự tải lại (nguồn có thể vừa quét xong). */
   const inboxLoadedAt = useRef(0);
   /** Mốc giờ máy chủ của lần đồng bộ gần nhất → lần sau chỉ xin phần thay đổi. null = chưa tải đủ hộp. */
@@ -423,6 +538,8 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   const [loadingMore, setLoadingMore] = useState(false);
 
   const [query, setQuery] = useState('');
+  // Ô tìm hiện chữ ngay, danh sách lọc theo sau → gõ nhanh không khựng
+  const slowQuery = useDeferredValue(query);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
   const [originFilter, setOriginFilter] = useState<OriginFilter>('ALL');
   const [sourceQuery, setSourceQuery] = useState('');
@@ -441,7 +558,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   const [hotEvents, setHotEvents] = useState<HotEvent[]>([]);
   const [hotLoading, setHotLoading] = useState(false);
   const [hotWindow, setHotWindow] = useState(48);
-  const [sortBy, setSortBy] = useState<SortBy>('TRENDING');
+  const [sortBy, setSortBy] = useState<SortBy>('PICK');
   const [minReactions, setMinReactions] = useState(0);
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('7');
   /** Chỉ tải bài 7 ngày; chọn "Cả bài cũ" mới tải hết hộp (14 ngày). */
@@ -450,6 +567,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
 
   const [activeId, setActiveId] = useState<number | null>(null);
   const [checked, setChecked] = useState<Set<number>>(new Set());
+  const [taken, setTaken] = useState(loadTaken);
   const [imgIdx, setImgIdx] = useState(0);
   // Link ảnh FB có hạn dùng — ảnh hỏng thì hiện chữ của bài thay vì ô đen
   const [brokenImg, setBrokenImg] = useState<Set<string>>(new Set());
@@ -709,7 +827,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     const src = p.sourceId ? sourceById.get(p.sourceId) : undefined;
     return { url: src?.url || p.url, type: src?.type, logoUrl: src?.logoUrl, name: src?.name || p.sourceGroup };
   };
-  const srcName = (p: InboxPost) => (p.sourceId ? sourceById.get(p.sourceId)?.name : undefined) || p.sourceGroup || p.author || '';
+  const srcName = (p: InboxPost) => sourceTitle((p.sourceId ? sourceById.get(p.sourceId)?.name : undefined) || p.sourceGroup || p.author || '');
   // Bài lấy tuyến theo nguồn hiện tại (nguồn vừa chuyển tuyến thì bài đi theo ngay, không cần tải lại)
   const laneOfPost = useCallback(
     (p: InboxPost) => {
@@ -729,14 +847,14 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   );
   const trustOfPost = useCallback((p: InboxPost) => trustOfSource(p.sourceId ? sourceById.get(p.sourceId) : undefined), [sourceById]);
   const laneName = (key: string) => (key === NO_LANE ? 'Chưa xếp tuyến' : laneById.get(Number(key))?.name || 'Tuyến đã xoá');
-  const loadHot = useCallback(async () => {
+  const loadHot = useCallback(async (quiet = false) => {
     setHotLoading(true);
     try {
       const res = await api.get('/viral-sources/inbox/hot');
       setHotEvents(Array.isArray(res.data?.events) ? res.data.events : []);
       if (res.data?.windowHours) setHotWindow(res.data.windowHours);
     } catch {
-      message.error('Không tải được tin hot.');
+      if (!quiet) message.error('Không tải được tin hot.');
     } finally {
       setHotLoading(false);
     }
@@ -744,6 +862,14 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   useEffect(() => {
     if (view === 'HOT') loadHot();
   }, [view, loadHot]);
+  // "Đáng đăng" cần biết mỗi tin có mấy nguồn cùng đưa → lấy lại 5 phút một lần khi đang xem
+  const picking = view === 'POSTS' && sortBy === 'PICK';
+  useEffect(() => {
+    if (!picking) return undefined;
+    loadHot(true);
+    const t = window.setInterval(() => loadHot(true), 300_000);
+    return () => window.clearInterval(t);
+  }, [picking, loadHot]);
 
   /* ── Kho link Telegram ── */
   const loadTg = useCallback(async () => {
@@ -1020,6 +1146,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
         // Bỏ nguồn đã có (thêm lại tỉnh cũ chỉ bổ sung nguồn mới trong danh mục)
         const bodies = provinceBodies(p, provWithMerged).filter((b) => {
           const n = String(b.name || (b.type === 'NEWS_SEARCH' && !String(b.keyword).startsWith('site:') ? `Tin: ${b.keyword}` : ''));
+          if (n.startsWith('Tin: ')) return false; // đã bỏ tin theo từ khoá
           return !existingNames.has(n);
         });
         for (const body of bodies) {
@@ -1120,10 +1247,11 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
    * WeakMap theo object bài: bài không đổi thì không tính lại; đổi danh sách nguồn thì làm mới cache.
    */
   const derivedOf = useMemo(() => {
-    const cache = new WeakMap<InboxPost, { foreign: boolean; junk: boolean; found: number; time: number; score: number; trend: number; hay: string }>();
+    const cache = new WeakMap<InboxPost, { foreign: boolean; junk: boolean; found: number; time: number; score: number; trend: number; rise: Trend | null; hay: string }>();
     return (p: InboxPost) => {
       let d = cache.get(p);
       if (!d) {
+        const rise = computeTrend(trendInputOf(p));
         d = {
           foreign: isForeign(p),
           junk: isJunkPost(p),
@@ -1131,7 +1259,8 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
           time: timeOf(p),
           score: (viralOf(p) + 1) * TRUST_WEIGHT[trustOfPost(p)],
           // Đang lên: số liệu đo lúc quét (foundAt); bài thiếu số liệu = -1 → xuống cuối
-          trend: computeTrend(trendInputOf(p))?.score ?? -1,
+          trend: rise?.score ?? -1,
+          rise,
           hay: `${p.titleVi || ''} ${p.caption || ''} ${p.sourceGroup || ''} ${p.author || ''}`.toLowerCase(),
         };
         cache.set(p, d);
@@ -1155,8 +1284,23 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     return c;
   }, [scoped]);
 
-  const { list: visible, dups } = useMemo(() => {
-    const q = query.trim().toLowerCase();
+  /** Mức tương tác thường thấy của từng nguồn — tính trên cả hộp, không theo bộ lọc đang chọn. */
+  const baselines = useMemo(
+    () => (picking ? sourceBaselines(posts, (p) => String(p.sourceId ?? p.sourceGroup), (p) => derivedOf(p).rise) : new Map<string, number>()),
+    [picking, posts, derivedOf],
+  );
+  const hotByPost = useMemo(() => {
+    const m = new Map<number, HotInfo>();
+    hotEvents.forEach((ev) => {
+      const info = { key: ev.key, count: ev.participantCount, handled: ev.items.some((i) => !!i.status && i.status !== 'NEW') };
+      ev.items.forEach((i) => m.set(i.inboxId, info));
+    });
+    return m;
+  }, [hotEvents]);
+
+  const keywordIds = useMemo(() => new Set(sources.filter(isKeywordSource).map((s) => s.id)), [sources]);
+  const { list: visible, dups, reasons } = useMemo(() => {
+    const q = slowQuery.trim().toLowerCase();
     const since = timeFilter === 'ALL' ? 0 : dayjs().subtract(Number(timeFilter), 'day').valueOf();
     const list = scoped.filter((p) => {
       const d = derivedOf(p);
@@ -1171,7 +1315,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     // Tab "Tất cả": bài tiếng Việt lên trước, bài nước ngoài xếp sau
     if (view === 'TELEGRAM') {
       list.sort((a, b) => (b.tgBatchAt || '').localeCompare(a.tgBatchAt || '') || (a.tgIndex ?? 0) - (b.tgIndex ?? 0));
-      return { list, dups: new Map<number, InboxPost[]>() };
+      return { list, dups: new Map<number, InboxPost[]>(), reasons: new Map<number, string>() };
     }
     const groupForeign = originFilter === 'ALL';
     const key = sortBy === 'VIRAL' ? 'score' : sortBy === 'TRENDING' ? 'trend' : 'time';
@@ -1183,14 +1327,76 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       // Tin báo không có số tương tác nên bằng điểm nhau → bài mới hơn lên trước
       return db[key] - da[key] || db.time - da.time;
     });
-    return groupSameTitle(list, laneOfPost, trustOfPost);
-  }, [scoped, query, mediaFilter, originFilter, derivedOf, minReactions, timeFilter, sortBy, view, laneOfPost, trustOfPost]);
+    const grouped = groupSameTitle(list, laneOfPost, trustOfPost);
+    if (sortBy !== 'PICK') return { ...grouped, reasons: new Map<number, string>() };
+    const picked = pickWorthPosting<InboxPost>({
+      posts: grouped.list,
+      now: Date.now(),
+      idOf: inboxIdOf,
+      laneOf: laneOfPost,
+      sourceOf: (p) => String(p.sourceId ?? p.sourceGroup),
+      sourceNameOf: srcName,
+      trustOf: trustOfPost,
+      timeOf: (p) => derivedOf(p).time,
+      captionOf: headlineOf,
+      engagementOf: viralOf,
+      trendOf: (p) => derivedOf(p).rise,
+      baselines,
+      hot: hotByPost,
+      keywordOf: (p) => p.sourceId != null && keywordIds.has(p.sourceId),
+      keywordLimitOf: (k) => (k === NO_LANE ? null : laneById.get(Number(k))?.reviewLimit) || DEFAULT_REVIEW_LIMIT,
+    });
+    // Đang xem lẫn cả hai loại: bài tiếng Việt trước, giữ nguyên thứ hạng trong từng nhóm
+    const ordered = groupForeign ? [...picked.list.filter((p) => !derivedOf(p).foreign), ...picked.list.filter((p) => derivedOf(p).foreign)] : picked.list;
+    return { list: ordered, dups: grouped.dups, reasons: picked.reasons };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baselines, hotByPost, keywordIds, laneById, scoped, slowQuery, mediaFilter, originFilter, derivedOf, minReactions, timeFilter, sortBy, view, laneOfPost, trustOfPost]);
   /** Bài đang hiện + các bản trùng tiêu đề đã gộp vào nó → xử lý 1 bài là xong cả nhóm. */
   const idsWithDups = (ids: number[]) => [...new Set(ids.flatMap((id) => [id, ...(dups.get(id) || []).map((d) => d.inboxId)]))];
 
-  useEffect(() => setLimit(PAGE_SIZE), [laneFilter, sourceFilter, query, mediaFilter, originFilter, minReactions, timeFilter, sortBy]);
+  useEffect(() => {
+    setLimit(PAGE_SIZE);
+    gridRef.current?.scrollTo({ top: 0 });
+  }, [laneFilter, sourceFilter, slowQuery, mediaFilter, originFilter, minReactions, timeFilter, sortBy, view]);
+
+  const moreRef = useRef<HTMLDivElement>(null);
+  const hasMore = visible.length > limit;
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || !hasMore) return undefined;
+    const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) setLimit((l) => l + PAGE_SIZE); }, { root: gridRef.current, rootMargin: '900px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, limit, view]);
 
   const shown = visible.slice(0, limit);
+
+  /** "Duyệt bài": bài từ các nguồn người dùng tự cài, theo tuyến đang chọn, không phụ thuộc bộ lọc của danh sách. */
+  const reviewDeck = useMemo(() => {
+    // Đang chọn một nguồn: mọi bài chưa lấy của đúng nguồn đó, mới nhất trước
+    if (sourceFilter !== null) {
+      return posts
+        .filter((p) => p.sourceId === sourceFilter && !taken.has(p.inboxId) && !derivedOf(p).junk)
+        .sort((a, b) => derivedOf(b).time - derivedOf(a).time);
+    }
+    const own = new Map(sources.filter((s) => s.continuous === true).map((s) => [s.id, { id: s.id, keyword: isKeywordSource(s) }]));
+    if (own.size === 0) return [];
+    return buildReviewDeck<InboxPost>({
+      posts: posts.filter((p) => !p.fromTelegram && !taken.has(p.inboxId) && !derivedOf(p).junk && (laneFilter === 'ALL' || laneOfPost(p) === laneFilter)),
+      now: Date.now(),
+      sourceOf: (p) => (p.sourceId != null && own.get(p.sourceId)) || null,
+      laneOf: laneOfPost,
+      laneRule: (k) => {
+        const l = k === NO_LANE ? undefined : laneById.get(Number(k));
+        return { media: l?.reviewMedia, limit: l?.reviewLimit };
+      },
+      mediaOf: (p) => p.mediaType || 'TEXT',
+      timeOf: (p) => derivedOf(p).time,
+      captionOf: headlineOf,
+      engagementOf: viralOf,
+      trendOf: (p) => derivedOf(p).trend,
+    });
+  }, [posts, sources, laneFilter, sourceFilter, laneOfPost, laneById, derivedOf, taken]);
 
   /* ── Tự dịch tiêu đề bài nước ngoài đang hiện (Gemini, mỗi lượt 30 bài, mỗi bài dịch 1 lần, lưu trên máy chủ) ── */
   const translateTried = useRef<Set<number>>(new Set());
@@ -1295,6 +1501,10 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   const laneSources = sources
     // Kho link Telegram là nguồn ảo, đã có tab "Từ Telegram" riêng
     .filter((s) => s.type !== 'TELEGRAM')
+    // Tin theo từ khoá đã bỏ: nguồn tắt thì không bày ra nữa
+    .filter((s) => s.autoScan || sourceKindLabel(s.type, s.url) !== 'Tin theo từ khoá')
+    // Page tỉnh thành đã tắt cũng vậy; bật lại trong Kho nguồn thì hiện lại
+    .filter((s) => s.autoScan || s.continuous || !PROVINCE_FB.test(s.name))
     .filter((s) => laneFilter === 'ALL' || laneOfSource(s) === laneFilter)
     .filter((s) => !srcQ || `${s.name} ${s.url}`.toLowerCase().includes(srcQ))
     // Nguồn lỗi lên đầu (để thấy mà sửa) → nguồn Việt → tin cậy cao
@@ -1307,6 +1517,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   const removeLocal = (ids: number[]) => {
     const done = new Set(ids);
     ids.forEach((id) => justRemoved.current.set(id, Date.now()));
+    dropHot(ids);
     const idx = visible.findIndex((p) => p.inboxId === activeId);
     const nextActive = visible.slice(idx + 1).find((p) => !done.has(p.inboxId)) || visible.find((p) => !done.has(p.inboxId));
     setPosts((prev) => prev.filter((p) => !done.has(p.inboxId)));
@@ -1370,6 +1581,9 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
 
   /* ── Duyệt nhanh kiểu quẹt thẻ ── */
   const [swipeOpen, setSwipeOpen] = useState(false);
+  /** REVIEW = bài từ nguồn tự cài; FILTER = đúng danh sách đang lọc */
+  const [swipeMode, setSwipeMode] = useState<'REVIEW' | 'FILTER'>('FILTER');
+  const openSwipe = (mode: 'REVIEW' | 'FILTER') => { setSwipeMode(mode); setSwipeOpen(true); };
   const swipeCard = (p: InboxPost): SwipePost => ({
     inboxId: p.inboxId,
     url: p.url,
@@ -1380,10 +1594,14 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     when: whenOf(p),
     images: p.images?.length ? p.images : p.previewCover ? [p.previewCover] : [],
     isVideo: p.mediaType === 'VIDEO',
-    stats: p.kind === 'NEWS' ? undefined : `${fmt(p.reactions)} thích · ${fmt(p.comments)} bình luận · ${fmt(p.shares)} chia sẻ`,
+    videoUrl: p.videoUrl,
+    canRefreshVideo: p.kind === 'THREADS',
+    mediaCount: p.mediaCount,
+    stats: [reasons.get(p.inboxId), p.kind === 'NEWS' ? '' : `${fmt(p.reactions)} thích · ${fmt(p.comments)} bình luận · ${fmt(p.shares)} chia sẻ`]
+      .filter(Boolean).join(' · ') || undefined,
     needsContent: !!p.contentLen && p.content == null,
   });
-  const endSwipe = (picked: number[], dismissed: number[], queue: boolean) => {
+  const endSwipe = (picked: number[], dismissed: number[], next: 'NONE' | 'QUEUE' | 'COMPOSE') => {
     setSwipeOpen(false);
     if (dismissed.length > 0) {
       const all = idsWithDups(dismissed);
@@ -1396,10 +1614,20 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       removeLocal(all);
     }
     setChecked(new Set(picked));
-    if (queue) {
-      const ids = new Set(picked);
-      openQueue(posts.filter((p) => ids.has(p.inboxId)));
-    }
+    const ids = new Set(picked);
+    if (next === 'QUEUE') openQueue(posts.filter((p) => ids.has(p.inboxId)));
+    if (next === 'COMPOSE') toCompose(posts.filter((p) => ids.has(p.inboxId)));
+  };
+
+  /** Sang form đăng để chọn nhiều page và nhóm. Bài chỉ rời Hộp bài khi đã vào hàng đợi (máy chủ tự đánh dấu). */
+  const toCompose = (list: InboxPost[]) => {
+    if (list.length === 0) return;
+    localStorage.setItem('toolzutter_prefill_playwright_urls', list.map((p) => p.url).join('\n'));
+    const next = new Map(taken);
+    idsWithDups(list.map((p) => p.inboxId)).forEach((id) => next.set(id, Date.now()));
+    setTaken(next);
+    try { localStorage.setItem(TAKEN_KEY, JSON.stringify([...next])); } catch { /* bộ nhớ trình duyệt đầy → chỉ mất dấu "Đã lấy" */ }
+    navigate('/dashboard/playwright');
   };
 
   const openQueue = (list: InboxPost[]) => {
@@ -1444,7 +1672,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       await api.patch(`/viral-sources/${s.id}`, { continuous: on ? true : null });
       await reloadSources();
       message.success(on
-        ? `Đã đưa "${s.name}" vào nguồn cào liên tục.${autoScan?.targetMinutes ? '' : ' Nhịp quét đang tắt, bấm "Nguồn theo tuyến" để bật.'}`
+        ? `Đã đưa "${s.name}" vào nguồn cào liên tục.${autoScan?.targetMinutes ? '' : ' Nhịp quét đang tắt, bấm "Thêm page, group" để bật.'}`
         : `Đã bỏ "${s.name}" khỏi nguồn cào liên tục.`);
     } catch {
       message.error('Không lưu được thay đổi.');
@@ -1455,12 +1683,23 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     try {
       const res = await api.put('/viral-sources/auto-scan', { targetMinutes: minutes });
       setAutoScan((s) => ({ ...(s || ({} as AutoScanState)), ...res.data }));
-      void setKeepAwake(minutes > 0);
+      void setKeepAwake(minutes > 0 && res.data?.machineEnabled !== false);
       message.success(minutes > 0
         ? `Đã bật cào liên tục mỗi ${minutes >= 60 ? `${minutes / 60} giờ` : `${minutes} phút`}. Lượt đầu chạy trong ~1 phút.${isTauri() ? ' Máy sẽ không tự ngủ khi app đang mở.' : ''}`
         : 'Đã tắt cào liên tục.');
     } catch {
       message.error('Không lưu được cài đặt quét.');
+    }
+  };
+
+  const setMachine = async (on: boolean) => {
+    try {
+      const res = await api.put('/viral-sources/auto-scan', { machineEnabled: on });
+      setAutoScan(res.data);
+      void setKeepAwake(on && Number(res.data?.targetMinutes) > 0);
+      message.success(on ? `Máy này sẽ tự lấy bài.${isTauri() ? ' Máy không tự ngủ khi app đang mở.' : ''}` : 'Đã dừng tự lấy bài trên máy này. Lịch đăng vẫn chạy.');
+    } catch {
+      message.error('Không đổi được công tắc.');
     }
   };
 
@@ -1486,21 +1725,33 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   // Đang bật quét mục tiêu: cập nhật trạng thái mỗi 30s, lượt quét vừa xong thì tải lại hộp bài để thấy bài mới
   const targetWasRunning = useRef(false);
   useEffect(() => {
-    if (!autoScan?.targetMinutes && !autoScan?.targetRunning) return;
+    if (!autoScan?.targetMinutes && !autoScan?.targetRunning && !autoScan?.keywordRunning) return;
     const t = window.setInterval(async () => {
       try {
         const res = await api.get('/viral-sources/auto-scan');
         setAutoScan((s) => ({ ...(s || ({} as AutoScanState)), ...res.data }));
+        if (continuousOpen) reloadSources(); // đang xem danh sách nguồn thì giờ cào phải đúng
       } catch { /* bỏ qua, lần sau thử lại */ }
     }, 30_000);
     return () => window.clearInterval(t);
-  }, [autoScan?.targetMinutes, autoScan?.targetRunning]);
+  }, [autoScan?.targetMinutes, autoScan?.targetRunning, autoScan?.keywordRunning, continuousOpen, reloadSources]);
+  useEffect(() => { if (continuousOpen) reloadSources(); }, [continuousOpen, reloadSources]);
   useEffect(() => {
-    const now = !!autoScan?.targetRunning;
+    const now = !!autoScan?.targetRunning || !!autoScan?.keywordRunning;
     if (targetWasRunning.current && !now) reloadInboxAndSources();
     targetWasRunning.current = now;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoScan?.targetRunning]);
+  }, [autoScan?.targetRunning, autoScan?.keywordRunning]);
+
+  // Vòng ngó vừa lấy được bài mới → hiện ngay, khỏi chờ lượt quét của nick
+  const lastPeekAdded = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!autoScan) return;
+    const at = autoScan.peekAddedAt ?? null;
+    if (lastPeekAdded.current !== undefined && at && at !== lastPeekAdded.current) reloadInboxAndSources();
+    lastPeekAdded.current = at;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoScan?.peekAddedAt]);
 
   const scanAll = async () => {
     try {
@@ -1512,16 +1763,21 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     }
   };
 
+  const [scanningOne, setScanningOne] = useState<number | null>(null);
   const scanOne = async (s: Source) => {
-    const hide = message.loading(`Đang quét ${s.name}…`, 0);
+    const name = sourceTitle(s.name);
+    const hide = message.loading(`Đang cào ${name}…`, 0);
+    setScanningOne(s.id);
     try {
-      await api.post(`/viral-sources/${s.id}/scan`);
-      message.success(`Quét xong ${s.name}.`);
+      const { data } = await api.post(`/viral-sources/${s.id}/scan`);
+      if (data?.success === false) message.error(`Chưa cào được ${name}: ${data.error || 'thử lại sau ít phút'}`);
+      else message.success(data?.added > 0 ? `${name}: có ${data.added} bài mới.` : `${name}: chưa có bài mới.`);
       reloadInboxAndSources();
     } catch (err: any) {
-      message.error(err?.response?.data?.error || `Không quét được ${s.name}.`);
+      message.error(err?.response?.data?.error || `Không cào được ${name}.`);
     } finally {
       hide();
+      setScanningOne(null);
     }
   };
 
@@ -1623,6 +1879,17 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // Hàm cho thẻ bài giữ nguyên suốt vòng đời trang, thẻ mới khỏi vẽ lại vô ích
+  const cardActions = useMemo<CardActions>(() => ({
+    open: setActiveId,
+    broken: (u) => setBrokenImg((prev) => (prev.has(u) ? prev : new Set(prev).add(u))),
+    toggle: (id) => setChecked((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    }),
+  }), []);
   const toggleCheck = (id: number) =>
     setChecked((prev) => {
       const n = new Set(prev);
@@ -1632,6 +1899,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     });
 
   /* ── Giao diện ── */
+  const reviewSource = sourceFilter !== null ? sourceTitle(sourceById.get(sourceFilter)?.name || '') : '';
   const [aiSums, setAiSums] = useState<Record<number, { gist: string; points: string[] }>>({});
   const [summarizing, setSummarizing] = useState<number | null>(null);
   const summarizeActive = async () => {
@@ -1661,33 +1929,45 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     }));
   const queueLane = queueTarget ? laneOfList(queueTarget) : null;
 
+  const backToPick = () => {
+    if (autoNew.current) setSortBy('PICK');
+    autoNew.current = false;
+  };
   const renderSource = (s: Source) => {
   const isErr = isSourceErr(s);
   const isRetry = s.lastScanStatus === 'RETRY';
   // Đọc được nhưng cần xem lại (báo ngừng cập nhật link, có thể sót bài)
   const warning = !s.lastScanError && s.lastScanNote ? s.lastScanNote : '';
+  const title = sourceTitle(s.name);
+  // Nguồn tự thêm: một dòng tên + số bài; giờ quét, loại nguồn xem ở "Thêm page, group"
+  const own = typeof s.continuous === 'boolean';
+  const watched = !!autoScan?.peekIds?.includes(s.id);
   return (
-    <div key={s.id} className={`ch-source ${sourceFilter === s.id ? 'is-active' : ''}`}>
+    <div key={s.id} className={`ch-source ${own ? 'is-own' : ''} ${own && !s.continuous ? 'is-off' : ''} ${sourceFilter === s.id ? 'is-active' : ''}`}>
       <button type="button" className="ch-source-main" onClick={() => {
         const next = sourceFilter === s.id ? null : s.id;
         setSourceFilter(next);
+        // "Đáng đăng" chỉ giữ vài bài nổi nhất; đã chọn đúng một nguồn thì bày hết bài của nguồn đó
+        if (next !== null && sortBy === 'PICK') { autoNew.current = true; setSortBy('NEW'); }
+        else if (next === null) backToPick();
         // Hộp bài tải đã hơn 2 phút → nguồn có thể vừa quét thêm bài: tải lại nền (bản lite có cache, nhanh)
         if (next !== null && Date.now() - inboxLoadedAt.current > 120_000) reloadInboxAndSources();
       }} title={s.lastScanError ? `${s.name}\n${isRetry ? 'Tạm hoãn' : 'Lỗi quét'}: ${s.lastScanError}` : warning ? `${s.name}\n${warning}` : s.name}>
         <span className="ch-source-logo">
           <SourceLogo url={s.url} type={s.type} logoUrl={s.logoUrl} name={s.name} size={26} />
-          <i className={`ch-dot ${isErr ? 'is-err' : isRetry || warning ? 'is-retry' : s.autoScan ? 'is-ok' : ''}`} />
+          <i className={`ch-dot ${own && watched ? 'is-ok' : isErr ? 'is-err' : isRetry || warning ? 'is-retry' : s.autoScan ? 'is-ok' : ''}`} />
         </span>
         {/* "Báo · Chuyên mục": tên báo dòng trên, chuyên mục dòng dưới → các mục cùng báo không bị trông giống hệt nhau */}
         <span className="ch-source-name">
-          {s.name.includes(' · ') ? s.name.slice(0, s.name.lastIndexOf(' · ')) : s.name}
-          {!!s.trust && <span className={`ch-trust is-${s.trust}`} title={`Độ tin cậy ${s.trust}/5 · ${TRUST_LABELS[s.trust]}`}>{s.trust}</span>}
+          {title.includes(' · ') ? title.slice(0, title.lastIndexOf(' · ')) : title}
         </span>
-        <span className="ch-source-meta">
-          {s.name.includes(' · ') ? <span className="ch-source-section">{s.name.slice(s.name.lastIndexOf(' · ') + 3)}</span> : sourceKindLabel(s.type, s.url)}
+        {own ? (
+          <span className="ch-source-meta">{!s.continuous ? 'Đang tắt' : isErr && !watched ? <span className="ch-src-bad">Lỗi</span> : !s.lastScannedAt && s.type === 'GROUP' ? <span title="Lần cào đầu lấy tới 100 bài, mỗi group mất vài phút">{scanningOne === s.id || autoScan?.targetCurrentSource?.includes(s.name) ? 'Đang cào' : 'Chờ cào'}</span> : fmt(countBySource[s.id] || 0)}</span>
+        ) : <span className="ch-source-meta">
+          {title.includes(' · ') ? <span className="ch-source-section">{title.slice(title.lastIndexOf(' · ') + 3)}</span> : sourceKindLabel(s.type, s.url)}
           {countBySource[s.id] ? <> · <b>{fmt(countBySource[s.id])}</b> bài</> : null}
           {s.lastScannedAt ? ` · ${dayjs(s.lastScannedAt).isSame(dayjs(), 'day') ? dayjs(s.lastScannedAt).format('HH:mm') : dayjs(s.lastScannedAt).format('DD/MM')}` : ''}
-        </span>
+        </span>}
       </button>
       <Dropdown
         trigger={['click']}
@@ -1734,11 +2014,14 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
   ];
   // Gom nguồn theo LOẠI (báo trong nước, Facebook, Threads…) — tuyến đã có danh sách riêng ở trên.
   // "Tất cả": mặc định gập; trong một tuyến: mặc định mở. Đang gõ tìm thì hiện phẳng.
+  // Page, group, từ khoá người dùng tự thêm bày sẵn; báo và kênh có sẵn trong danh mục gập vào một dòng
+  const ownSources = laneSources.filter((s) => typeof s.continuous === 'boolean').sort((a, b) => Number(!!b.continuous) - Number(!!a.continuous) || a.name.localeCompare(b.name, 'vi'));
+  const builtInSources = laneSources.filter((s) => typeof s.continuous !== 'boolean');
   const groupedSources = srcQ
     ? null
     : (() => {
         const map = new Map<string, Source[]>();
-        laneSources.forEach((s) => {
+        builtInSources.forEach((s) => {
           const k = sourceGroupOf(s);
           if (!map.has(k)) map.set(k, []);
           map.get(k)!.push(s);
@@ -1747,7 +2030,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
           .sort((a, b) => groupRank(a[0]) - groupRank(b[0]))
           .map(([key, items]) => ({ key, name: key, items, errors: items.filter(isSourceErr).length }));
       })();
-  const isGroupOpen = (key: string) => /facebook/i.test(key) !== toggledSourceGroups.has(key);
+  const isGroupOpen = (key: string) => toggledSourceGroups.has(key);
   const toggleSourceGroup = (key: string) =>
     setToggledSourceGroups((prev) => {
       const next = new Set(prev);
@@ -1757,10 +2040,13 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     });
 
 
+  const BUILT_IN = '__co_san';
+  const builtInOpen = isGroupOpen(BUILT_IN);
+
   // Nguồn của tuyến đang chọn, bày ngay dưới tên tuyến
   const laneTree = (
     <div className="ch-tree">
-      {(laneSources.length > 12 || srcQ) && (
+      {(ownSources.length > 12 || builtInOpen || srcQ) && (
         <Input
           allowClear
           size="small"
@@ -1771,7 +2057,22 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
           onChange={(e) => setSourceQuery(e.target.value)}
         />
       )}
-      {groupedSources
+      {ownSources.map(renderSource)}
+      {!srcQ && (
+        <button type="button" className="ch-src-add" onClick={() => setContinuousOpen(true)}>
+          <PlusOutlined /> Thêm page, group
+        </button>
+      )}
+      {srcQ && builtInSources.map(renderSource)}
+      {srcQ && laneSources.length === 0 && <div className="ch-muted">{`Không có nguồn nào khớp "${sourceQuery.trim()}".`}</div>}
+      {!srcQ && builtInSources.length > 0 && (
+        <button type="button" className={`ch-src-group-head ch-src-builtin ${builtInOpen ? 'is-open' : ''}`} aria-expanded={builtInOpen} onClick={() => toggleSourceGroup(BUILT_IN)}>
+          <RightOutlined className="ch-src-group-caret" />
+          <span className="ch-src-group-name">Báo và kênh có sẵn</span>
+          <em>{builtInSources.length}</em>
+        </button>
+      )}
+      {builtInOpen && groupedSources
         ? groupedSources.map((g) => {
             const open = isGroupOpen(g.key);
             return (
@@ -1786,10 +2087,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
               </div>
             );
           })
-        : laneSources.map(renderSource)}
-      {laneSources.length === 0 && (
-        <div className="ch-muted">{srcQ ? `Không có nguồn nào khớp "${sourceQuery.trim()}".` : 'Tuyến này chưa có nguồn. Bấm "Nguồn theo tuyến" để dán link.'}</div>
-      )}
+        : null}
     </div>
   );
 
@@ -1836,14 +2134,14 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
             </span>
           </div>
           <div className="ch-lanes">
-            <button type="button" className={`ch-lane ${laneFilter === 'ALL' && sourceFilter === null ? 'is-active' : ''}`} onClick={() => { setLaneFilter('ALL'); setSourceFilter(null); }}>
+            <button type="button" className={`ch-lane ${laneFilter === 'ALL' && sourceFilter === null ? 'is-active' : ''}`} onClick={() => { setLaneFilter('ALL'); setSourceFilter(null); backToPick(); }}>
               <span>Tất cả</span>
               <em>{fmt(view === 'TELEGRAM' ? tgCount : posts.length - tgCount)}</em>
             </button>
             {laneRows.map((r) => (
               <div key={r.key} className="ch-lane-node">
                 <div className={`ch-lane-row ${laneFilter === r.key && sourceFilter === null ? 'is-active' : ''}`}>
-                  <button type="button" className="ch-lane" aria-expanded={laneFilter === r.key} onClick={() => { setLaneFilter(r.key); setSourceFilter(null); setSourceQuery(''); }}>
+                  <button type="button" className="ch-lane" aria-expanded={laneFilter === r.key} onClick={() => { setLaneFilter(r.key); setSourceFilter(null); setSourceQuery(''); backToPick(); }}>
                     <span>{r.name}</span>
                     <em>{fmt(countByLane[r.key] || 0)}</em>
                   </button>
@@ -1854,11 +2152,24 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
           </div>
 
           <div className="ch-scan">
+            <div className="ch-machine">
+              <span>Máy này tự lấy bài</span>
+              <Switch size="small" checked={machineOn(autoScan)} disabled={!autoScan} onChange={setMachine} aria-label="Máy này tự lấy bài" />
+            </div>
+            <Button block type="primary" className="ch-review-btn" disabled={reviewDeck.length === 0} onClick={() => openSwipe('REVIEW')} title={reviewSource ? `Chỉ duyệt bài của ${reviewSource}` : undefined}>
+              <span>{reviewSource ? `Duyệt ${reviewSource}` : 'Duyệt bài'}</span>{reviewDeck.length > 0 ? ` (${reviewDeck.length})` : ''}
+            </Button>
+            {sourceFilter !== null && sourceById.get(sourceFilter) && (
+              <Button block icon={<ReloadOutlined />} loading={scanningOne === sourceFilter} onClick={() => scanOne(sourceById.get(sourceFilter)!)}>
+                Cào nguồn này ngay
+              </Button>
+            )}
             <div className="ch-scan-line">
               <span>
                 {autoScan?.targetRunning
                   ? `Đang cào ${autoScan.targetCurrentSource || '…'}`
-                  : autoScan?.targetMinutes
+                  : autoScan?.keywordRunning ? 'Đang tìm theo từ khoá'
+                  : machineOn(autoScan) && autoScan?.targetMinutes
                     ? `${autoScan.targetCount ?? 0} group, page · mỗi ${autoScan.targetMinutes} phút${autoScan.targetNextRunAt ? ` · ${dayjs(autoScan.targetNextRunAt).format('HH:mm')}` : ''}`
                     : 'Cào group, page đang tắt'}
               </span>
@@ -1868,7 +2179,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                 </Tooltip>
               )}
             </div>
-            <Button block onClick={() => setContinuousOpen(true)}>Nguồn theo tuyến</Button>
+            {laneFilter === 'ALL' && <Button block onClick={() => setContinuousOpen(true)}>Thêm page, group</Button>}
           </div>
         </aside>
 
@@ -1890,9 +2201,24 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                 {entryKind === 'KEYWORD' ? 'Săn bài' : entryKind === 'ARTICLE' ? 'Mở Studio' : 'Thêm nguồn'}
               </Button>
             )}
+            {view === 'POSTS' && !entryKind && !entryBusy && (
+              <Button size="large" disabled={visible.length === 0} onClick={() => openSwipe('FILTER')}>Duyệt nhanh</Button>
+            )}
           </div>
 
-          {currentLane && (
+          {view !== 'HOT' && checked.size > 0 && (
+            <div className="ch-bulk">
+              <span>Đã chọn {checked.size} bài</span>
+              <Button size="small" type="primary" onClick={() => toCompose(targetList())}>Chọn page và nhóm</Button>
+              <Button size="small" onClick={() => toStudio(targetList())}>Sang Studio</Button>
+              <Button size="small" onClick={() => openQueue(targetList())}>Vào hàng đợi</Button>
+              {view === 'TELEGRAM' && <Button size="small" onClick={() => fetchTgPosts(targetList())}>Lấy nội dung</Button>}
+              <Button size="small" danger onClick={() => dismiss(targetList())}>Bỏ qua</Button>
+              <Button size="small" type="text" onClick={() => setChecked(new Set())}>Bỏ chọn</Button>
+            </div>
+          )}
+
+          {currentLane && (view === 'HOT' || checked.size === 0) && (
             <div className="ch-lane-bar">
               <div className="ch-lane-head">
                 <b>{currentLane.name}</b>
@@ -1902,17 +2228,6 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                   {` · Báo: ${laneScanText(currentLane).replace(' (lịch chung)', '').replace(/^M/, 'm').replace(/^Đ/, 'đ').replace(/^L/, 'l')}`}
                 </span>
               </div>
-              {keywordsOf(currentLane).length > 0 && (
-                <div className="ch-lane-kws">
-                  <div className="ch-kw-row">
-                    {keywordsOf(currentLane).map((kw) => (
-                      <button key={kw} type="button" className="ch-kw" title={`Săn bài theo "${kw}"`} onClick={() => onKeywordHunt(kw)}>
-                        <SearchOutlined />{kw}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
               <span className="ch-lane-bar-actions">
                 <Button size="small" icon={<ReloadOutlined />} onClick={() => scanLane(currentLane)} loading={!!autoScan?.running}>Quét tuyến</Button>
                 <Tooltip title="Cài đặt tuyến"><Button size="small" icon={<SettingOutlined />} onClick={() => setEditLane({ ...currentLane })} aria-label="Cài đặt tuyến" className="ch-icon-btn" /></Tooltip>
@@ -2003,17 +2318,19 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                     if (v === 'HOT' || v === 'TELEGRAM') { setView(v); setChecked(new Set()); return; }
                     if (view === 'TELEGRAM') setChecked(new Set());
                     setView('POSTS');
+                    autoNew.current = false;
                     setSortBy(v);
                   }}
                   items={[
+                    { value: 'PICK', label: 'Đáng đăng' },
                     { value: 'TRENDING', label: 'Đang lên' },
-                    { value: 'NEW', label: 'Mới nhất' },
-                    { value: 'VIRAL', label: 'Viral nhất' },
+                    { value: 'NEW', label: 'Mới' },
+                    { value: 'VIRAL', label: 'Viral' },
                     { value: 'HOT', label: 'Tin hot' },
-                    { value: 'TELEGRAM', label: tgCount ? `Từ Telegram · ${fmt(tgCount)}` : 'Từ Telegram' },
+                    { value: 'TELEGRAM', label: tgCount ? `Telegram · ${fmt(tgCount)}` : 'Telegram' },
                   ]}
                 />
-                <Input allowClear size="small" className="ch-search" prefix={<SearchOutlined />} placeholder="Lọc theo chữ" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <Input allowClear size="small" className="ch-search" prefix={<SearchOutlined />} placeholder={view === 'POSTS' ? `Lọc trong ${fmt(visible.length)} bài` : 'Lọc theo chữ'} value={query} onChange={(e) => setQuery(e.target.value)} />
                 {view === 'POSTS' && (
                   <Popover trigger="click" placement="bottomLeft" content={filterPanel} arrow={false}>
                     <Button size="small" icon={<FilterOutlined />} className={activeFilters > 0 ? 'ch-filter-btn is-on' : 'ch-filter-btn'}>
@@ -2021,11 +2338,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                     </Button>
                   </Popover>
                 )}
-                {view === 'POSTS' && (
-                  <Button size="small" type="primary" disabled={visible.length === 0} onClick={() => setSwipeOpen(true)}>Duyệt nhanh</Button>
-                )}
                 {view === 'HOT' && <span className="hot-hint">{hotShown.length} sự kiện · gộp bài cùng sự việc trong {hotWindow} giờ</span>}
-                {view === 'POSTS' && <span className="hot-hint">{fmt(visible.length)} bài</span>}
                 {view === 'TELEGRAM' && (() => {
                   const cur = tgBatches.find((b) => b.batchId === tgBatch);
                   return (
@@ -2067,24 +2380,13 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                   <Button
                     size="small"
                     icon={<ReloadOutlined />}
-                    onClick={view === 'HOT' ? loadHot : view === 'TELEGRAM' ? loadTg : loadAll}
+                    onClick={view === 'HOT' ? () => loadHot() : view === 'TELEGRAM' ? loadTg : loadAll}
                     loading={view === 'HOT' ? hotLoading : loading || loadingMore}
                   />
                 </Tooltip>
               </div>
             );
           })()}
-
-          {view !== 'HOT' && checked.size > 0 && (
-            <div className="ch-bulk">
-              <span>Đã chọn {checked.size} bài</span>
-              <Button size="small" type="primary" onClick={() => toStudio(targetList())}>Sang Studio</Button>
-              <Button size="small" onClick={() => openQueue(targetList())}>Vào hàng đợi</Button>
-              {view === 'TELEGRAM' && <Button size="small" onClick={() => fetchTgPosts(targetList())}>Lấy nội dung</Button>}
-              <Button size="small" danger onClick={() => dismiss(targetList())}>Bỏ qua</Button>
-              <Button size="small" type="text" onClick={() => setChecked(new Set())}>Bỏ chọn</Button>
-            </div>
-          )}
 
           <div className="ch-grid-wrap" ref={gridRef}>
             {view === 'HOT' ? (
@@ -2112,7 +2414,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                     ? (tgCount === 0
                       ? 'Kho link đang trống. Gửi hàng loạt link (trên 20 link) cho bot Telegram, hoặc bấm "Dán nhiều link".'
                       : 'Không có link khớp bộ lọc.')
-                    : posts.length === 0 ? 'Hộp bài đang trống. Bấm "Nguồn theo tuyến" để thêm nguồn và cào bài.' : 'Không có bài khớp bộ lọc.'}
+                    : posts.length === 0 ? 'Hộp bài đang trống. Bấm "Thêm page, group" để thêm nguồn và cào bài.' : picking ? 'Chưa có bài nào nổi bật trong 24 giờ qua. Xem "Mới nhất" để thấy mọi bài.' : sourceFilter !== null && !countBySource[sourceFilter] ? 'Nguồn này chưa có bài. Bấm "Cào nguồn này ngay" ở cột trái.' : 'Không có bài khớp bộ lọc.'}
                 />
               </div>
             ) : (
@@ -2120,78 +2422,27 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                 <div className="ch-grid">
                   {shown.map((p) => {
                     const rawCover = coverOf(p);
-                    const cover = rawCover && !brokenImg.has(rawCover) ? rawCover : '';
-                    const isActive = p.inboxId === activeId;
-                    const isChecked = checked.has(p.inboxId);
+                    const same = dups.get(p.inboxId);
                     return (
-                      <article
+                      <PostCard
                         key={p.inboxId}
-                        data-id={p.inboxId}
-                        className={`ch-card ${isActive ? 'is-active' : ''} ${isChecked ? 'is-checked' : ''}`}
-                        onClick={() => setActiveId(p.inboxId)}
-                      >
-                        <div className="ch-card-media">
-                          {cover ? (
-                            <img src={cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => markBroken(cover)} />
-                          ) : p.fromTelegram && p.fetchState === 'PENDING' ? (
-                            <div className="ch-card-text tg-state"><LoadingOutlined /> Đang lấy nội dung…</div>
-                          ) : p.fromTelegram && (!p.fetchState || p.fetchState === 'IDLE') && !p.caption ? (
-                            <div className="ch-card-text tg-state">Chưa lấy nội dung — chỉ giữ link</div>
-                          ) : p.fromTelegram && p.fetchState === 'FAILED' && !p.caption ? (
-                            <div className="ch-card-text tg-state is-failed">Chưa lấy được nội dung{p.fetchError ? `: ${p.fetchError}` : ''}</div>
-                          ) : (
-                            <div className="ch-card-text">{(p.caption || '').slice(0, 160)}</div>
-                          )}
-                          {p.mediaType === 'VIDEO' && <PlayCircleFilled className="ch-card-play" />}
-                          {(p.mediaCount || p.images?.length || 0) > 1 && (
-                            <span className="ch-card-count"><PictureOutlined /> {p.mediaCount || p.images?.length}</span>
-                          )}
-                          <Checkbox
-                            className="ch-card-check"
-                            checked={isChecked}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={() => toggleCheck(p.inboxId)}
-                          />
-                        </div>
-                        <div className="ch-card-body">
-                          {KIND_BADGE[p.kind || ''] && !p.reactions ? (
-                            <div className="ch-card-stats"><span className="ch-news-badge">{KIND_BADGE[p.kind || '']} · {p.author}</span></div>
-                          ) : (
-                            <div className="ch-card-stats">
-                              <span className="is-like"><HeartFilled /> {fmt(p.reactions)}</span>
-                              <span><CommentOutlined /> {fmt(p.comments)}</span>
-                              <span><ShareAltOutlined /> {fmt(p.shares)}</span>
-                              <TrendBadge post={trendInputOf(p)} compact />
-                            </div>
-                          )}
-                          {p.titleVi ? (
-                            <Tooltip title={`Bản gốc: ${headlineOf(p)}`} placement="topLeft">
-                              <p className={`ch-card-caption ${p.kind === 'NEWS' ? 'is-news' : ''}`}>
-                                <span className="ch-vi-tag">Dịch</span>{p.titleVi}
-                              </p>
-                            </Tooltip>
-                          ) : (
-                            <p className={`ch-card-caption ${p.kind === 'NEWS' ? 'is-news' : ''}`}>{p.title || p.caption || (p.fromTelegram && p.fetchState !== 'OK' ? p.url : 'Bài không có chữ')}</p>
-                          )}
-                          <div className="ch-card-src">
-                            <span className="ch-card-srcname">
-                              <SourceLogo {...logoOf(p)} size={16} />
-                              <span>{srcName(p) || 'Không rõ nguồn'}</span>
-                            </span>
-                            {dups.has(p.inboxId) && (
-                              <Tooltip title={`Cùng tiêu đề: ${[...new Set(dups.get(p.inboxId)!.map((d) => d.author || srcName(d)))].slice(0, 8).join(', ')}`}>
-                                <span className="ch-card-dups">+{dups.get(p.inboxId)!.length} bản trùng</span>
-                              </Tooltip>
-                            )}
-                            <span>{whenOf(p)}</span>
-                          </div>
-                        </div>
-                      </article>
+                        p={p}
+                        source={p.sourceId ? sourceById.get(p.sourceId) : undefined}
+                        cover={rawCover && !brokenImg.has(rawCover) ? rawCover : ''}
+                        isActive={p.inboxId === activeId}
+                        isChecked={checked.has(p.inboxId)}
+                        takenAt={taken.get(p.inboxId)}
+                        reason={reasons.get(p.inboxId)}
+                        byKeyword={p.sourceId != null && keywordIds.has(p.sourceId)}
+                        dupCount={same?.length || 0}
+                        dupNames={same ? [...new Set(same.map((d) => d.author || srcName(d)))].slice(0, 8).join(', ') : ''}
+                        actions={cardActions}
+                      />
                     );
                   })}
                 </div>
                 {visible.length > limit && (
-                  <div className="ch-more">
+                  <div className="ch-more" ref={moreRef}>
                     <Button onClick={() => setLimit((l) => l + PAGE_SIZE)}>Xem thêm ({visible.length - limit} bài)</Button>
                   </div>
                 )}
@@ -2224,7 +2475,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                       <span className="is-like"><HeartFilled /> {fmt(active.reactions)}</span>
                       <span><CommentOutlined /> {fmt(active.comments)}</span>
                       <span><ShareAltOutlined /> {fmt(active.shares)}</span>
-                      <TrendBadge post={trendInputOf(active)} />
+                      {!(active.sourceId != null && keywordIds.has(active.sourceId)) && <TrendBadge post={trendInputOf(active)} />}
                     </div>
                   )}
                   <div className="ch-preview-links">
@@ -2306,8 +2557,9 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                 <p className="ch-preview-caption">{(active.content || active.caption || 'Bài không có chữ.').slice(0, 1500)}{(active.content || active.caption || '').length > 1500 ? '…' : ''}</p>
               </div>
               <div className="ch-preview-actions">
+                {active.kind !== 'NEWS' && <Button type="primary" block onClick={() => toCompose([active])}>Chọn page và nhóm</Button>}
                 <Tooltip title="Phím A">
-                  <Button type="primary" block icon={<ArrowRightOutlined />} onClick={() => toStudio([active])}>Sang Studio Ảnh Tin</Button>
+                  <Button type={active.kind === 'NEWS' ? 'primary' : 'default'} block icon={<ArrowRightOutlined />} onClick={() => toStudio([active])}>Sang Studio Ảnh Tin</Button>
                 </Tooltip>
                 <div className="ch-preview-actions-row">
                   <Tooltip title="Phím Q">
@@ -2386,11 +2638,14 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
 
       <SwipeReview
         open={swipeOpen}
-        posts={visible}
+        posts={swipeMode === 'REVIEW' ? reviewDeck : visible.filter((p) => !taken.has(p.inboxId))}
+        title={swipeMode === 'REVIEW' ? (reviewSource ? `Duyệt ${reviewSource}` : 'Duyệt bài') : 'Duyệt nhanh'}
+        storageKey={swipeMode === 'REVIEW' ? `viralHub.reviewPicked${sourceFilter ?? ''}` : undefined}
         toCard={swipeCard}
         idOf={inboxIdOf}
-        onClose={(picked, dismissed) => endSwipe(picked, dismissed, false)}
-        onQueue={(picked, dismissed) => endSwipe(picked, dismissed, true)}
+        onClose={(picked, dismissed) => endSwipe(picked, dismissed, 'NONE')}
+        onQueue={(picked, dismissed) => endSwipe(picked, dismissed, 'QUEUE')}
+        onCompose={(picked, dismissed) => endSwipe(picked, dismissed, 'COMPOSE')}
       />
 
       <ContinuousSources
@@ -2402,6 +2657,9 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
         scan={autoScan}
         intervalOptions={TARGET_SCAN_OPTIONS}
         onIntervalChange={setTargetMinutes}
+        onMachineChange={setMachine}
+        onLaneSaved={(lane) => setLanes((prev) => prev.map((l) => (l.id === lane.id ? { ...l, ...lane } : l)))}
+        onOpenNicks={() => navigate('/dashboard/connections')}
         onParallelChange={setTargetParallel}
         onScanNow={scanTargetsNow}
         onScanSource={(id) => { const src = sources.find((x) => x.id === id); if (src) scanOne(src); }}
@@ -2462,7 +2720,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
               <Input allowClear size="small" prefix={<SearchOutlined />} placeholder="Tìm tỉnh (cả tên tỉnh cũ)" value={provQuery} onChange={(e) => setProvQuery(e.target.value)} />
             </div>
             <div className="ch-cat-list ch-prov-list">
-              {provList.map((p) => {
+              {(catalogOpen ? provList : []).map((p) => {
                 const has = provAdded.has(p.name);
                 const papers = p.sources.filter((x) => x.kind !== 'FANPAGE').length;
                 const pages = p.sources.filter((x) => x.kind === 'FANPAGE').length
@@ -2517,7 +2775,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
           <Input allowClear size="small" prefix={<SearchOutlined />} placeholder="Tìm báo / chuyên mục" value={catalogQuery} onChange={(e) => setCatalogQuery(e.target.value)} />
         </div>
         <div className="ch-cat-list">
-          {catalogGroups.map(([outlet, feeds]) => (
+          {(catalogOpen ? catalogGroups : []).map(([outlet, feeds]) => (
             <div key={outlet} className="ch-cat-group">
               <div className="ch-cat-outlet"><SourceLogo url={feeds[0].url} name={outlet} size={22} />{outlet}</div>
               <div className="ch-cat-feeds">

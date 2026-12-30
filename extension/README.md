@@ -2,7 +2,7 @@
 
 Tick chọn, cào, tìm và tải bài trên **Facebook, Threads, TikTok, Douyin, Reddit, X, Instagram, YouTube**; gửi bài vào Hộp bài / hàng đợi PhuSocial; tự đồng bộ cookie Facebook và Threads.
 
-Bản hiện tại: **2.2.0**.
+Bản hiện tại: **2.3.0**.
 
 ---
 
@@ -33,7 +33,7 @@ Bản hiện tại: **2.2.0**.
 
 - **Lấy bài**
   - "Ô tick trên trang" bật/tắt ô tick. "Tick là bấm Thích luôn" (mặc định tắt): tick từng bài bằng tay thì bấm Thích bài đó (Facebook, Threads, X); không áp dụng cho Chọn hết, Shift+click, cào tự động; mỗi bài chỉ bấm 1 lần.
-  - "Cào tự động": số lần cuộn, like tối thiểu, bình luận tối thiểu; "Bộ lọc thêm": bỏ bài đã lấy, chỉ bài có ảnh/video, đăng trong X giờ, tương tác/giờ tối thiểu, bỏ bài có chữ cấm. Đóng popup trang vẫn cào tiếp.
+  - "Cào tự động": số bài cần lấy (mặc định 20, tối đa 300; bài bị lọc không tính, tự dừng khi trang hết bài), like tối thiểu, bình luận tối thiểu; "Bộ lọc thêm": bỏ bài đã lấy, chỉ bài có ảnh/video, đăng trong X giờ, tương tác/giờ tối thiểu, bỏ bài có chữ cấm. Đóng popup trang vẫn cào tiếp.
   - "Bài đã chọn": sắp xếp theo thứ tự chọn / đang lên / nhiều like / mới đăng; mỗi bài có "Viết lại bằng AI" (Viết lại, Rút gọn, Hook, Hashtag) rồi copy hoặc đưa vào hàng đợi.
   - Cuối popup: chọn **tuyến Hộp bài**, Copy link, Tải CSV, Gửi vào Hộp bài, Gửi vào hàng đợi đăng (tuỳ chọn Đăng ngay), Copy kèm nội dung.
 - **Tìm bài**: gõ từ khoá, chọn nền tảng (Threads, FB bài viết, FB video, TikTok, Douyin, Reddit, X, Instagram, YouTube) hoặc "Tìm cùng lúc trên 6 nền tảng"; trang kết quả mở ra có sẵn ô tick. Lưu 12 lần tìm gần đây.

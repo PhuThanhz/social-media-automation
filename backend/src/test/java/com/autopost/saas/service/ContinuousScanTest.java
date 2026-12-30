@@ -40,6 +40,7 @@ class ContinuousScanTest {
     @Mock InboxLiteCache inboxLiteCache;
     @Mock SocialAccountRepository socialAccountRepository;
     @Mock FacebookPageAccessRepository pageAccessRepository;
+    @Mock org.springframework.context.ApplicationEventPublisher events;
     @InjectMocks ViralSourceScanService service;
 
     private static final String CAPTION = "Giá vàng hôm nay tăng mạnh, chuyên gia nói gì về xu hướng cuối năm của thị trường trong nước";
@@ -221,5 +222,199 @@ class ContinuousScanTest {
     @Test
     void repostWithFewerReactionsDoesNotLowerStats() {
         assertThat(rescanUnderNewLink(500, 3).getPayload()).contains("\"reactions\":500").doesNotContain("statsAt");
+    }
+
+    @Test
+    void mostOverdueSourceGoesFirst() {
+        ViralSource recent = source(1, "PAGE", true), old = source(2, "PAGE", true), never = source(3, "GROUP", true);
+        recent.setLastScannedAt(LocalDateTime.now().minusMinutes(20));
+        old.setLastScannedAt(LocalDateTime.now().minusMinutes(50));
+        assertThat(service.mostOverdueFirst(List.of(recent, old, never))).extracting(ViralSource::getId).containsExactly(3L, 2L, 1L);
+    }
+
+    @Test
+    void sourcesWaitWithoutErrorWhenNicksAreSpent() {
+        ViralSource s = scannedBefore();
+        when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(s));
+        when(videoToolController.scanNicksSpent()).thenReturn(true);
+        assertThat(service.startTargetScan("bấm tay")).isTrue();
+        verify(videoToolController, timeout(3000)).scanNicksSpent();
+        for (int i = 0; i < 50 && Boolean.TRUE.equals(service.getStatus().get("targetRunning")); i++) {
+            try { Thread.sleep(20); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+        }
+        verify(videoToolController, never()).huntFacebookGroup(any());
+        assertThat(s.getLastScannedAt()).isNull();
+        assertThat(s.getLastScanStatus()).isNull();
+        assertThat(service.getStatus()).containsEntry("targetWaiting", 1);
+    }
+
+    @Test
+    void onlyAutomaticScansAreMarkedBackground() {
+        ViralSource s = scannedBefore();
+        when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(s));
+        when(videoToolController.huntFacebookGroup(any())).thenAnswer(i -> ResponseEntity.ok(body("REACHED_KNOWN", 5, 5)));
+        service.scanSourceNow(s);
+        service.startTargetScan("bấm tay");
+        ArgumentCaptor<Map<String, Object>> req = ArgumentCaptor.captor();
+        verify(videoToolController, timeout(3000).times(2)).huntFacebookGroup(req.capture());
+        assertThat(req.getAllValues().get(0)).doesNotContainKey("background");
+        assertThat(req.getAllValues().get(1)).containsEntry("background", true);
+    }
+
+    @Test
+    void lowNickAlertIsSentOncePerDrop() {
+        Map<String, String> db = new HashMap<>();
+        settings(db);
+        when(appSettingRepository.save(any())).thenAnswer(i -> {
+            AppSetting a = i.getArgument(0);
+            db.put("viral_scan_nick_level", a.getValue());
+            return a;
+        });
+        when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(source(1, "GROUP", true)));
+        when(videoToolController.healthyScanNickCount()).thenReturn(3, 1, 1, 0, 0, 1, 4, 1);
+        for (int i = 0; i < 8; i++) service.checkScanNicks();
+        ArgumentCaptor<Object> ev = ArgumentCaptor.captor();
+        verify(events, times(3)).publishEvent(ev.capture());
+        assertThat(ev.getAllValues()).extracting(e -> ((AccountAlertEvent) e).dedupeKey())
+                .containsExactly("scan-nick:1", "scan-nick:0", "scan-nick:1");
+    }
+
+    @Test
+    void oldItemsExpireByKindAndTelegramIsKept() {
+        ViralSource news = ViralSource.builder().id(7L).url("https://bao.vn/rss").type("RSS").build();
+        ViralSource hub = ViralSource.builder().id(8L).url("http://localhost:1200/tiktok/user/x").type("RSS").build();
+        when(sourceRepository.findAll()).thenReturn(List.of(news, hub, source(1, "GROUP", true), source(9, "TELEGRAM", null)));
+        service.expireOldItems();
+        ArgumentCaptor<LocalDateTime> before = ArgumentCaptor.captor();
+        verify(inboxRepository).expireOlderThan(eq(List.of(7L)), before.capture(), any());
+        assertThat(before.getValue()).isBetween(LocalDateTime.now().minusDays(3).minusMinutes(1), LocalDateTime.now().minusDays(3).plusMinutes(1));
+        verify(inboxRepository).expireOlderThan(eq(List.of(8L, 1L)), before.capture(), any());
+        assertThat(before.getValue()).isBefore(LocalDateTime.now().minusDays(6));
+    }
+
+    private static ViralSource keyword(long id) {
+        return ViralSource.builder().id(id).name("K" + id).url("https://www.threads.net/search?q=meo" + id).type("THREADS").continuous(true).autoScan(true).build();
+    }
+
+    private static Map<String, Object> peeked(String id, String caption, long ageMs) {
+        return new HashMap<>(Map.of("postId", id, "url", "https://www.facebook.com/s1/posts/" + id, "caption", caption,
+                "postedAt", System.currentTimeMillis() - ageMs, "mediaType", "IMAGE"));
+    }
+
+    @Test
+    void machineSwitchStopsEveryAutomaticLoop() {
+        settings(Map.of(ViralSourceScanService.KEY_MACHINE_ENABLED, "false", ViralSourceScanService.KEY_ENABLED, "true", ViralSourceScanService.KEY_TARGET_MINUTES, "15"));
+        when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(source(1, "PAGE", true), keyword(2)));
+        when(sourceRepository.findByAutoScanTrue()).thenReturn(List.of(source(3, "PAGE", null)));
+        service.runIfDue();
+        service.runTargetsIfDue();
+        service.runKeywordsIfDue();
+        service.runPeekIfDue();
+        service.runNewsFast();
+        verify(videoToolController, after(700).never()).huntFacebookGroup(any());
+        verify(videoToolController, never()).huntThreads(any());
+        verify(videoToolController, never()).peekFacebook(any());
+        verifyNoInteractions(rssFeedService);
+        // Bấm tay vẫn chạy
+        when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
+        hunterReturns(Map.of("url", "https://www.facebook.com/s3/posts/1", "caption", CAPTION));
+        assertThat(service.scanSourceNow(source(3, "PAGE", null))).isEqualTo(1);
+    }
+
+    @Test
+    void keywordScanSkipsBrowserAndFiltersByLane() {
+        settings(Map.of(ViralSourceScanService.KEY_TARGET_MINUTES, "15"));
+        ViralSource k = keyword(2);
+        k.setLaneId(11L);
+        when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(k));
+        when(laneRepository.findById(11L)).thenReturn(Optional.of(com.autopost.saas.entity.ContentLane.builder().id(11L).reviewMedia("VIDEO").keywordMinLikes(300).build()));
+        when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
+        when(videoToolController.huntThreads(any())).thenReturn(ResponseEntity.ok(new HashMap<>(Map.of("success", true, "items", List.of(
+                Map.of("url", "https://www.threads.net/@a/post/A", "caption", "mèo", "mediaType", "VIDEO"),
+                Map.of("url", "https://www.threads.net/@a/post/B", "caption", "mèo", "mediaType", "IMAGE"))))));
+        assertThat(ViralSourceScanService.isTargetSource(k)).isFalse();
+        service.runKeywordsIfDue();
+        ArgumentCaptor<Map<String, Object>> req = ArgumentCaptor.captor();
+        verify(videoToolController, timeout(3000)).huntThreads(req.capture());
+        assertThat(req.getValue()).containsEntry("fastOnly", true).containsEntry("minReactions", 300);
+        ArgumentCaptor<ViralInboxItem> saved = ArgumentCaptor.captor();
+        verify(inboxRepository, timeout(3000).times(1)).save(saved.capture());
+        assertThat(saved.getValue().getPostUrl()).endsWith("/A");
+    }
+
+    @Test
+    void keywordWithoutPostsIsFlagged() {
+        ViralSource k = keyword(2);
+        when(sourceRepository.findById(2L)).thenReturn(Optional.of(k));
+        when(videoToolController.huntThreads(any())).thenReturn(ResponseEntity.ok(new HashMap<>(Map.of("success", true, "items", List.of()))));
+        assertThat(service.scanSourceNow(k)).isZero();
+        assertThat(k.getLastScanStatus()).isEqualTo("OK");
+        assertThat(k.getLastScanNote()).contains("đổi từ khoá");
+    }
+
+    @Test
+    void peekSavesNewPostOnceAndIgnoresOldPinned() {
+        when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
+        when(videoToolController.peekFacebook(any())).thenReturn(Map.of("success", true, "items",
+                List.of(peeked("11", CAPTION, 60_000), peeked("9", "Bài ghim từ tháng trước của page này rất dài dòng", 40L * 86_400_000))));
+        ViralSource s = source(1, "PAGE", true);
+        assertThat(service.peekOne(s)).isTrue();
+        assertThat(service.peekOne(s)).isTrue();
+        verify(inboxRepository, times(1)).save(any());
+        verify(videoToolController, never()).huntFacebookGroup(any());
+        assertThat(service.coveredByPeek(s, System.currentTimeMillis())).isTrue();
+        // Group không đăng nhập có thể thấy thiếu bài → nick vẫn quét đủ nhịp
+        assertThat(service.coveredByPeek(source(1, "GROUP", true), System.currentTimeMillis())).isFalse();
+    }
+
+    @Test
+    void repostOfQueuedPostStaysHidden() {
+        when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
+        when(inboxRepository.findByStatusAndFoundAtAfterOrderByFoundAtDesc(eq("QUEUED"), any())).thenReturn(List.of(
+                ViralInboxItem.builder().postUrl("https://www.facebook.com/khac/posts/5").payload("{\"caption\":\"" + CAPTION + "\"}").build()));
+        when(videoToolController.peekFacebook(any())).thenReturn(Map.of("success", true, "items", List.of(peeked("11", CAPTION, 60_000))));
+        service.peekOne(source(1, "PAGE", true));
+        ArgumentCaptor<ViralInboxItem> saved = ArgumentCaptor.captor();
+        verify(inboxRepository, times(1)).save(saved.capture());
+        assertThat(saved.getValue().getStatus()).isEqualTo("DISMISSED");
+    }
+
+    @Test
+    void nickCatchUpStretchesWithManyPages() {
+        assertThat(ViralSourceScanService.peekedNickMinutes(7, 2)).isEqualTo(60);
+        assertThat(ViralSourceScanService.peekedNickMinutes(100, 2)).isEqualTo(200);
+        assertThat(ViralSourceScanService.peekedNickMinutes(100, 0)).isEqualTo(400);
+    }
+
+    @Test
+    void twoPeekLanesStopTogetherWhenBlocked() {
+        List<ViralSource> pages = new java.util.ArrayList<>();
+        for (int i = 1; i <= 22; i++) pages.add(source(i, "PAGE", true));
+        when(sourceRepository.findByContinuousTrue()).thenReturn(pages);
+        settings(Map.of(ViralSourceScanService.KEY_TARGET_MINUTES, "15"));
+        when(videoToolController.peekFacebook(any())).thenReturn(Map.of("success", false, "blocked", true));
+        service.runPeekIfDue();
+        // Bị chặn liền 4 nguồn thì dừng cả hai luồng, không cố gọi hết danh sách
+        verify(videoToolController, timeout(12_000).atLeast(4)).peekFacebook(any());
+        verify(videoToolController, org.mockito.Mockito.after(3_000).atMost(5)).peekFacebook(any());
+    }
+
+    @Test
+    void peekDoesNotDuplicatePostAlreadyScannedByNick() {
+        long at = System.currentTimeMillis() - 60_000;
+        when(inboxRepository.findBySourceIdOrderByFoundAtDesc(eq(1L), any())).thenReturn(List.of(
+                ViralInboxItem.builder().postUrl("https://www.facebook.com/s1/posts/pfbidX").payload("{\"caption\":\"M.N nghĩ sao??\",\"postedAt\":" + at + "}").build()));
+        when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
+        when(videoToolController.peekFacebook(any())).thenReturn(Map.of("success", true, "items", List.of(peeked("12", "M.N nghĩ sao??", 60_000))));
+        service.peekOne(source(1, "PAGE", true));
+        verify(inboxRepository, never()).save(any());
+    }
+
+    @Test
+    void privateGroupIsNotTreatedAsBlocked() {
+        when(videoToolController.peekFacebook(any())).thenReturn(Map.of("success", false));
+        assertThat(service.peekOne(source(1, "GROUP", true))).isTrue();
+        when(videoToolController.peekFacebook(any())).thenReturn(Map.of("success", false, "blocked", true));
+        assertThat(service.peekOne(source(1, "GROUP", true))).isFalse();
     }
 }

@@ -1,4 +1,23 @@
 /**
+ * Bỏ hashtag của kênh nguồn (#beatvn, mã riêng, nhãn hàng): dòng chỉ toàn hashtag và cụm hashtag ở cuối bài.
+ * Giữ hashtag nằm giữa câu và kiểu "#1".
+ */
+export function stripSourceHashtags(text: string): string {
+  if (!text || !text.includes('#')) return text || '';
+  const TAG = '#(?=[\\p{N}_]*\\p{L})[\\p{L}\\p{M}\\p{N}_]+';
+  const onlyTags = new RegExp(`^[\\s\\u200B|,.·•-]*${TAG}(?:[\\s\\u200B|,.·•-]*${TAG})*[\\s\\u200B|,.·•-]*$`, 'u');
+  const out = text.split('\n').filter((line) => !onlyTags.test(line)).join('\n').trimEnd();
+  const tail = out.match(new RegExp(`(?:[ \\t\\u200B]*${TAG})+[ \\t\\u200B]*$`, 'u'));
+  if (tail) {
+    const tags = tail[0].match(/#/g)!.length;
+    const before = out.slice(0, tail.index);
+    // Một hashtag viết hoa nối liền câu ("yêu #HaNoi") có thể là chữ của câu nên giữ lại
+    if (tags > 1 || !/[\p{L}\p{N},]$/u.test(before) || /^\s*#[a-z0-9_]+\s*$/.test(tail[0])) return before.replace(/\n{3,}/g, '\n\n').trimEnd();
+  }
+  return out.replace(/\n{3,}/g, '\n\n');
+}
+
+/**
  * Làm sạch nội dung bài cào về (bỏ "Xem thêm", tách dòng gạch đầu dòng/nguồn).
  * Cùng quy tắc với bộ dán link hàng loạt của trang Đăng tự động.
  */
@@ -17,7 +36,7 @@ export function formatScrapedCaption(text: string): string {
   cleaned = cleaned.replace(/([.?!:;]\s*)(\b\d{1,2}[.)]\s+[A-ZÀ-Ỹ])/gu, '$1\n\n$2');
   cleaned = cleaned.replace(/([^\n\s])\s+(?<![\p{L}\p{N}])(Cre|Credit|Nguồn|Ảnh|Photo|Video|Via|Theo)\s*[:\-\u2013\u2014]\s*/gui, '$1\n\n$2: ');
   cleaned = cleaned.replace(/([^\n\s])\s+(?<![\p{L}\p{N}])(Cre|Credit)\s+([A-ZÀ-Ỹ0-9@#])/gu, '$1\n\n$2 $3');
-  return cleaned.replace(/\n{3,}/g, '\n\n').trim();
+  return stripSourceHashtags(cleaned.replace(/\n{3,}/g, '\n\n').trim());
 }
 
 /** Backend bọc lỗi worker thành chuỗi dài — chỉ giữ lý do. */

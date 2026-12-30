@@ -35,11 +35,11 @@ class ScanBackoff {
         if (id != null) states.remove(id);
     }
 
-    /** Page/group cào liên tục: trống 2 lượt → 30 phút, trống 4 lượt → 60 phút. */
+    /** Page/group cào liên tục: trống 2 lượt → 30 phút, 4 lượt → 60 phút, 8 lượt → 120 phút. */
     long targetDelayMs(Long id, int baseMinutes) {
         State s = states.get(id);
         int empty = s == null ? 0 : s.empty;
-        return Math.max(baseMinutes, empty >= 4 ? 60 : empty >= 2 ? 30 : baseMinutes) * MINUTE;
+        return Math.max(baseMinutes, empty >= 8 ? 120 : empty >= 4 ? 60 : empty >= 2 ? 30 : baseMinutes) * MINUTE;
     }
 
     boolean targetDue(Long id, int baseMinutes, long now) {

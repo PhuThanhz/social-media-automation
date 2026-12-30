@@ -105,6 +105,12 @@ public class ContentLaneController {
         if (body.containsKey("studioChannelId")) lane.setStudioChannelId(str(body.get("studioChannelId")));
         if (body.containsKey("studioChannelName")) lane.setStudioChannelName(str(body.get("studioChannelName")));
         if (body.containsKey("autoScan") && body.get("autoScan") != null) lane.setAutoScan(Boolean.parseBoolean(body.get("autoScan").toString()));
+        if (body.containsKey("reviewMedia")) {
+            String media = str(body.get("reviewMedia"));
+            lane.setReviewMedia("MEDIA".equals(media) || "VIDEO".equals(media) ? media : null);
+        }
+        if (body.containsKey("keywordMinLikes")) lane.setKeywordMinLikes(intIn(body.get("keywordMinLikes"), 0, 1_000_000));
+        if (body.containsKey("reviewLimit")) lane.setReviewLimit(intIn(body.get("reviewLimit"), 5, 300));
         if (body.containsKey("sortOrder") && body.get("sortOrder") != null) {
             try { lane.setSortOrder(Integer.parseInt(body.get("sortOrder").toString())); } catch (NumberFormatException ignored) {}
         }
@@ -117,6 +123,14 @@ public class ContentLaneController {
             lane.setScanIntervalHours(hours);
             // Vừa đặt lịch riêng: đếm từ bây giờ, lần quét đầu sau đúng 1 chu kỳ (muốn quét liền thì bấm "Quét tuyến")
             if (hours != null && before == null && lane.getLastScanAt() == null) lane.setLastScanAt(LocalDateTime.now());
+        }
+    }
+
+    private static Integer intIn(Object o, int min, int max) {
+        try {
+            return o == null ? null : Math.max(min, Math.min(max, Integer.parseInt(o.toString().trim())));
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

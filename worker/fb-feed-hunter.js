@@ -1,6 +1,7 @@
 // Quét danh sách bài viết từ feed Facebook Group (và Fanpage) — dùng cho tính năng "Quét Group".
 // Tách khỏi server.js để chạy thử độc lập được (node scratch script) mà không khởi động cả worker.
 const browserPool = require('./browserPool');
+const { fetchPageReels, reelsDue } = require('./fb-page-reels');
 const { parseFbPostedTime, dayBoundary } = require('./fb-posted-time');
 
 // Link bài viết của Fanpage (bỏ link ảnh lẻ: ảnh trong bài cũng là <a> nhưng không phải permalink bài)
@@ -510,9 +511,23 @@ function buildKnownPosts(knownUrls, knownSnippets, knownAuthors) {
   };
 }
 
+// Cùng một video có thể hiện ở dòng thời gian bằng link /posts/ → so thêm theo ID và đầu nội dung
+function inExisting(map, it) {
+  const id = knownPostKey(it.url);
+  const cap = knownCaptionKey(it.caption);
+  return Array.from(map.values()).some((x) => knownPostKey(x.url) === id || (cap && knownCaptionKey(x.caption) === cap));
+}
+
 // 5 bài liên tiếp gần nhất đều đã biết = đã cuộn tới chỗ lượt trước. Cần một chuỗi liên tiếp để bài ghim cũ không làm dừng nhầm.
 function reachedKnownPosts(items) {
   return items.length >= KNOWN_STREAK_TO_STOP && items.slice(-KNOWN_STREAK_TO_STOP).every((it) => it.isKnown || it.isAlreadyImported);
+}
+
+// Cookie hết hạn: Facebook không chuyển sang trang đăng nhập mà vẫn mở group/page công khai, nhưng chỉ hiện đúng
+// 1 bài rồi đứng. Trang của khách ghi USER_ID là "0"; trang đã đăng nhập luôn có ít nhất một USER_ID khác 0.
+function isLoggedOutHtml(html) {
+  const ids = [...String(html || '').matchAll(/"USER_ID":"(\d+)"/g)].map((m) => m[1]);
+  return ids.length > 0 && ids.every((id) => id === '0');
 }
 
 /**
@@ -743,7 +758,19 @@ async function huntFacebookFeed(params, deps = {}) {
       return false;
     }).catch(() => false);
 
-    if (isLoginRequired) {
+    const loggedOut = !isLoginRequired && isLoggedOutHtml(await page.content().catch(() => ''));
+    if (loggedOut && !cUserId) {
+      return {
+        status: 400,
+        body: {
+          success: false,
+          code: 'NO_LOGGED_IN_NICK',
+          error: 'Chưa có nick Facebook nào đang đăng nhập để cào. Vào Quản lý kết nối, cập nhật cookie cho một nick rồi cào lại.'
+        }
+      };
+    }
+
+    if (isLoginRequired || loggedOut) {
       console.warn(`[FB_Hunter] ⚠️ Cookie Facebook không hợp lệ hoặc đã hết hạn phiên đăng nhập khi quét: ${navUrl}`);
       return {
         status: 400,
@@ -889,6 +916,24 @@ async function huntFacebookFeed(params, deps = {}) {
     if (gMatch) groupId = gMatch[1];
 
     let cookieFallbackDone = false;
+
+    // Dòng thời gian của Page hiếm khi hiện Reels → đọc thêm tab Reels song song (không cần nick, không mở trang)
+    const reelsJob = isPage && !trimmedKeyword && normalizedMediaFilter !== 'IMAGE_ONLY' && reelsDue(pageTarget, knownPosts.active)
+      ? fetchPageReels(pageTarget)
+      : null;
+    const addReels = async () => {
+      let added = 0;
+      for (const it of await reelsJob) {
+        if (inExisting(collectedItemsMap, it)) continue;
+        const isAlreadyImported = isPostInExcludeList(it.url, it.caption, excludeUrlSet, excludeIdSet, cleanExcludeSnippets);
+        // Không gắn isKnown: gặp lại video cũ không chứng minh dòng thời gian đã nối với lượt trước
+        collectedItemsMap.set(it.url, { ...it, isAlreadyImported });
+        added++;
+      }
+      console.log(`[FB_Hunter] 🎬 Tab Reels: thêm ${added} video`);
+    };
+    // Chỉ tìm video thì lấy tab Reels trước, đủ số rồi khỏi cuộn dòng thời gian
+    if (reelsJob && normalizedMediaFilter === 'VIDEO_ONLY') await addReels();
 
     for (let round = 0; round < maxScrollRounds && countTowardsLimit() < maxItems; round++) {
       try {
@@ -1636,6 +1681,8 @@ async function huntFacebookFeed(params, deps = {}) {
       }
     }
 
+    if (reelsJob && normalizedMediaFilter !== 'VIDEO_ONLY') await addReels();
+
     // Đầu trang nhóm có khi tải chậm hơn feed → đọc lại tên sau khi cuộn xong
     if (!isPage && groupTitle === 'Facebook Group') groupTitle = await readGroupTitle();
     if (isPage && (!groupTitle || /^(?:Facebook|Facebook Group|Thông báo|Notifications|Đoạn chat|Chats|\(\d+\+?\)\s*Facebook)$/i.test(groupTitle))) {
@@ -1708,6 +1755,9 @@ async function huntFacebookFeed(params, deps = {}) {
           if (!aMatch && bMatch) return 1;
           return (b.viralScore || 0) - (a.viralScore || 0);
         });
+      } else if (reelsJob && !sortViral) {
+        // Video lấy từ tab Reels nằm cuối danh sách → xếp lại theo giờ đăng để không bị cắt khi đủ số bài
+        newUnposted.sort((a, b) => (b.postedAt || 0) - (a.postedAt || 0));
       } else if (sortViral) {
         newUnposted.sort((a, b) => (b.viralScore || 0) - (a.viralScore || 0));
         alreadyPosted.sort((a, b) => (b.viralScore || 0) - (a.viralScore || 0));
@@ -1765,6 +1815,7 @@ async function huntFacebookFeed(params, deps = {}) {
 
 module.exports = {
   huntFacebookFeed,
+  isLoggedOutHtml,
   // Hàm thuần — dùng cho test
   detectPageTarget,
   isOwnedByPage,

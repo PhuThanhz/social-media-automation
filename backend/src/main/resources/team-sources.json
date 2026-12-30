@@ -1,0 +1,206 @@
+{
+  "targetMinutes": 15,
+  "lanes": [
+    {
+      "name": "Tin tức giải trí",
+      "autoScan": true,
+      "sources": [
+        {
+          "name": "BEATVN",
+          "url": "https://www.facebook.com/beatvn.network",
+          "type": "PAGE",
+          "category": "Fanpage",
+          "description": "Fanpage Facebook",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Kenh14",
+          "url": "https://www.facebook.com/K14vn",
+          "type": "PAGE",
+          "category": "Fanpage",
+          "description": "Fanpage Facebook",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Theanh28 Entertainment",
+          "url": "https://www.facebook.com/Theanh28",
+          "type": "PAGE",
+          "category": "Fanpage",
+          "description": "Fanpage Facebook",
+          "autoScan": true,
+          "continuous": true
+        }
+      ]
+    },
+    {
+      "name": "Kinh tế",
+      "autoScan": true,
+      "sources": [
+        {
+          "name": "hóng hớt kinh tế",
+          "url": "https://www.facebook.com/honghotkinhte.vn",
+          "type": "PAGE",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "khóc thuê",
+          "url": "https://www.facebook.com/groups/791612411604604",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Không Sợ Chó",
+          "url": "https://www.facebook.com/groups/kosocho",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "làng văn hoá",
+          "url": "https://www.facebook.com/groups/langvanhoa.daychui",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Vietnam Business News",
+          "url": "https://www.facebook.com/groups/391775555405184",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Vietnam Economy News",
+          "url": "https://www.facebook.com/vietnameconomynews",
+          "type": "PAGE",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "vnbrand",
+          "url": "https://www.facebook.com/groups/1578633329323407",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        }
+      ]
+    },
+    {
+      "name": "Địa phương",
+      "autoScan": true,
+      "sources": [
+        {
+          "name": "Báo Tuổi Trẻ",
+          "url": "https://www.facebook.com/baotuoitre",
+          "type": "PAGE",
+          "category": "Fanpage",
+          "description": "Fanpage Facebook",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "VnExpress",
+          "url": "https://www.facebook.com/congdongvnexpress",
+          "type": "PAGE",
+          "category": "Fanpage",
+          "description": "Fanpage Facebook",
+          "autoScan": true,
+          "continuous": true
+        }
+      ]
+    },
+    {
+      "name": "vô tri nước ngoài",
+      "autoScan": true,
+      "sources": [
+        {
+          "name": "Group 614461833416184",
+          "url": "https://www.facebook.com/groups/614461833416184",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Group 663307045253363",
+          "url": "https://www.facebook.com/groups/663307045253363",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Group 702737147500491",
+          "url": "https://www.facebook.com/groups/702737147500491",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Group 7795036020589909",
+          "url": "https://www.facebook.com/groups/7795036020589909",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        }
+      ]
+    }
+  ],
+  "unassignedSources": [],
+  "off": [
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=%C4%90%E1%BA%AFk+N%C3%B4ng",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=%C4%90i%E1%BB%87n+Bi%C3%AAn",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=B%C3%A0+R%E1%BB%8Ba+-+V%C5%A9ng+T%C3%A0u",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=B%C3%ACnh+%C4%90%E1%BB%8Bnh",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=B%C3%ACnh+D%C6%B0%C6%A1ng",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=B%C3%ACnh+Ph%C6%B0%E1%BB%9Bc",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=B%C3%ACnh+Thu%E1%BA%ADn",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=B%E1%BA%A1c+Li%C3%AAu",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=B%E1%BA%AFc+Giang",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=B%E1%BA%AFc+K%E1%BA%A1n",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=B%E1%BA%BFn+Tre",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=H%C3%A0+Giang",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=H%C3%A0+Nam",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=H%C3%B2a+B%C3%ACnh",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=H%E1%BA%A3i+D%C6%B0%C6%A1ng",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=H%E1%BA%ADu+Giang",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Ki%C3%AAn+Giang",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Kon+Tum",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Long+An",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Nam+%C4%90%E1%BB%8Bnh",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Ninh+Thu%E1%BA%ADn",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Ph%C3%BA+Y%C3%AAn",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Qu%E1%BA%A3ng+B%C3%ACnh",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Qu%E1%BA%A3ng+Nam",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=S%C3%B3c+Tr%C4%83ng",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Th%C3%A1i+B%C3%ACnh",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Ti%E1%BB%81n+Giang",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Tr%C3%A0+Vinh",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=V%C4%A9nh+Ph%C3%BAc",
+    "https://www.bing.com/news/search?format=rss&setlang=vi-VN&cc=VN&q=Y%C3%AAn+B%C3%A1i"
+  ]
+}

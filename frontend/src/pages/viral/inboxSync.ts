@@ -44,7 +44,16 @@ export function mergeInbox<T extends SyncPost>(prev: T[], items: T[], removed: S
 }
 
 const DUP_WINDOW_MS = 3 * 86_400_000;
-const normTitle = (t: string) => t.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const titleCache = new WeakMap<object, string>();
+/** Bài không đổi thì tiêu đề chuẩn hoá một lần, đổi tab hay tuyến khỏi tính lại. */
+const normTitle = (p: SyncPost): string => {
+  let t = titleCache.get(p);
+  if (t === undefined) {
+    t = (p.title || '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    titleCache.set(p, t);
+  }
+  return t;
+};
 
 /**
  * Gộp bài báo trùng tiêu đề trong cùng tuyến (list đã xếp thứ tự). Giữ chỗ của bài đứng trước,
@@ -54,7 +63,7 @@ export function groupSameTitle<T extends SyncPost>(list: T[], laneOf: (p: T) => 
   const groups = new Map<string, { found: number; items: T[] }[]>();
   const slots: T[][] = [];
   for (const p of list) {
-    const title = p.kind === 'NEWS' && !p.fromTelegram && p.title ? normTitle(p.title) : '';
+    const title = p.kind === 'NEWS' && !p.fromTelegram && p.title ? normTitle(p) : '';
     if (title.length <= 25) {
       slots.push([p]);
       continue;

@@ -571,6 +571,8 @@ export default function ViralHunter() {
       if (res.data?.success && Array.isArray(res.data?.groups) && res.data.groups.length > 0) {
         setDiscoveredGroups(res.data.groups);
         message.success(`Đã tìm thấy ${res.data.groups.length} nhóm Facebook chất lượng cho từ khoá "${q}"!`);
+      } else if (res.data?.success === false && res.data?.error) {
+        message.error(res.data.error);
       } else {
         message.warning('Không tìm thấy thêm nhóm nào khớp với từ khoá này. Bạn có thể thử từ khoá khác!');
       }
@@ -2287,7 +2289,7 @@ export default function ViralHunter() {
                       onChange={setTargetMinReactions}
                       className="w-28 text-xs"
                       options={[
-                        { label: 'Tất cả (>= 0)', value: 0 },
+                        { label: 'Tất cả', value: 0 },
                         { label: '>= 10 Like', value: 10 },
                         { label: '>= 30 Like', value: 30 },
                         { label: '>= 50 Like', value: 50 },
@@ -2296,7 +2298,7 @@ export default function ViralHunter() {
                   </div>
                 </div>
 
-                <div className="w-full sm:w-60">
+                <div className="vh-target-filter">
                   <Input
                     size="small"
                     placeholder="Lọc từ khóa trong bài..."

@@ -33,7 +33,7 @@ class InboxChangesTest {
     @InjectMocks ViralSourceController controller;
 
     private static Object[] head(long id, String status) {
-        return new Object[]{id, status, 3L, "Nguồn", LocalDateTime.of(2026, 12, 22, 10, 0), 50};
+        return new Object[]{id, status, 3L, "Nguồn", LocalDateTime.of(2026, 12, 22, 10, 0), LocalDateTime.of(2026, 12, 22, 10, 5)};
     }
 
     private JsonNode call(String since) throws Exception {
@@ -61,6 +61,23 @@ class InboxChangesTest {
         verifyNoInteractions(inboxRepository);
         when(inboxRepository.findLiteHeadsChangedSince(any(), any())).thenReturn(Collections.nCopies(5001, head(1, "NEW")));
         assertThat(call(LocalDateTime.now().toString()).path("full").asBoolean()).isTrue();
+    }
+
+    @Test
+    void readsPayloadAgainOnlyWhenItemChanged() throws Exception {
+        Object[] before = head(1, "NEW");
+        Object[] after = head(1, "NEW");
+        after[5] = LocalDateTime.of(2026, 12, 22, 11, 0);
+        when(inboxRepository.findLiteHeadsChangedSince(any(), any())).thenReturn(List.<Object[]>of(before), List.<Object[]>of(before), List.<Object[]>of(after));
+        when(inboxRepository.findAllById(any())).thenReturn(
+                List.of(ViralInboxItem.builder().id(1L).payload("{\"title\":\"A\"}").build()),
+                List.of(ViralInboxItem.builder().id(1L).payload("{\"title\":\"B\"}").build()));
+        String since = LocalDateTime.now().toString();
+        assertThat(call(since).path("items").get(0).path("title").asText()).isEqualTo("A");
+        assertThat(call(since).path("items").get(0).path("title").asText()).isEqualTo("A");
+        verify(inboxRepository, times(1)).findAllById(any());
+        // Cùng độ dài nhưng nội dung đổi → vẫn phải đọc lại
+        assertThat(call(since).path("items").get(0).path("title").asText()).isEqualTo("B");
     }
 
     @Test

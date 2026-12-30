@@ -7,6 +7,7 @@ const {
   cleanPagePostUrl,
   postKindOf,
   classifyOwner,
+  isLoggedOutHtml,
 } = require('../fb-feed-hunter');
 
 const identity = { slug: 'cuongphimreview', pageId: '', numericIds: ['100064123456789'], name: 'Cuồng Phim Review' };
@@ -62,4 +63,14 @@ test('classifyOwner: chủ khối bài', () => {
   assert.strictEqual(classifyOwner({ href: 'https://www.facebook.com/cuongphimreview', name: 'Cuồng Phim Review', shelf: true }, identity), 'FOREIGN');
   // Không đọc được gì → không nhận
   assert.strictEqual(classifyOwner({ href: '', name: '', actionName: '' }, identity), 'UNKNOWN');
+});
+
+test('isLoggedOutHtml: nhận ra trang Facebook của khách', () => {
+  assert.strictEqual(isLoggedOutHtml('{"USER_ID":"0","NAME":""}'), true);
+  assert.strictEqual(isLoggedOutHtml('{"USER_ID":"100000000000001"}'), false);
+  // Trang đã đăng nhập có lẫn một chỗ ghi 0 thì vẫn là đã đăng nhập
+  assert.strictEqual(isLoggedOutHtml('{"USER_ID":"0"} {"USER_ID":"100000000000001"}'), false);
+  // Không đọc được thông tin → không kết luận
+  assert.strictEqual(isLoggedOutHtml('<html></html>'), false);
+  assert.strictEqual(isLoggedOutHtml(''), false);
 });
