@@ -104,7 +104,11 @@ public class SourceTemplateService {
         }
         result.put("off", off);
         Integer minutes = intOrNull(data.get("targetMinutes"));
-        if (minutes != null && settings.findById(ViralSourceScanService.KEY_TARGET_MINUTES).isEmpty()) {
+        // Lần đầu nhận nguồn: bật cào luôn, kể cả máy từng để lịch cào ở mức tắt. Các lần sau giữ lựa chọn trên máy.
+        // Đã gạt "Máy này tự lấy bài" thì công tắc đó vẫn chặn.
+        boolean firstTime = settings.findById(key).isEmpty();
+        boolean scanOff = settings.findById(ViralSourceScanService.KEY_TARGET_MINUTES).map(AppSetting::getValue).filter(v -> !"0".equals(v)).isEmpty();
+        if (minutes != null && firstTime && scanOff) {
             settings.save(new AppSetting(ViralSourceScanService.KEY_TARGET_MINUTES, String.valueOf(minutes)));
         }
         settings.save(new AppSetting(key, version));

@@ -2156,6 +2156,9 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
               <span>Máy này tự lấy bài</span>
               <Switch size="small" checked={machineOn(autoScan)} disabled={!autoScan} onChange={setMachine} aria-label="Máy này tự lấy bài" />
             </div>
+            {autoScan && autoScan.machineEnabled === undefined && (
+              <div className="ch-old-backend">Máy chủ còn chạy bản cũ nên thiếu nguồn mới. Tắt app rồi mở lại bằng start.bat (Mac: start.sh).</div>
+            )}
             <Button block type="primary" className="ch-review-btn" disabled={reviewDeck.length === 0} onClick={() => openSwipe('REVIEW')} title={reviewSource ? `Chỉ duyệt bài của ${reviewSource}` : undefined}>
               <span>{reviewSource ? `Duyệt ${reviewSource}` : 'Duyệt bài'}</span>{reviewDeck.length > 0 ? ` (${reviewDeck.length})` : ''}
             </Button>

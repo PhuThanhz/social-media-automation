@@ -67,7 +67,15 @@ class TeamSourcesTest {
     }
 
     @Test
+    void oldMachineWithScanOffStartsScanningOnlyTheFirstTime() {
+        settings.put(ViralSourceScanService.KEY_TARGET_MINUTES, "0");
+        service.ensureTeamSources(settingRepository);
+        assertThat(settings.get(ViralSourceScanService.KEY_TARGET_MINUTES)).isNotEqualTo("0");
+    }
+
+    @Test
     void keepsWhatTheUserChose() {
+        settings.put("source_template.team_applied", "ban-cu");
         settings.put(ViralSourceScanService.KEY_TARGET_MINUTES, "0");
         sources.put(firstUrl(), ViralSource.builder().url(firstUrl()).name("x").autoScan(false).continuous(false).laneId(9L).build());
         String offUrl = file.path("off").path(0).asText();

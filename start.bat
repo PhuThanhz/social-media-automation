@@ -73,6 +73,11 @@ if %ERRORLEVEL% NEQ 0 (
 
 :: 3. Kiểm tra dependencies của Worker
 echo.
+echo [*] Tắt bản đang chạy (nếu có) để dùng đúng code mới kéo về...
+call "%ROOT_DIR%stop.bat"
+color 0B
+cd /d "%ROOT_DIR%"
+echo.
 echo [1/4] Kiểm tra thư viện Worker Engine (Playwright)...
 if not exist "%ROOT_DIR%worker\node_modules" (
     echo [*] Thư viện worker chưa cài đặt. Đang chạy npm install...

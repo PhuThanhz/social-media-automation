@@ -59,7 +59,9 @@ echo "   ✅ Worker Engine 2 đã bật (PID: $WORKER2_PID, Port: 3002 - Cào so
 
 # Chạy Backend Spring Boot (Port 8081)
 cd "$PROJECT_DIR/backend" || exit 1
-if [ -f "target/saas-0.0.1-SNAPSHOT.jar" ]; then
+JAR="target/saas-0.0.1-SNAPSHOT.jar"
+# Code mới kéo về thì JAR cũ không dùng được nữa → chạy từ mã nguồn
+if [ -f "$JAR" ] && [ -z "$(find src pom.xml -newer "$JAR" -print -quit)" ]; then
     nohup java -jar target/saas-0.0.1-SNAPSHOT.jar --spring.profiles.active=dev > backend.log 2>&1 &
     BACKEND_PID=$!
     echo "   ✅ Backend Spring Boot đã bật từ JAR (PID: $BACKEND_PID, Port: 8081)"

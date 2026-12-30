@@ -286,6 +286,7 @@ body .dashboard-shell .ap.is-open { border-color: transparent; background: trans
 .ch-source.is-off .ch-source-name, .ch-source.is-off .ch-source-logo { opacity: .5; }
 .ch-review-btn.ant-btn { white-space: pre; }
 .ch-review-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ch-old-backend { padding: 8px 10px; border-radius: 8px; background: rgba(255, 176, 32, 0.14); color: #ffd27a; font-size: 12.5px; line-height: 1.45; }
 .ch-src-bad { color: #ff8a80; }
 .ch-src-add { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; margin: 4px 0; padding: 0 10px; border: 1px dashed rgba(255, 255, 255, .28); border-radius: 9px; background: none; color: #9cc5f2; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .ch-src-add:hover { border-color: #9cc5f2; background: rgba(46, 124, 214, .14); }
