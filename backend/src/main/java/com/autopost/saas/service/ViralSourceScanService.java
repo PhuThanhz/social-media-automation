@@ -243,9 +243,9 @@ public class ViralSourceScanService {
 
     // ── Ngó bài mới (page, group công khai): không cần nick, ra bài là lấy ngay ──
     static final int PEEK_MINUTES = 3;
-    private static final long PEEK_GAP_MS = 2_500;
+    long peekGapMs = 2_500;
     private static final int PEEK_MAX_AGE_HOURS = 24;
-    /** Chừng này nguồn liền nhau bị Facebook chặn → nghỉ, trong lúc đó nick quét theo nhịp thường. */
+    /** Chừng này page liền nhau bị Facebook chặn → nghỉ, trong lúc đó nick quét theo nhịp thường. */
     private static final int PEEK_BLOCKS_TO_PAUSE = 4;
     private static final long PEEK_PAUSE_MS = 30 * 60_000L;
     /** Page đang ngó được thì nick chỉ cần quét bù mỗi giờ (lấy bài đăng dồn trong vài phút, cập nhật số liệu). */
@@ -257,6 +257,11 @@ public class ViralSourceScanService {
     private record Peek(long triedAt, long okAt, long newestAt, Set<String> seen) {}
 
     private final Map<Long, Peek> peeks = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Group đang đòi đăng nhập → riêng group đó nghỉ ngó tới giờ này (nick vẫn cào như thường). */
+    private final Map<Long, Long> peekGroupRestUntil = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** SKIPPED = riêng group này đòi đăng nhập, không nói lên điều gì về các nguồn khác. */
+    enum PeekResult { OK, BLOCKED, SKIPPED }
     private final ExecutorService peekExecutor = daemonPool("viral-peek", 2);
     private final AtomicBoolean peekRunning = new AtomicBoolean(false);
     private volatile long peekPausedUntil;
@@ -268,6 +273,7 @@ public class ViralSourceScanService {
         if (!isMachineEnabled() || getTargetMinutes() <= 0 || now < peekPausedUntil) return;
         List<ViralSource> due = targetSources().stream().filter(ViralSourceScanService::isFacebookSource)
                 .filter(s -> !peeks.containsKey(s.getId()) || now - peeks.get(s.getId()).triedAt() >= PEEK_MINUTES * 60_000L)
+                .filter(s -> now >= peekGroupRestUntil.getOrDefault(s.getId(), 0L))
                 .toList();
         if (due.isEmpty() || !peekRunning.compareAndSet(false, true)) return;
         int lanes = due.size() >= PEEK_TWO_LANES_FROM ? 2 : 1;
@@ -278,13 +284,15 @@ public class ViralSourceScanService {
             peekExecutor.submit(() -> {
                 try {
                     for (int i = next.getAndIncrement(); i < due.size() && isMachineEnabled(); i = next.getAndIncrement()) {
-                        if (i >= lanes) Thread.sleep(PEEK_GAP_MS);
+                        if (i >= lanes) Thread.sleep(peekGapMs);
                         if (blocked.get() >= PEEK_BLOCKS_TO_PAUSE) break;
-                        if (peekOne(due.get(i))) {
+                        PeekResult r = peekOne(due.get(i));
+                        if (r == PeekResult.SKIPPED) continue;
+                        if (r == PeekResult.OK) {
                             blocked.set(0);
                         } else if (blocked.incrementAndGet() == PEEK_BLOCKS_TO_PAUSE) {
                             peekPausedUntil = System.currentTimeMillis() + PEEK_PAUSE_MS;
-                            log.warn("[Peek] {} nguồn liền nhau bị chặn, nghỉ tới {}", PEEK_BLOCKS_TO_PAUSE, nowPlusText(PEEK_PAUSE_MS));
+                            log.warn("[Peek] {} page liền nhau bị chặn, nghỉ tới {}", PEEK_BLOCKS_TO_PAUSE, nowPlusText(PEEK_PAUSE_MS));
                             break;
                         }
                     }
@@ -299,16 +307,22 @@ public class ViralSourceScanService {
         }
     }
 
-    /** false = bị chặn / mất mạng. Group kín không đọc được thì vẫn là true: nguồn khác không liên quan. */
+    /**
+     * BLOCKED = page bị chặn / mất mạng. Facebook hay đòi đăng nhập với group trong khi page vẫn xem được,
+     * nên group bị chặn là SKIPPED: không được làm cả vòng phải nghỉ.
+     */
     @SuppressWarnings("unchecked")
-    boolean peekOne(ViralSource source) {
+    PeekResult peekOne(ViralSource source) {
         long now = System.currentTimeMillis();
         Peek old = peeks.get(source.getId());
         Set<String> seen = old == null ? Set.of() : old.seen();
         Map<String, Object> r = videoToolController.peekFacebook(source.getUrl());
         if (!Boolean.TRUE.equals(r.get("success"))) {
             peeks.put(source.getId(), new Peek(now, old == null ? 0 : old.okAt(), old == null ? 0 : old.newestAt(), seen));
-            return !Boolean.TRUE.equals(r.get("blocked"));
+            if (!Boolean.TRUE.equals(r.get("blocked"))) return PeekResult.OK;
+            if (!"GROUP".equals(source.getType())) return PeekResult.BLOCKED;
+            peekGroupRestUntil.put(source.getId(), now + PEEK_PAUSE_MS);
+            return PeekResult.SKIPPED;
         }
         List<Map<String, Object>> fresh = new ArrayList<>();
         Set<String> ids = new HashSet<>(seen);
@@ -321,7 +335,7 @@ public class ViralSourceScanService {
         }
         if (!fresh.isEmpty()) {
             // Nick đang quét đúng nguồn này → để lượt ngó sau, chưa ghi là đã thấy
-            if (!scanningIds.add(source.getId())) return true;
+            if (!scanningIds.add(source.getId())) return PeekResult.OK;
             try {
                 int added = doScanOne(source, false, false, fresh);
                 fresh.forEach(it -> ids.add(String.valueOf(it.get("postId"))));
@@ -335,7 +349,7 @@ public class ViralSourceScanService {
         }
         if (ids.size() > 200) ids.retainAll(fresh.stream().map(it -> String.valueOf(it.get("postId"))).toList());
         peeks.put(source.getId(), new Peek(now, now, newest, ids));
-        return true;
+        return PeekResult.OK;
     }
 
     /** Page vẫn ngó được và đang thấy bài gần đây (không phải bài ghim cũ) → nick khỏi phải mở liên tục. */
@@ -932,11 +946,12 @@ public class ViralSourceScanService {
                 .filter(src -> !(skipTargets && isTargetSource(src)))
                 .filter(src -> !(skipNews && isNewsSource(src)))
                 .filter(src -> backoff.errorRestOver(src.getId(), System.currentTimeMillis()))
+                .filter(src -> !"THREADS".equals(src.getType()) || backoff.threadsDue(src.getId(), System.currentTimeMillis()))
                 .toList();
         scanExecutor.submit(() -> {
             try {
                 long t0 = System.currentTimeMillis();
-                log.info("[ViralScan] Bắt đầu quét {} nguồn ({})", sources.size(), reason);
+                if (!sources.isEmpty()) log.info("[ViralScan] Bắt đầu quét {} nguồn ({})", sources.size(), reason);
                 scanDone.set(0);
                 scanTotal = sources.size();
                 // Báo (HTTP thường) đọc song song trên newsPool; mạng xã hội (mở trình duyệt / RSSHub) lần lượt ở luồng này
@@ -965,10 +980,10 @@ public class ViralSourceScanService {
                 } catch (java.util.concurrent.ExecutionException ex) {
                     log.warn("[ViralScan] Lỗi nhóm báo: {}", ex.getMessage());
                 }
-                log.info("[ViralScan] {} nguồn ({} báo song song, {} mạng xã hội) xong trong {}s", sources.size(), news.size(), social.size(), (System.currentTimeMillis() - t0) / 1000);
+                if (!sources.isEmpty()) log.info("[ViralScan] {} nguồn ({} báo song song, {} mạng xã hội) xong trong {}s", sources.size(), news.size(), social.size(), (System.currentTimeMillis() - t0) / 1000);
                 int pruned = pruneInbox();
                 imageCacheService.pruneOlderThanDays(16);
-                log.info("[ViralScan] Xong: {} bài mới vào hộp duyệt{}", totalNew, pruned > 0 ? ", dọn " + pruned + " bài cũ >14 ngày" : "");
+                if (!sources.isEmpty() || pruned > 0) log.info("[ViralScan] Xong: {} bài mới vào hộp duyệt{}", totalNew, pruned > 0 ? ", dọn " + pruned + " bài cũ >14 ngày" : "");
                 if (afterDone != null) afterDone.run();
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();

@@ -374,8 +374,8 @@ class ContinuousScanTest {
         when(videoToolController.peekFacebook(any())).thenReturn(Map.of("success", true, "items",
                 List.of(peeked("11", CAPTION, 60_000), peeked("9", "Bài ghim từ tháng trước của page này rất dài dòng", 40L * 86_400_000))));
         ViralSource s = source(1, "PAGE", true);
-        assertThat(service.peekOne(s)).isTrue();
-        assertThat(service.peekOne(s)).isTrue();
+        assertThat(service.peekOne(s)).isEqualTo(ViralSourceScanService.PeekResult.OK);
+        assertThat(service.peekOne(s)).isEqualTo(ViralSourceScanService.PeekResult.OK);
         verify(inboxRepository, times(1)).save(any());
         verify(videoToolController, never()).huntFacebookGroup(any());
         assertThat(service.coveredByPeek(s, System.currentTimeMillis())).isTrue();
@@ -429,8 +429,36 @@ class ContinuousScanTest {
     @Test
     void privateGroupIsNotTreatedAsBlocked() {
         when(videoToolController.peekFacebook(any())).thenReturn(Map.of("success", false));
-        assertThat(service.peekOne(source(1, "GROUP", true))).isTrue();
+        assertThat(service.peekOne(source(1, "GROUP", true))).isEqualTo(ViralSourceScanService.PeekResult.OK);
         when(videoToolController.peekFacebook(any())).thenReturn(Map.of("success", false, "blocked", true));
-        assertThat(service.peekOne(source(1, "GROUP", true))).isFalse();
+        assertThat(service.peekOne(source(1, "GROUP", true))).isEqualTo(ViralSourceScanService.PeekResult.SKIPPED);
+        assertThat(service.peekOne(source(2, "PAGE", true))).isEqualTo(ViralSourceScanService.PeekResult.BLOCKED);
+    }
+
+    /** Facebook đòi đăng nhập với mọi group: page đứng sau vẫn phải được ngó, group nghỉ riêng 30 phút. */
+    @Test
+    void groupsNeedingLoginDoNotStopPages() throws Exception {
+        List<ViralSource> all = new java.util.ArrayList<>();
+        for (int i = 1; i <= 5; i++) all.add(source(i, "GROUP", true));
+        all.add(source(6, "PAGE", true));
+        all.add(source(7, "PAGE", true));
+        when(sourceRepository.findByContinuousTrue()).thenReturn(all);
+        settings(Map.of(ViralSourceScanService.KEY_TARGET_MINUTES, "15"));
+        when(videoToolController.peekFacebook(any())).thenAnswer(i -> Set.of("https://www.facebook.com/s6", "https://www.facebook.com/s7").contains((String) i.getArgument(0))
+                ? Map.of("success", true, "items", List.of()) : Map.of("success", false, "blocked", true));
+        service.peekGapMs = 0;
+        service.runPeekIfDue();
+        verify(videoToolController, timeout(3_000)).peekFacebook("https://www.facebook.com/s6");
+        verify(videoToolController, timeout(3_000)).peekFacebook("https://www.facebook.com/s7");
+        assertThat(service.getStatus().get("peekPaused")).isEqualTo(false);
+
+        // Hết 3 phút: chỉ page tới hẹn lại, group vẫn đang nghỉ
+        Map<Long, ?> peeks = (Map<Long, ?>) org.springframework.test.util.ReflectionTestUtils.getField(service, "peeks");
+        java.util.concurrent.atomic.AtomicBoolean running = (java.util.concurrent.atomic.AtomicBoolean) org.springframework.test.util.ReflectionTestUtils.getField(service, "peekRunning");
+        for (int i = 0; i < 60 && running.get(); i++) Thread.sleep(50);
+        peeks.clear();
+        service.runPeekIfDue();
+        verify(videoToolController, timeout(3_000).times(2)).peekFacebook("https://www.facebook.com/s7");
+        verify(videoToolController, times(1)).peekFacebook("https://www.facebook.com/s1");
     }
 }

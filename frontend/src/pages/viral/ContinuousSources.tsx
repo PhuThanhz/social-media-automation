@@ -31,6 +31,8 @@ interface ScanState {
   enabled?: boolean;
   keywordRunning?: boolean;
   peekMinutes?: number;
+  /** Facebook chặn xem không cần nick: page tạm cào bằng nick */
+  peekPaused?: boolean;
   /** Nguồn đang được ngó không cần nick */
   peekIds?: number[];
   keywordPausedUntil?: string | null;
@@ -297,7 +299,8 @@ export default function ContinuousSources(p: Props) {
   const statusText = !on ? 'Đang tắt. Bài đã lên lịch vẫn đăng bình thường.'
     : p.scan?.targetRunning ? `Đang cào ${p.scan.targetCurrentSource || '…'}`
       : p.scan?.keywordRunning ? 'Đang tìm theo từ khoá'
-        : `Đang theo dõi ${activeCount} nguồn. Page và group công khai được xem lại khoảng ${p.scan?.peekMinutes || 3} phút một lần.`;
+        : p.scan?.peekPaused ? `Đang theo dõi ${activeCount} nguồn. Facebook đang chặn xem nhanh, page tạm cào bằng nick.`
+          : `Đang theo dõi ${activeCount} nguồn. Page được xem lại khoảng ${p.scan?.peekMinutes || 3} phút một lần, group cào bằng nick.`;
 
   return (
     <Modal title="Thêm page, group" open={p.open} onCancel={p.onClose} footer={null} width={920} centered afterClose={() => { setResults([]); setLaneId(null); }} className="ls-modal">

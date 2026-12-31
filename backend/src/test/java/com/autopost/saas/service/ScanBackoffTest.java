@@ -42,6 +42,19 @@ class ScanBackoffTest {
     }
 
     @Test
+    void quietThreadsChannelIsReadEveryThreeHours() {
+        assertThat(b.threadsDue(1L, 0)).isTrue();
+        b.ok(1L, 0, 0);
+        b.ok(1L, 0, 0);
+        assertThat(b.threadsDue(1L, 60 * M)).isTrue();
+        b.ok(1L, 0, 0);
+        assertThat(b.threadsDue(1L, 120 * M)).isFalse();
+        assertThat(b.threadsDue(1L, 180 * M)).isTrue();
+        b.ok(1L, 2, 180 * M);
+        assertThat(b.threadsDue(1L, 181 * M)).isTrue();
+    }
+
+    @Test
     void permanentErrorsRestLongerEachTime() {
         b.permanentError(1L, 0);
         b.permanentError(1L, 0);

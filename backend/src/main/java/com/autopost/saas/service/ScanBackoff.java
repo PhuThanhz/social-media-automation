@@ -52,6 +52,12 @@ class ScanBackoff {
         return s == null || s.empty < 3 || elapsed(id, 30 * MINUTE, baseMinutes * MINUTE, now);
     }
 
+    /** Kênh Threads (mỗi lượt mở một trình duyệt): trống 3 lượt → 3 giờ/lần, nới 10 phút cho khớp nhịp tuyến. */
+    boolean threadsDue(Long id, long now) {
+        State s = states.get(id);
+        return s == null || s.empty < 3 || now - s.at >= 170 * MINUTE;
+    }
+
     /** false = nguồn đang nghỉ vì lỗi cố định lặp lại. */
     boolean errorRestOver(Long id, long now) {
         State s = states.get(id);
