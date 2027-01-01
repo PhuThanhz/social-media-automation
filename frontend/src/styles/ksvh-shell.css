@@ -1134,3 +1134,14 @@ body .dashboard-shell .dashboard-content .poster-summary-card { border: 1px soli
 
 /* Bảng cùng màu kính với thanh bên. Hình nền đã làm mờ sẵn một lần ở .dashboard-shell::before, nên bảng KHÔNG cần backdrop-filter (từng làm app giật) */
 body .dashboard-shell { --sf-card: var(--nav-bg, rgba(20, 23, 34, 0.5)); --glass-surface: var(--sf-card); --glass-surface-strong: var(--sf-card); }
+
+/* ---- Gợi ý theo nhóm (dùng chung khung .rs của Kho xào lại, thẻ .ch-card của Hộp bài) ---- */
+.gs-intro { color: var(--sf-text-2); font-size: 14px; }
+.gs-lane { display: inline-flex; align-items: center; gap: 8px; color: var(--sf-text-2); font-size: 13.5px; }
+.gs-lane .ant-select { width: 180px; }
+.gs-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 6px; }
+.gs-card { cursor: pointer; }
+.gs-card:not(.is-checked) { opacity: 0.5; }
+.gs-src { display: flex; flex-direction: column; gap: 2px; margin-top: auto; color: var(--sf-text-3); font-size: 12.5px; }
+.gs-src b { color: var(--sf-text-2); font-weight: 500; }
+.gs-foot { display: flex; justify-content: space-between; gap: 8px; }

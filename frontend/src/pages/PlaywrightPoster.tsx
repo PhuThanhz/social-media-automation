@@ -2302,6 +2302,7 @@ const PlaywrightPoster = () => {
       }
       message.destroy();
       if (searchParams.get('from') === 'recycle') message.success(`Đã lấy bài cũ của nhóm "${groupName || targetGroupId}". Nhóm nhận bài đã chọn sẵn.`, 6);
+      else if (searchParams.get('from') === 'suggest') message.success(`Đã lấy bài gợi ý cho nhóm "${groupName || targetGroupId}". Nhóm nhận bài đã chọn sẵn.`, 6);
       else message.info(`Đang lên bài bù KPI cho nhóm "${groupName || targetGroupId}"${missing ? ` (còn thiếu ${missing} bài hôm nay)` : ''}`, 6);
       setSearchParams({}, { replace: true });
     } else if (targetFanpageId) {

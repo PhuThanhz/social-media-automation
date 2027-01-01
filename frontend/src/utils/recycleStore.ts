@@ -30,7 +30,7 @@ export const groupIdsOf = (row: LinkRow) => (row.groups || '').split(',')
   .map((g) => g.trim().replace(/^GROUP_ONLY(_ANON)?:/, '')).filter(Boolean);
 
 /** threads.net và threads.com là cùng một bài. */
-const keyOf = (url: string) => cleanSocialUrl(url).replace(/^https?:\/\/(www\.)?/i, '').replace(/^threads\.net/i, 'threads.com').replace(/\/$/, '');
+export const keyOf = (url: string) => cleanSocialUrl(url).replace(/^https?:\/\/(www\.)?/i, '').replace(/^threads\.net/i, 'threads.com').replace(/\/$/, '');
 
 export function buildStores(rows: LinkRow[]): Map<string, RecyclePost[]> {
   const groups = new Map<string, Map<string, RecyclePost>>();

@@ -70,6 +70,7 @@ import SourceLogo, { sourceKindLabel } from './viral/SourceLogo';
 import ContentHub from './viral/ContentHub';
 import LinkStore from './viral/LinkStore';
 import RecycleStore from './viral/RecycleStore';
+import GroupSuggest from './viral/GroupSuggest';
 import TrendBadge from '../components/common/TrendBadge';
 import { compareByTrend } from '../utils/trendScore';
 import { InboxOutlined, LinkOutlined as LinkStoreIcon, RetweetOutlined, RiseOutlined } from '@ant-design/icons';
@@ -355,7 +356,7 @@ export default function ViralHunter() {
   const navigate = useNavigate();
 
   // Mode: Khám phá nhóm chất lượng vs Săn bài viết vs Cào nguồn mục tiêu chỉ định
-  const [hunterMode, setHunterMode] = useState<'INBOX' | 'TRENDS' | 'DISCOVER_GROUPS' | 'HUNT_POSTS' | 'TARGET_SOURCES' | 'LINKS' | 'RECYCLE'>('INBOX');
+  const [hunterMode, setHunterMode] = useState<'INBOX' | 'TRENDS' | 'DISCOVER_GROUPS' | 'HUNT_POSTS' | 'TARGET_SOURCES' | 'LINKS' | 'RECYCLE' | 'SUGGEST'>('INBOX');
   // Từ ô nhập chung của Hộp bài: chuyển chế độ rồi tự chạy luôn ở lần render sau (khi state từ khoá đã cập nhật)
   const autoRunRef = useRef<'HUNT' | 'GROUPS' | null>(null);
 
@@ -1934,6 +1935,7 @@ export default function ViralHunter() {
         onChange={setHunterMode}
         items={[
           { value: 'INBOX', icon: <InboxOutlined />, label: 'Hộp bài' },
+          { value: 'SUGGEST', icon: <TeamOutlined />, label: 'Gợi ý theo nhóm' },
           { value: 'TRENDS', icon: <RiseOutlined />, label: 'Xu hướng' },
           { value: 'HUNT_POSTS', icon: <FireOutlined />, label: 'Săn theo từ khoá' },
           { value: 'DISCOVER_GROUPS', icon: <CompassOutlined />, label: 'Tìm nguồn mới' },
@@ -1951,6 +1953,7 @@ export default function ViralHunter() {
     </div>
   );
 
+  if (hunterMode === 'SUGGEST') return <GroupSuggest modeTabs={modeRow} />;
   if (hunterMode === 'RECYCLE') return <RecycleStore modeTabs={modeRow} />;
   if (hunterMode === 'LINKS') return <LinkStore modeTabs={modeRow} />;
 
