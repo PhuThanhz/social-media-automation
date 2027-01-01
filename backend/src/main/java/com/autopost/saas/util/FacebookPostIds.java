@@ -129,6 +129,7 @@ public final class FacebookPostIds {
      * Nhóm được miễn trừ kiểm tra trùng lặp (cho phép đăng lại thoải mái theo yêu cầu):
      * - Nhóm Đảo (Đảo Mèo 1 - ID 263510030791508 hoặc tên chứa 'đảo' / 'dao')
      * - Nhóm Tinder Pets (Tinder Pets Việt Nam - ID 1195776878326307 hoặc tên chứa 'tinder pet')
+     * - Nhóm Facts and Knowledge (factsknowledgehub)
      */
     public static boolean isDuplicateExemptGroup(String groupTarget) {
         if (groupTarget == null || groupTarget.isBlank()) return false;
@@ -138,7 +139,8 @@ public final class FacebookPostIds {
                 || lower.contains("đảo")
                 || lower.contains("dao")
                 || lower.contains("tinder pet")
-                || lower.contains("tinder pets");
+                || lower.contains("tinder pets")
+                || lower.contains("factsknowledgehub");
     }
 
     private static final Pattern BARE_GROUP_URL = Pattern.compile("^https?://(www\\.|m\\.|mobile\\.)?facebook\\.com/groups/[^/?#]+/?(?:[?#].*)?$", Pattern.CASE_INSENSITIVE);

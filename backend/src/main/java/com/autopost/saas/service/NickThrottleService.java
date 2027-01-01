@@ -86,6 +86,15 @@ public class NickThrottleService {
         }
     }
 
+    /** Bỏ lượt đã ghi ở recordStart khi bài dừng trước lúc gửi lên Facebook. */
+    public void cancelStart(String key, long startedMs) {
+        Deque<Long> starts = recentStarts.get(key);
+        if (starts == null) return;
+        synchronized (starts) {
+            starts.removeLastOccurrence(startedMs);
+        }
+    }
+
     public int startsInLastHour(String key, long nowMs) {
         Deque<Long> starts = recentStarts.get(key);
         if (starts == null) return 0;

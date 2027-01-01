@@ -252,6 +252,14 @@ public class PostQueueService {
         return postQueueRepository.save(post);
     }
 
+    /** Bài trùng bị giữ/huỷ, hoặc máy mất mạng, trước khi mở Facebook: scheduler không được tính là một lượt đăng của nick. */
+    private final java.util.Set<Long> skippedAsDuplicate = ConcurrentHashMap.newKeySet();
+
+    /** true nếu lượt publishPostNow vừa rồi dừng vì bài trùng hoặc mất mạng, chưa hề gửi gì lên Facebook. Đọc xong là quên. */
+    public boolean consumeSkippedAsDuplicate(Long postId) {
+        return skippedAsDuplicate.remove(postId);
+    }
+
     /** Dấu worker gắn khi không tải được ảnh/video vì máy mất mạng (worker/network-status.js) — chưa mở hộp đăng bài. */
     private static final String NETWORK_DOWN_MARKER = "MAY_MAT_MANG";
     static final int NETWORK_RETRY_MINUTES = 3;
@@ -266,6 +274,7 @@ public class PostQueueService {
     }
 
     public boolean publishPostNow(Long postId) {
+        skippedAsDuplicate.remove(postId);
         inFlightPosts.merge(postId, 1, Integer::sum);
         CURRENT_POST_ID.set(postId);
         try {
@@ -757,11 +766,13 @@ public class PostQueueService {
                 post.setStatus("CANCELLED");
                 post.setErrorMessage("Đã tự động huỷ vì bài viết này đã hoặc đang được đăng lên nhóm trước đó (chống spam trùng lặp).");
                 postQueueRepository.save(post);
+                skippedAsDuplicate.add(postId);
                 return false;
             }
         }
         if (holdIfRepostInGroup(post)) {
             postQueueRepository.releaseLease(postId, lockToken);
+            skippedAsDuplicate.add(postId);
             return false;
         }
 
@@ -1186,6 +1197,7 @@ public class PostQueueService {
                 }
                 if (requeueIfNetworkDown(post, e.getMessage())) {
                     log.warn("📡 Máy mất mạng khi đăng Post ID {} — hẹn đăng lại sau {} phút.", postId, NETWORK_RETRY_MINUTES);
+                    skippedAsDuplicate.add(postId); // chưa gửi gì lên Facebook: nick không phải nghỉ
                     postQueueRepository.save(post);
                     postQueueRepository.releaseLease(postId, lockToken);
                     if (postExecutionAttemptRepository != null) {

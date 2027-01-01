@@ -53,19 +53,38 @@ public class SocialAccountService {
                 ? oldName : "Nick …" + uid.substring(Math.max(0, uid.length() - 4)));
     }
 
+    /**
+     * Kết nối đã có của ĐÚNG Trang và ĐÚNG nick. Một Trang có thể nối qua nhiều Via: khớp chỉ theo ID Trang sẽ lấy
+     * mất kết nối của Via đang giữ (29/12), và lỗi hẳn khi Trang đã có từ 2 kết nối trở lên.
+     */
+    private SocialAccount findSamePageConnection(SocialAccount incoming) {
+        boolean graph = "PAGE_TOKEN".equalsIgnoreCase(incoming.getAccountType());
+        String pageId = incoming.getPlatformAccountId().trim();
+        String cUser = extractCUser(incoming.getAccessToken());
+        Long viaId = incoming.getPostingIdentityAccountId();
+        return repository.findByUserId(incoming.getUser().getId()).stream()
+                .filter(a -> "FACEBOOK_PAGE".equals(a.getPlatform()))
+                .filter(a -> a.getPlatformAccountId() != null && pageId.equals(a.getPlatformAccountId().trim()))
+                .filter(a -> graph == "PAGE_TOKEN".equalsIgnoreCase(a.getAccountType()))
+                .filter(a -> graph
+                        || (viaId != null && viaId.equals(a.getPostingIdentityAccountId()))
+                        || (cUser != null && !cUser.isBlank() && cUser.equals(extractCUser(a.getAccessToken()))))
+                .findFirst().orElse(null);
+    }
+
     @SuppressWarnings("unchecked")
     @CacheEvict(value = "socialAccountsByUser", allEntries = true)
     public SocialAccount saveAccount(SocialAccount account) {
         if (account.getId() == null
                 && account.getUser() != null
                 && account.getPlatformAccountId() != null) {
-            SocialAccount existingProfile = repository
-                    .findByUserIdAndPlatformAndPlatformAccountId(
+            SocialAccount existingProfile = "FACEBOOK_PAGE".equals(account.getPlatform())
+                    ? findSamePageConnection(account)
+                    : repository.findByUserIdAndPlatformAndPlatformAccountId(
                             account.getUser().getId(),
                             account.getPlatform(),
                             account.getPlatformAccountId()
-                    )
-                    .orElse(null);
+                    ).orElse(null);
             if (existingProfile != null) {
                 existingProfile.setAccessToken(account.getAccessToken());
                 if (account.getPageName() != null && !account.getPageName().isBlank()) {

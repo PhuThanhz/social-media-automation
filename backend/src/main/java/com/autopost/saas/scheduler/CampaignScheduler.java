@@ -507,9 +507,14 @@ public class CampaignScheduler {
                         } catch (Exception e) {
                             log.error("Lỗi khi tự động đăng Post ID {}: {}", firstPost.getId(), e.getMessage());
                         } finally {
-                            long doneTime = System.currentTimeMillis();
-                            lastPublishFinishedAt.put(accountKey, doneTime);
-                            lastPublishFinishedAtByTarget.put(targetId, doneTime);
+                            if (postQueueService.consumeSkippedAsDuplicate(firstPost.getId())) {
+                                // Bài trùng chưa gửi gì lên Facebook: nick không phải nghỉ, lượt quét sau (5s) lấy bài kế.
+                                nickThrottleService.cancelStart(nickKey, nowMs);
+                            } else {
+                                long doneTime = System.currentTimeMillis();
+                                lastPublishFinishedAt.put(accountKey, doneTime);
+                                lastPublishFinishedAtByTarget.put(targetId, doneTime);
+                            }
                             releaseLaneLocks(accountKey, targetId, firstPost.getId());
                         }
                     });

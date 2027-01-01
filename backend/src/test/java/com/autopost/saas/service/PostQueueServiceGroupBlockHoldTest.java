@@ -134,6 +134,19 @@ class PostQueueServiceGroupBlockHoldTest {
     }
 
     @Test
+    void heldDuplicateIsReportedAsNotSentExactlyOnce() {
+        publishedEarlier("GROUP_ONLY:999000000000019");
+        PostQueue p = repost("GROUP_ONLY:999000000000019");
+        when(repo.acquireLease(eq(p.getId()), any(), any(), any(), any())).thenReturn(1);
+        when(repo.findByIdWithCampaignAndUser(p.getId())).thenReturn(java.util.Optional.of(p));
+
+        assertThat(service.publishPostNow(p.getId())).isFalse();
+        assertThat(p.getStatus()).isEqualTo("PENDING_APPROVAL");
+        assertThat(service.consumeSkippedAsDuplicate(p.getId())).isTrue();
+        assertThat(service.consumeSkippedAsDuplicate(p.getId())).isFalse();
+    }
+
+    @Test
     void repostAllowedInExemptGroup() {
         publishedEarlier("GROUP_ONLY:263510030791508");
         assertThat(service.holdIfRepostInGroup(repost("GROUP_ONLY:263510030791508"))).isFalse();

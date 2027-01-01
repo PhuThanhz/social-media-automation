@@ -5363,15 +5363,15 @@ app.post('/api/check-group-health', async (req, res) => {
       'div[role="button"][aria-label*="Write something"], div[role="button"]:has-text("Write something")'
     );
 
-    const topOf = async (selector) => {
-      const button = await findVisibleLocator(page.locator(selector));
+    const topOf = async (locator) => {
+      const button = await findVisibleLocator(locator);
       return button ? ((await button.boundingBox().catch(() => null))?.y ?? null) : null;
     };
     const membership = await waitForMembership(async () => ({
-      composer: await createPostBtn.first().isVisible().catch(() => false),
-      requested: Boolean(await findVisibleLocator(page.locator(REQUESTED_BUTTON))),
-      joinedY: await topOf(JOINED_BUTTON),
-      joinY: await topOf(JOIN_BUTTON)
+      composerY: await topOf(createPostBtn),
+      requestedY: await topOf(page.locator(REQUESTED_BUTTON)),
+      joinedY: await topOf(page.locator(JOINED_BUTTON)),
+      joinY: await topOf(page.locator(JOIN_BUTTON))
     }));
 
     if (membership.status === 'JOINED') {
