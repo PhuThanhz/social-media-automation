@@ -1070,3 +1070,21 @@ body .tc-modal .tc-tile:hover { background: rgba(255, 255, 255, 0.12); }
 body .tc-modal .tc-tile.is-active { border-color: #4c93e2; background: rgba(46, 124, 214, 0.2); }
 body .tc-modal .tc-section__title { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--sf-text); }
 body .tc-modal .tc-row__label { color: var(--sf-text-2); }
+
+/* Chữ nằm thẳng trên hình nền: có nền riêng hoặc sáng hơn, không chìm vào vệt sáng */
+.dashboard-shell .pgd-bar:has(> .pm-muted) { width: fit-content; max-width: 100%; padding: 6px 8px 6px 14px; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; background: var(--sf-card); }
+.dashboard-shell .pgd-bar > .pm-muted { color: var(--sf-text-2); }
+.dashboard-shell .pgd-fresh { color: var(--sf-text); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+body .dashboard-shell .app-page-head-desc { color: rgba(245, 245, 250, 0.86); }
+
+/* Bài chỉ có chữ: cùng tông thẻ, không đen cứng; khung xem trước thấp lại */
+.ch-card-text { background: rgba(255, 255, 255, 0.07); color: var(--sf-text); font-size: 14px; line-height: 1.5; }
+.ch-preview-media:has(> .ch-card-text) { aspect-ratio: auto !important; min-height: 72px; background: none; }
+.ch-card :has(> .ch-card-text) { background: none !important; }
+
+/* Quản lý nhóm: tên dài dùng hết chỗ trống của cột */
+body .grp-name-cell { max-width: min(560px, 100%); }
+
+/* Hàng đợi: thẻ nhóm và thẻ phân bổ sáng hơn bảng một bậc như các trang khác */
+body .poster-history-card :is(.ph-tcard, .pd-card) { background: rgba(255, 255, 255, 0.05) !important; border-color: rgba(255, 255, 255, 0.1) !important; }
+body .poster-history-card .ph-tcard:hover { background: rgba(255, 255, 255, 0.09) !important; border-color: rgba(255, 255, 255, 0.2) !important; }

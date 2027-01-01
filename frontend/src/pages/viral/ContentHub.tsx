@@ -2357,7 +2357,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
                     { value: 'TELEGRAM', label: tgCount ? `Telegram · ${fmt(tgCount)}` : 'Telegram' },
                   ]}
                 />
-                <Input allowClear size="small" className="ch-search" prefix={<SearchOutlined />} placeholder={view === 'POSTS' ? `Lọc trong ${fmt(visible.length)} bài` : 'Lọc theo chữ'} value={query} onChange={(e) => setQuery(e.target.value)} />
+                <Input allowClear size="small" className="ch-search" prefix={<SearchOutlined />} placeholder="Lọc bài" title={view === 'POSTS' ? `Lọc trong ${fmt(visible.length)} bài đang hiện` : 'Lọc theo chữ'} value={query} onChange={(e) => setQuery(e.target.value)} />
                 {view === 'POSTS' && (
                   <Popover trigger="click" placement="bottomLeft" content={filterPanel} arrow={false}>
                     <Button size="small" icon={<FilterOutlined />} className={activeFilters > 0 ? 'ch-filter-btn is-on' : 'ch-filter-btn'}>
