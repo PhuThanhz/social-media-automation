@@ -412,6 +412,19 @@ class ContinuousScanTest {
     }
 
     @Test
+    void channelIsReadFromEmbedWhenRssHubIsMissing() throws Exception {
+        ViralSource hub = ViralSource.builder().id(8L).name("Kênh").url("http://localhost:1200/tiktok/user/@x.y").type("RSS").laneId(14L).continuous(true).autoScan(true).build();
+        when(sourceRepository.findById(8L)).thenReturn(Optional.of(hub));
+        when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(hub));
+        when(laneRepository.findById(14L)).thenReturn(Optional.of(com.autopost.saas.entity.ContentLane.builder().id(14L).keywordMinLikes(1000).build()));
+        when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
+        when(rssFeedService.fetch(anyString(), anyInt())).thenThrow(new java.net.ConnectException("không có RSSHub"));
+        when(tikTokTagService.fetchChannel(eq("@x.y"), eq(1000), any())).thenReturn(List.of(clip("1", "so cute", "", 5000)));
+        service.startTargetScan("bấm tay");
+        verify(inboxRepository, timeout(2000)).save(argThat(i -> i.getPostUrl().endsWith("/1")));
+    }
+
+    @Test
     void tikTokTagKeepsOnlyLaneLanguageAndLikes() throws Exception {
         settings(Map.of(ViralSourceScanService.KEY_TARGET_MINUTES, "15"));
         ViralSource t = tag(2);

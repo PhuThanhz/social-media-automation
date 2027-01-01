@@ -271,6 +271,11 @@ public class SourceTemplateService {
     private boolean addSource(Map<String, Object> s, Long laneId) {
         String url = str(s.get("url"));
         if (url == null) return false;
+        // File đi theo code ghi link kênh TikTok công khai; trong máy lưu dạng feed
+        if (url.contains("tiktok.com/@")) {
+            RssFeedService.HubFeed hub = RssFeedService.rssHubFeed(url, null);
+            if (hub != null) url = hub.feedUrl();
+        }
         Optional<ViralSource> existing = sourceRepository.findByUrl(url);
         if (existing.isPresent()) {
             ViralSource src = existing.get();

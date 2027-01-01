@@ -12,9 +12,10 @@ const get = async (p) => {
 };
 
 const [lanes, sources, scan] = await Promise.all([get('/content-lanes'), get('/viral-sources'), get('/viral-sources/auto-scan')]);
-// Kênh TikTok đọc qua RSSHub trên máy này (localhost) nên không đi theo; hashtag TikTok thì có.
-const own = sources.filter((s) => s.continuous === true && /^https:\/\/(www\.)?(facebook\.com|threads\.(com|net)|tiktok\.com\/tag)\//.test(s.url));
-const pick = (s) => ({ name: s.name, url: s.url, type: s.type, category: s.category, description: s.description, autoScan: true, continuous: true });
+// Kênh TikTok lưu trong máy dạng http://localhost:1200/tiktok/user/@ten → ghi ra link công khai
+const publicUrl = (u) => u.replace(/^https?:\/\/[^/]+\/tiktok\/user\/(@[\w.]+)$/, 'https://www.tiktok.com/$1');
+const own = sources.filter((s) => s.continuous === true && /^https:\/\/(www\.)?(facebook\.com\/|threads\.(com|net)\/|tiktok\.com\/(tag\/|@))/.test(publicUrl(s.url)));
+const pick = (s) => ({ name: s.name, url: publicUrl(s.url), type: s.type, category: s.category, description: s.description, autoScan: true, continuous: true });
 // Luật của tuyến, chỉ ghi mục đã đặt
 const rules = (l) => Object.fromEntries(['reviewMedia', 'captionLang', 'rawOnly', 'keywordMinLikes'].filter((k) => l[k] != null).map((k) => [k, l[k]]));
 const byName = (a, b) => a.name.localeCompare(b.name, 'vi') || a.url.localeCompare(b.url);

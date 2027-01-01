@@ -29,6 +29,7 @@ public class ViralSourceController {
     private final ViralSourceScanService scanService;
     private final RedditService redditService;
     private final RssFeedService rssFeedService;
+    private final com.autopost.saas.service.TikTokTagService tikTokTagService;
     private final com.autopost.saas.service.GoogleTrendsService googleTrendsService;
     private final com.autopost.saas.service.GeminiService geminiService;
     private final com.autopost.saas.service.telegram.ThreadsMediaFetcher threadsMediaFetcher;
@@ -97,6 +98,15 @@ public class ViralSourceController {
                 String channel = sample.isEmpty() ? null : str(sample.get(0).get("author"));
                 if (str(body.get("name")) == null) body.put("name", channel != null && !channel.isBlank() ? channel : hub.name());
             } catch (Exception e) {
+                int at = url.indexOf("/tiktok/user/@");
+                String name = null;
+                try {
+                    if (at >= 0) name = tikTokTagService.channelName(url.substring(at + "/tiktok/user/".length()));
+                } catch (Exception ignored) { /* báo lỗi của lần đọc đầu */ }
+                if (name != null) {
+                    if (str(body.get("name")) == null) body.put("name", name);
+                    return ResponseEntity.ok(upsertOne(body, url));
+                }
                 return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Không đọc được " + hub.description() + ": " + (e.getMessage() == null ? "lỗi" : e.getMessage())));
             }
             return ResponseEntity.ok(upsertOne(body, url));

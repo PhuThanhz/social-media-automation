@@ -21,7 +21,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Clip theo hashtag TikTok, qua TikWM (dịch vụ app đang dùng để tải clip TikTok). Không cần nick, không mở trình duyệt,
+ * Clip theo hashtag và theo kênh TikTok, qua TikWM (dịch vụ app đang dùng để tải clip TikTok). Không cần nick, không mở trình duyệt,
  * có sẵn tim / lượt xem / giờ đăng. Dịch vụ chỉ nhận 1 lượt gọi mỗi giây nên mọi lượt gọi đi lần lượt.
  */
 @Service
@@ -39,6 +39,10 @@ public class TikTokTagService {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final Map<String, String> tagIds = new ConcurrentHashMap<>();
     private long lastCallAt;
+    /** Clip đã quá 7 ngày mà chưa đủ tim thì khó lên nữa → xem một lần là thôi. */
+    private final Set<String> settled = ConcurrentHashMap.newKeySet();
+    private static final int SETTLED_DAYS = 7;
+    private static final java.util.regex.Pattern EMBED_STATE = java.util.regex.Pattern.compile("<script id=\"__FRONTITY_CONNECT_STATE__\"[^>]*>(.*?)</script>", java.util.regex.Pattern.DOTALL);
 
     /** "#Mèo con", link tiktok.com/tag/… → "mèocon"; null nếu không phải hashtag. */
     public static String tagOf(String input) {
@@ -102,8 +106,65 @@ public class TikTokTagService {
         return new ArrayList<>(out.values());
     }
 
+    /**
+     * Khoảng 10 clip mới nhất của kênh, đọc từ trang nhúng công khai của TikTok: không cần RSSHub hay Python, máy nào cũng chạy.
+     * Trang nhúng không có số tim nên hỏi thêm từng clip, chỉ hỏi clip chưa có trong Hộp bài và đủ lượt xem.
+     */
+    public List<Map<String, Object>> fetchChannel(String handle, int minLikes, java.util.function.Function<Collection<String>, Set<String>> known) throws Exception {
+        String user = handle.replaceFirst("^@", "");
+        long now = Instant.now().getEpochSecond();
+        Map<String, Long> ages = new LinkedHashMap<>();
+        for (JsonNode v : channelState(user).path("videoList")) {
+            String id = v.path("id").asText();
+            if (!id.matches("\\d{15,20}") || v.path("playCount").asLong(Long.MAX_VALUE) < minLikes) continue;
+            long ageDays = (now - (Long.parseLong(id) >> 32)) / 86_400; // mã clip TikTok chứa sẵn giờ đăng
+            if (ageDays < MAX_AGE_DAYS && !settled.contains(id)) ages.put("https://www.tiktok.com/@" + user + "/video/" + id, ageDays);
+        }
+        Set<String> have = ages.isEmpty() ? Set.of() : known.apply(ages.keySet());
+        List<Map<String, Object>> out = new ArrayList<>();
+        Exception failed = null;
+        int read = 0;
+        for (Map.Entry<String, Long> e : ages.entrySet()) {
+            if (have.contains(e.getKey())) continue;
+            JsonNode v;
+            try {
+                v = call("", Map.of("url", e.getKey()));
+            } catch (InterruptedException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                failed = ex; // clip bị xoá hoặc riêng tư: bỏ qua clip đó
+                continue;
+            }
+            read++;
+            Map<String, Object> it = v.path("is_ad").asBoolean() || v.path("images").size() > 0 ? null : item(v);
+            if (it != null && ((Number) it.get("reactions")).intValue() >= minLikes) {
+                it.put("url", e.getKey());
+                out.add(it);
+            } else if (e.getValue() >= SETTLED_DAYS) settled.add(e.getKey().substring(e.getKey().lastIndexOf('/') + 1));
+        }
+        if (read == 0 && failed != null) throw failed;
+        return out;
+    }
+
+    /** "Tên kênh (@ten)". */
+    public String channelName(String handle) throws Exception {
+        String user = handle.replaceFirst("^@", "");
+        String nick = channelState(user).path("userInfo").path("nickname").asText("").trim();
+        return nick.isBlank() ? "@" + user : nick + " (@" + user + ")";
+    }
+
+    private JsonNode channelState(String user) throws Exception {
+        java.util.regex.Matcher m = EMBED_STATE.matcher(get("https://www.tiktok.com/embed/@" + URLEncoder.encode(user, StandardCharsets.UTF_8)));
+        if (m.find()) {
+            for (JsonNode page : objectMapper.readTree(m.group(1)).path("source").path("data")) {
+                if (page.path("videoList").size() > 0) return page;
+            }
+        }
+        throw new IllegalStateException("Không đọc được kênh TikTok @" + user + ": sai tên, kênh riêng tư hoặc chưa có clip");
+    }
+
     private static Map<String, Object> item(JsonNode v) {
-        String id = v.path("video_id").asText();
+        String id = v.path("video_id").asText(v.path("id").asText());
         String user = v.path("author").path("unique_id").asText();
         if (id.isBlank() || user.isBlank()) return null;
         String caption = v.path("title").asText().trim();
@@ -149,7 +210,14 @@ public class TikTokTagService {
             }
             if (root.path("code").asInt(-1) == 0) return root.path("data");
         }
-        throw new IllegalStateException("Không đọc được hashtag TikTok: " + root.path("msg").asText("không rõ lỗi"));
+        throw new IllegalStateException("Không đọc được TikTok: " + root.path("msg").asText("không rõ lỗi"));
+    }
+
+    String get(String url) throws Exception {
+        HttpResponse<String> res = http.send(HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(20)).header("User-Agent", "Mozilla/5.0").GET().build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (res.statusCode() >= 400) throw new IllegalStateException("TikTok trả lỗi HTTP " + res.statusCode());
+        return res.body();
     }
 
     String post(String path, String form) throws Exception {

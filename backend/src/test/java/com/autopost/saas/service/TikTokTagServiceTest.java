@@ -13,7 +13,14 @@ class TikTokTagServiceTest {
 
     private final List<String> calls = new ArrayList<>();
     private final Deque<String> answers = new ArrayDeque<>();
+    private String embed;
     private final TikTokTagService service = new TikTokTagService() {
+        @Override
+        String get(String url) {
+            calls.add(url);
+            return embed;
+        }
+
         @Override
         String post(String path, String form) {
             calls.add(path + "?" + form);
@@ -65,6 +72,38 @@ class TikTokTagServiceTest {
         assertThat(service.fetch(TikTokTagService.urlOf("mèocon"), 1)).isEmpty();
         answers.add(SEARCH);
         assertThatThrownBy(() -> service.fetch(TikTokTagService.urlOf("khongco"), 1)).hasMessage("TikTok không có hashtag #khongco");
+    }
+
+    private static String clipId(int ageDays, int n) {
+        return String.valueOf(((Instant.now().getEpochSecond() - ageDays * 86400L) << 32) + n);
+    }
+
+    private static String one(String video) {
+        return "{\"code\":0,\"data\":" + video.replace("video_id", "id") + "}";
+    }
+
+    @Test
+    void channelAsksLikesOnlyForNewClips() throws Exception {
+        String fresh = clipId(1, 1), known = clipId(2, 2), old = clipId(90, 3), fewViews = clipId(1, 4), slow = clipId(10, 5);
+        embed = "<script id=\"__FRONTITY_CONNECT_STATE__\" type=\"application/json\">{\"source\":{\"data\":{\"/x\":{},\"/embed/@bo\":{\"userInfo\":{\"nickname\":\"Nhà Bơ\"},\"videoList\":["
+                + "{\"id\":\"" + fresh + "\",\"playCount\":900},{\"id\":\"" + known + "\",\"playCount\":900},{\"id\":\"" + old + "\"},{\"id\":\"" + fewViews + "\",\"playCount\":3},{\"id\":\"" + slow + "\",\"playCount\":900}]}}}}</script>";
+        answers.addAll(List.of(one(video(fresh, 1, "")), one(video(slow, 10, "").replace("\"digg_count\":10", "\"digg_count\":4"))));
+        Set<String> have = Set.of("https://www.tiktok.com/@bo/video/" + known);
+        List<Map<String, Object>> items = service.fetchChannel("@bo", 5, u -> have);
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0)).containsEntry("url", "https://www.tiktok.com/@bo/video/" + fresh).containsEntry("reactions", 10).containsEntry("author", "Nhà Bơ (@bo)");
+        assertThat(calls).hasSize(3);
+        // Lượt sau: clip cũ ít tim không hỏi lại
+        answers.add(one(video(fresh, 1, "")));
+        service.fetchChannel("@bo", 5, u -> have);
+        assertThat(calls).hasSize(5);
+        assertThat(service.channelName("@bo")).isEqualTo("Nhà Bơ (@bo)");
+    }
+
+    @Test
+    void channelErrorsAreReported() {
+        embed = "<html></html>";
+        assertThatThrownBy(() -> service.fetchChannel("@bo", 5, u -> Set.of())).hasMessageContaining("Không đọc được kênh TikTok @bo");
     }
 
     @Test

@@ -404,7 +404,7 @@ public class ViralSourceScanService {
     }
 
     /** Feed kênh TikTok không có số liệu → ghép tim/bình luận/lượt xem từ worker, chỉ giữ clip đủ tim. */
-    private List<Map<String, Object>> withTikTokStats(String handle, List<Map<String, Object>> items, int minLikes) {
+    private synchronized List<Map<String, Object>> withTikTokStats(String handle, List<Map<String, Object>> items, int minLikes) {
         Map<String, Object> body = videoToolController.huntTikTokChannel(new HashMap<>(Map.of("handle", handle, "limit", 30))).getBody();
         if (body == null || !Boolean.TRUE.equals(body.get("success")) || !(body.get("items") instanceof List<?> list))
             throw new IllegalStateException("Worker không phản hồi số tim của kênh " + handle);
@@ -1205,10 +1205,18 @@ public class ViralSourceScanService {
                     if (!byHand && now - channelStatsAt.getOrDefault(source.getId(), 0L) < CHANNEL_STATS_MS) return 0;
                     channelStatsAt.put(source.getId(), now);
                 }
-                items = conditional
-                        ? rssFeedService.fetchIfChanged(source.getUrl(), SCAN_LIMIT_PER_SOURCE)
-                        : rssFeedService.fetch(source.getUrl(), SCAN_LIMIT_PER_SOURCE);
-                if (channel != null) items = withTikTokStats(channel, items, keywordMinLikes(channelLane));
+                try {
+                    items = conditional
+                            ? rssFeedService.fetchIfChanged(source.getUrl(), SCAN_LIMIT_PER_SOURCE)
+                            : rssFeedService.fetch(source.getUrl(), SCAN_LIMIT_PER_SOURCE);
+                    if (channel != null && !items.isEmpty()) items = withTikTokStats(channel, items, keywordMinLikes(channelLane));
+                } catch (Exception e) {
+                    // Máy không có RSSHub hoặc yt-dlp → đọc thẳng trang nhúng công khai của kênh
+                    String handle = tikTokChannel(source);
+                    if (handle == null) throw e;
+                    log.debug("[ViralScan] {} đọc qua trang nhúng: {}", handle, e.getMessage());
+                    items = tikTokTagService.fetchChannel(handle, channel != null ? keywordMinLikes(channelLane) : 0, inboxRepository::findExistingUrls);
+                }
                 // Báo trả 304 (không đổi) thì giữ cảnh báo của lượt trước, đừng xoá
                 if ("RSS".equals(source.getType())) staleNote = items.isEmpty() ? source.getLastScanNote() : staleFeedNote(items, LocalDateTime.now());
                 // Tin theo từ khoá (Bing) hay lẫn bài cũ vài tháng → chỉ lấy bài 3 ngày gần đây

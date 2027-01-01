@@ -105,6 +105,8 @@ class TeamSourcesTest {
             assertThat(lane.getRawOnly()).isTrue();
             assertThat(lane.getKeywordMinLikes()).isEqualTo(1000);
             assertThat(sources.values()).anyMatch(s -> lane.getId().equals(s.getLaneId()) && "TIKTOK_TAG".equals(s.getType()));
+            // kênh TikTok: link công khai trong file, lưu vào máy thành feed
+            assertThat(sources.values()).anyMatch(s -> lane.getId().equals(s.getLaneId()) && s.getUrl().startsWith(RssFeedService.RSSHUB_BASE + "/tiktok/user/@"));
         }
         assertThat(savedLanes).anyMatch(l -> l.getCaptionLang() == null && l.getRawOnly() == null);
     }

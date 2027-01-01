@@ -178,6 +178,51 @@
       "keywordMinLikes": 1000,
       "sources": [
         {
+          "name": "Fener OO (@_hoavagio2345)",
+          "url": "https://www.tiktok.com/@_hoavagio2345",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Mi Muống Nè (@mimuongbeo)",
+          "url": "https://www.tiktok.com/@mimuongbeo",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Mộng Mơ Mỹ Miều (@mongmomymieu)",
+          "url": "https://www.tiktok.com/@mongmomymieu",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Nguyễn Thị Bông Chén (@cici_channel88)",
+          "url": "https://www.tiktok.com/@cici_channel88",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Nhà Bo có mèo (@tiemmeonhabo)",
+          "url": "https://www.tiktok.com/@tiemmeonhabo",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
           "name": "Threads @conmeobap",
           "url": "https://www.threads.net/@conmeobap",
           "type": "THREADS",
@@ -338,6 +383,15 @@
           "description": "Hashtag TikTok",
           "autoScan": true,
           "continuous": true
+        },
+        {
+          "name": "vitamin meomeo (@vitaminmeomeo4920)",
+          "url": "https://www.tiktok.com/@vitaminmeomeo4920",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
         }
       ]
     },
@@ -349,6 +403,96 @@
       "rawOnly": true,
       "keywordMinLikes": 1000,
       "sources": [
+        {
+          "name": "Arizona Foster Kittens (@azfosterkittens)",
+          "url": "https://www.tiktok.com/@azfosterkittens",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "bbheadcat (@bbheadcat)",
+          "url": "https://www.tiktok.com/@bbheadcat",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "CatchaosTV (@catchaostv_)",
+          "url": "https://www.tiktok.com/@catchaostv_",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Cosmo (@cosmovcat)",
+          "url": "https://www.tiktok.com/@cosmovcat",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "iamrigbycat (@iamrigbycat)",
+          "url": "https://www.tiktok.com/@iamrigbycat",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "kloutkittens (@kittensklout)",
+          "url": "https://www.tiktok.com/@kittensklout",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "lovepet342 (@lovepet342)",
+          "url": "https://www.tiktok.com/@lovepet342",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "lulu与芝芝 (@luluand_sesame)",
+          "url": "https://www.tiktok.com/@luluand_sesame",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Mochi with the curly ears (@mochithemousecat)",
+          "url": "https://www.tiktok.com/@mochithemousecat",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "NANA (@nana_wave)",
+          "url": "https://www.tiktok.com/@nana_wave",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
         {
           "name": "Threads: british shorthair",
           "url": "https://www.threads.net/search?q=british+shorthair&serp_type=default",
@@ -535,6 +679,15 @@
           "type": "TIKTOK_TAG",
           "category": null,
           "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Vitamin Cute (@vitamin.cute7)",
+          "url": "https://www.tiktok.com/@vitamin.cute7",
+          "type": "RSS",
+          "category": null,
+          "description": "Kênh TikTok",
           "autoScan": true,
           "continuous": true
         }
