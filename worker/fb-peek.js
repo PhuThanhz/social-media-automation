@@ -21,6 +21,7 @@ function mediaOf(attachments) {
   const images = new Set();
   let video = '';
   let cover = '';
+  let hasVideo = false;
   walk(attachments, (n) => {
     if (n.__typename === 'Photo') {
       const uri = n.viewer_image?.uri || n.photo_image?.uri || n.image?.uri || n.large_share_image?.uri;
@@ -28,12 +29,13 @@ function mediaOf(attachments) {
     }
     const file = n.browser_native_hd_url || n.browser_native_sd_url;
     if (file && !video) video = file;
+    if (n.__typename === 'Video') hasVideo = true;
     const thumb = n.preferred_thumbnail?.image?.uri || n.first_frame_thumbnail || n.thumbnailImage?.uri;
     if (thumb && !cover) cover = thumb;
     // Bài chia sẻ link báo: ảnh nằm ở large_share_image
     if (n.large_share_image?.uri) images.add(n.large_share_image.uri);
   });
-  return { images: [...images], video, cover };
+  return { images: [...images], video, cover, hasVideo: hasVideo || Boolean(video) };
 }
 
 /** Link ổn định theo mã số: link pfbid của Facebook đổi sau mỗi lần tải nên không so trùng được. */
@@ -115,4 +117,4 @@ async function peekFacebook(sourceUrl, fetchImpl = fetch) {
   }
 }
 
-module.exports = { peekFacebook, parseLatest, stableUrl };
+module.exports = { peekFacebook, parseLatest, stableUrl, HEADERS, walk, mediaOf };

@@ -107,6 +107,7 @@ const { huntFacebookFeed } = require('./fb-feed-hunter');
 const { selectFacebookBackground } = require('./fb-background');
 const { actorFromHtml, renamedPageName, modalShowsName } = require('./facebook-identity');
 const { isNetworkError, waitForNetwork, mediaFailure } = require('./network-status');
+const { findStory, fetchPublicStory, fetchAlbumPhotos, isLoginPageText } = require('./fb-story');
 const {
   isVideoCoverFrameUrl,
   looksLikeVideoUrl,
@@ -1406,7 +1407,7 @@ process.on('beforeExit', flushScrapeCacheSync);
 function getScrapeCacheKey(sourceUrl, scrapeLimit, minViewsThreshold, shouldIncludeCredit, identityKey) {
   // Tăng version khi thay đổi quy tắc nhận diện media. Nếu không, kết quả cũ chỉ có thumbnail/ảnh
   // sẽ tiếp tục được trả về trong 6 giờ dù worker đã sửa đúng cách lấy video Threads.
-  return `media-v3::${sourceUrl}::${scrapeLimit}::${minViewsThreshold}::${shouldIncludeCredit}::${identityKey || 'anon'}`;
+  return `media-v4::${sourceUrl}::${scrapeLimit}::${minViewsThreshold}::${shouldIncludeCredit}::${identityKey || 'anon'}`;
 }
 // Không đưa cookie thô vào cache key/log — chỉ dùng hash ngắn để phân biệt các cookie khác nhau.
 function computeScrapeIdentityKey(socialAccountId, cookieString) {
@@ -8692,6 +8693,40 @@ app.post('/api/scrape-content', (req, res) => {
   return scrapeContentHandler(req, res);
 });
 
+/** Media đủ của bài công khai: album lấy hết ảnh. null = chưa đủ chắc, để đường mở trình duyệt xử lý. */
+async function publicStoryMedia(story) {
+  if (!story) return null;
+  if (story.isVideo) return story.video && !story.images.length ? [story.video] : null;
+  if (!story.images.length) return story.text ? [] : null;
+  if (story.photoCount <= story.images.length) return story.images;
+  const all = await fetchAlbumPhotos(story);
+  return all.length >= Math.min(story.photoCount, 40) ? all : null;
+}
+
+function facebookStoryResult(story, media, sourceUrl, includeCredit) {
+  let content = cleanScrapedCaption(story.text || '');
+  if (includeCredit && !content.includes('Cre:')) {
+    const anon = !story.author || /ẩn danh|anonymous/i.test(story.author);
+    content += `\n\nCre: ${anon ? 'Member ẩn danh' : story.author}`;
+  }
+  const item = attachMediaMetadata({
+    title: content.length > 80 ? content.slice(0, 80) + '...' : content,
+    originalUrl: sourceUrl,
+    content,
+    mediaUrls: media,
+    author: story.author,
+  }, story.isVideo ? media : []);
+  return {
+    success: true,
+    mediaFound: media.length > 0,
+    mediaType: item.mediaType,
+    mediaCount: item.mediaCount,
+    videoCount: item.videoCount,
+    imageCount: item.imageCount,
+    items: [item],
+  };
+}
+
 async function scrapeContentHandler(req, res) {
   let { sourceUrl, sourceType = 'WEBSITE_CRAWLER', limit, minViews, includeCredit, forceRefresh, socialAccountId, cookieString } = req.body;
   const shouldIncludeCredit = includeCredit === true || includeCredit === 'true';
@@ -9578,6 +9613,19 @@ async function scrapeContentHandler(req, res) {
       ? fetchFacebookPublicAnchor(sourceUrl).catch(() => null)
       : Promise.resolve(null);
 
+    // Bài công khai: lấy thẳng theo mã bài, không mở trình duyệt, không dùng nick
+    if (/\/(posts|permalink|videos|watch|reel)\b|(?:story|permalink)\.php/i.test(sourceUrl)) {
+      const story = await fetchPublicStory(sourceUrl);
+      const media = await publicStoryMedia(story);
+      if (media) {
+        const result = facebookStoryResult(story, media, sourceUrl, shouldIncludeCredit);
+        console.log(`[FB_Scraper] ✅ Lấy đúng bài theo mã bài (không cần nick): ${result.mediaCount} media | ${sourceUrl}`);
+        scrapeCache[scrapeCacheKey] = { result, scrapedAt: Date.now() };
+        saveScrapeCache();
+        return res.json(result);
+      }
+    }
+
     let releaseContext = null;
     try {
       // Context từ browserPool (chung process Chromium) hoặc tự mở Chromium dự phòng nếu pool đầy/chờ quá 10s
@@ -9830,6 +9878,7 @@ async function scrapeContentHandler(req, res) {
         }
 
         const html = await page.content();
+        const pageStory = findStory(html, [sourceUrl, page.url()]);
 
         // 1. Trích xuất Video MP4 thật (nếu có) — CHỈ trích xuất khi bài viết THỰC SỰ là video (hasMainVideo hoặc link Reel/Watch)
         const hasFullVideoUrl = (list) => list.some(u => !u.includes('bytestart=') && !u.includes('byteend=') && !isAudioOnlyMp4(u));
@@ -9974,6 +10023,7 @@ async function scrapeContentHandler(req, res) {
         // 0..cuối trên CÙNG base URL đó — CDN của Facebook trả cả file khi bytestart/byteend bao
         // trùm toàn bộ dung lượng, không cần tải từng đoạn rồi tự nối.
         const reconstructedFullUrls = [];
+        let isStoryWithoutVideo = false;
         if (!hasFullVideoUrl(videoUrls)) {
           for (const [baseUrl, total] of videoTotalBytesByBaseUrl.entries()) {
             if (!isAudioOnlyMp4(baseUrl)) {
@@ -10254,6 +10304,8 @@ async function scrapeContentHandler(req, res) {
                   btn.remove();
                 }
               });
+              // Facebook vẽ emoji bằng <img alt="🥰">: đổi lại thành chữ, không thì mất sạch emoji
+              clone.querySelectorAll('img[alt]').forEach(img => { if (/^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]+$/u.test(img.alt)) img.replaceWith(img.alt); });
               clone.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
               clone.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6, li, section').forEach(block => {
                 block.prepend('\n');
@@ -10487,6 +10539,26 @@ async function scrapeContentHandler(req, res) {
           postData.caption = '';
         }
 
+        // Có dữ liệu gốc đúng mã bài → tin dữ liệu đó, không tin phần đoán theo vị trí trên màn hình
+        if (pageStory) {
+          postData.caption = pageStory.text;
+          if (pageStory.author) postData.author = pageStory.author;
+          if (!pageStory.isVideo) {
+            videoUrls = [];
+            reconstructedFullUrls.length = 0;
+            isStoryWithoutVideo = true;
+            const own = extractFbImageIds(pageStory.images);
+            const sameAlbum = [...extractFbImageIds(photoUrls)].some((id) => own.has(id));
+            if (!pageStory.images.length || !sameAlbum || photoUrls.length < pageStory.images.length) photoUrls = pageStory.images;
+            if (!pageStory.images.length) postData.ogImage = '';
+          } else if (pageStory.video) {
+            videoUrls = [pageStory.video];
+            reconstructedFullUrls.length = 0;
+          }
+        } else if (isLoginPageText(postData.caption)) {
+          throw new Error('Không cào được: Facebook đòi đăng nhập mới xem được bài này (nick đang dùng hết hạn hoặc chưa vào nhóm)');
+        }
+
         await releaseContext();
         releaseContext = null;
 
@@ -10507,7 +10579,7 @@ async function scrapeContentHandler(req, res) {
         // khi đăng lại. Bỏ hẳn video trong trường hợp đó, chỉ giữ ảnh nếu có, giống cách /api/post-facebook
         // đã xử lý an toàn ở phía đăng bài.
         let fullVideoUrl = reconstructedFullUrls[0] || videoUrls.find(u => !u.includes('bytestart=') && !u.includes('byteend='));
-        if (!fullVideoUrl && (hasMainVideo || isReelOrWatchUrl || sourceUrl.includes('/share/v/') || sourceUrl.includes('/watch/') || sourceUrl.includes('/reel/') || sourceUrl.includes('/videos/'))) {
+        if (!fullVideoUrl && !isStoryWithoutVideo && (hasMainVideo || isReelOrWatchUrl || sourceUrl.includes('/share/v/') || sourceUrl.includes('/watch/') || sourceUrl.includes('/reel/') || sourceUrl.includes('/videos/'))) {
           try {
             console.log(`[FB_Scraper] 🎬 Thử gọi extractVideoDirectly cứu cánh cho link video...`);
             const directRes = await extractVideoDirectly(sourceUrl);
@@ -11409,6 +11481,20 @@ async function getFallbackFbCookie() {
   return null;
 }
 
+function storyExtractResult(story, media) {
+  const photos = story.isVideo ? [] : media;
+  return {
+    success: true,
+    sourceType: 'FACEBOOK',
+    title: story.text || (story.isVideo ? 'Video Facebook' : 'Bài viết Facebook'),
+    content: story.text,
+    videoUrl: story.isVideo ? media[0] : null,
+    mediaUrls: media,
+    photos,
+    thumbnail: photos[0] || null,
+  };
+}
+
 // Hàm trích xuất link Video trực tiếp (.mp4) từ TikTok, Douyin, Threads, Facebook hoặc Instagram
 async function extractVideoDirectly(url, options = {}) {
   if (!url) {
@@ -11485,6 +11571,15 @@ async function extractVideoDirectly(url, options = {}) {
         console.log(`[ExtractVideo] 🔄 Resolved Facebook redirect: ${url}`);
       }
     } catch (_) { }
+  }
+
+  if (isFb) {
+    const story = await fetchPublicStory(url);
+    const media = await publicStoryMedia(story);
+    if (media) {
+      console.log(`[ExtractVideo] ✅ Lấy đúng bài theo mã bài (FACEBOOK, không cần nick): ${media.length} media`);
+      return storyExtractResult(story, media);
+    }
   }
 
   let cookieString = options.cookieString || null;
@@ -11710,6 +11805,18 @@ async function extractVideoDirectly(url, options = {}) {
       await page.waitForTimeout(2500);
 
       let html = await page.content();
+      // Trang đã đăng nhập (bài trong group): lấy theo đúng mã bài
+      const pageStory = findStory(html, [url, page.url()]);
+      if (pageStory && (pageStory.video || !pageStory.isVideo) && (pageStory.text || pageStory.video || pageStory.images.length)) {
+        return storyExtractResult(pageStory, pageStory.video ? [pageStory.video] : pageStory.images);
+      }
+      const isVideoLink = [url, page.url()].some((u) => /\/(?:share\/[rv]|reel|watch|videos)\b|fb\.watch/i.test(u));
+      // Không phải link video và cũng không có khung phát trong chính bài → mọi video tìm được là của bài khác
+      if (!pageStory?.isVideo && !isVideoLink) {
+        const ownVideo = await page.evaluate(() => Array.from(document.querySelectorAll('div[role="dialog"] video, div[role="article"] video'))
+          .some((v) => !v.closest('[aria-label*="Bình luận" i], [aria-label*="Comment" i], a[href*="/stories/"]'))).catch(() => false);
+        if (!ownVideo) return { success: false, error: 'Không đọc được đúng bài này (Facebook đòi đăng nhập, hoặc nick chưa vào nhóm).' };
+      }
       videoUrl = extractBestHdVideoUrl(html);
 
       // Thử lấy link trực tiếp từ DOM video element

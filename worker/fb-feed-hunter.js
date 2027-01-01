@@ -1216,6 +1216,22 @@ async function huntFacebookFeed(params, deps = {}) {
               return s;
             };
 
+            // Facebook vẽ emoji bằng <img alt="🥰"> nên innerText làm mất emoji: chèn tạm chữ emoji cạnh ảnh, đọc xong gỡ ra
+            const textWithEmoji = (el) => {
+              if (!el) return '';
+              const added = [];
+              for (const img of el.querySelectorAll('img[alt]')) {
+                if (!/^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]+$/u.test(img.alt)) continue;
+                const t = document.createElement('span');
+                t.textContent = img.alt;
+                img.before(t);
+                added.push(t);
+              }
+              const text = el.innerText || '';
+              added.forEach((t) => t.remove());
+              return text.replace(/\uFFFC/g, '');
+            };
+
             let caption = '';
             // Chuỗi bị Facebook xáo (chống cào): token dài lẫn chữ + số, không phải link.
             const isJunkWord = (w) => w.length >= 12 && /[a-zA-Z]/.test(w) && /\d/.test(w) && !/^https?:\/\//i.test(w);
@@ -1228,7 +1244,7 @@ async function huntFacebookFeed(params, deps = {}) {
             const msgEl = Array.from(art.querySelectorAll('div[data-ad-preview="message"], div[data-ad-comet-preview="message"]'))
               .find((el) => !inNestedArticle(el));
             if (msgEl) {
-              caption = cleanSeeMoreText(msgEl.innerText || '');
+              caption = cleanSeeMoreText(textWithEmoji(msgEl));
             } else {
               // Ưu tiên 2: Định vị chính xác vùng Caption nằm giữa Header bài viết và Media/Toolbar
               const toolbar = art.querySelector('[role="toolbar"], [aria-label*="Thích" i], [aria-label*="Like" i], [aria-label*="Chia sẻ" i]');
@@ -1269,8 +1285,8 @@ async function huntFacebookFeed(params, deps = {}) {
               if (candidates.length > 0) {
                 // Ghép tất cả các đoạn văn không lồng nhau theo đúng thứ tự hiển thị DOM
                 const topLevelCandidates = candidates.filter((c) => !candidates.some((other) => other !== c && other.contains(c)));
-                const combined = topLevelCandidates.map((c) => cleanSeeMoreText(c.innerText || '')).filter(Boolean).join('\n\n');
-                caption = cleanSeeMoreText(combined || candidates[0]?.innerText || '');
+                const combined = topLevelCandidates.map((c) => cleanSeeMoreText(textWithEmoji(c))).filter(Boolean).join('\n\n');
+                caption = cleanSeeMoreText(combined || textWithEmoji(candidates[0]));
               }
             }
 
@@ -1284,7 +1300,7 @@ async function huntFacebookFeed(params, deps = {}) {
               const imgWithAlt = art.querySelector('img[alt]');
               if (imgWithAlt) {
                 const alt = (imgWithAlt.getAttribute('alt') || '').trim();
-                if (alt && !/^(?:Có thể là|May be an image of|Hình ảnh về|Image may contain)/i.test(alt) && alt.length > 10) {
+                if (alt && !/^(?:Có thể là|May be an image of|Hình ảnh về|Image may contain|Không có mô tả ảnh|No photo description)/i.test(alt) && alt.length > 10) {
                   caption = alt;
                 }
               }
