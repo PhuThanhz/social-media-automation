@@ -1040,7 +1040,10 @@ body .dashboard-shell .ant-table-tbody > tr.ant-table-measure-row > td { height:
 .poster-anon-row { margin-top: 14px; }
 .poster-anon-sub, .poster-tcard-hint { color: var(--sf-text-3); }
 .graph-api-page .ap-panel { padding: 14px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 14px; background: rgba(255, 255, 255, 0.045); }
-.ap-list { padding-right: 6px; }
+/* Các dòng Trang tách rời nhau, dòng đang chọn không dính thành một khối */
+.ap-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; padding-right: 6px; }
+.ap-panel.is-big .ap-list { row-gap: 6px; }
+.ap-item, .ap-panel.is-big .ap-item { min-height: 44px; padding-inline: 12px 8px; }
 .ap-list .ap-item:hover { background: rgba(255, 255, 255, 0.07); }
 
 /* Thanh cuộn: mảnh, không có rãnh đen */
