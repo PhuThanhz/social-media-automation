@@ -138,4 +138,28 @@ class PostQueueServiceGroupBlockHoldTest {
         publishedEarlier("GROUP_ONLY:263510030791508");
         assertThat(service.holdIfRepostInGroup(repost("GROUP_ONLY:263510030791508"))).isFalse();
     }
+
+    @Test
+    void networkDownRequeuesInsteadOfFailing() {
+        PostQueue p = post(PAGE + ":PERSONAL_COOKIE:228", GROUPS);
+        p.setStatus("PROCESSING");
+        assertThat(service.requeueIfNetworkDown(p, "Lỗi Playwright Worker: 500 : {\"error\":\"Chỉ tải được 0/1 media. Đã dừng đăng Group\"}")).isFalse();
+        assertThat(p.getStatus()).isEqualTo("PROCESSING");
+        assertThat(service.requeueIfNetworkDown(p, "Lỗi Playwright Worker: 500 : {\"error\":\"MAY_MAT_MANG: Chỉ tải được 0/1 media.\"}")).isTrue();
+        assertThat(p.getStatus()).isEqualTo("PENDING");
+        assertThat(p.getScheduledAt()).isAfter(java.time.LocalDateTime.now().plusMinutes(2));
+    }
+
+    @Test
+    void sendsOnlyVerifiedFacebookNamesOfThePage() {
+        FacebookPageAccessRepository access = mock(FacebookPageAccessRepository.class);
+        PostQueueService s = new PostQueueService(repo, socialAccountRepository, mock(PostQueueGroupResultRepository.class),
+                mock(FacebookGraphApiService.class), mock(GeminiService.class), access, mock(WorkerRouterService.class),
+                new ViaCookieFollowService(socialAccountRepository), new NickThrottleService(), mock(SocialAccountService.class));
+        when(access.findByPageIdAndActiveTrue(PAGE)).thenReturn(List.of(
+                com.autopost.saas.entity.FacebookPageAccess.builder().pageName("Trang Mới").verificationStatus("VERIFIED").build(),
+                com.autopost.saas.entity.FacebookPageAccess.builder().pageName("Tự khai").verificationStatus("DISCOVERED").build()));
+        assertThat(s.facebookPageNames(PAGE)).containsExactly("Trang Mới");
+        assertThat(s.facebookPageNames(null)).isEmpty();
+    }
 }

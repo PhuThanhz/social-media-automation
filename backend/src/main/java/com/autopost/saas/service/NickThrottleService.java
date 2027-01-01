@@ -119,9 +119,9 @@ public class NickThrottleService {
     }
 
     private static void prune(Deque<Long> starts, long nowMs) {
-        while (!starts.isEmpty() && nowMs - starts.peekFirst() >= HOUR_MS) {
-            starts.pollFirst();
-        }
+        // Xét từng mốc: sau khi khởi động lại, các mốc nạp từ database không theo thứ tự thời gian. Trước đây chỉ xét mốc
+        // đầu nên một bài mới nằm đầu giữ mọi bài cũ, nick đứng im gần 1 giờ (31/12 đếm 15 bài trong khi chỉ có 8).
+        starts.removeIf(startedMs -> nowMs - startedMs >= HOUR_MS);
     }
 
     private static String sha256(String value) {

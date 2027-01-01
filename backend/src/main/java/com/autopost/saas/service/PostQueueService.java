@@ -252,6 +252,19 @@ public class PostQueueService {
         return postQueueRepository.save(post);
     }
 
+    /** Dấu worker gắn khi không tải được ảnh/video vì máy mất mạng (worker/network-status.js) — chưa mở hộp đăng bài. */
+    private static final String NETWORK_DOWN_MARKER = "MAY_MAT_MANG";
+    static final int NETWORK_RETRY_MINUTES = 3;
+
+    /** Máy mất mạng trước khi mở hộp đăng: hẹn đăng lại sau ít phút, không đánh lỗi. false nếu là lỗi khác. */
+    boolean requeueIfNetworkDown(PostQueue post, String rawError) {
+        if (rawError == null || !rawError.contains(NETWORK_DOWN_MARKER)) return false;
+        post.setStatus("PENDING");
+        post.setScheduledAt(LocalDateTime.now().plusMinutes(NETWORK_RETRY_MINUTES));
+        post.setErrorMessage("Máy mất mạng lúc đăng — sẽ tự đăng lại khi có mạng.");
+        return true;
+    }
+
     public boolean publishPostNow(Long postId) {
         inFlightPosts.merge(postId, 1, Integer::sum);
         CURRENT_POST_ID.set(postId);
@@ -1072,6 +1085,7 @@ public class PostQueueService {
                 long elapsedSec = Math.max(1, (System.currentTimeMillis() - startPublishMillis) / 1000);
                 post.setExecutionDurationSeconds((int) elapsedSec);
                 log.info("✅ Đăng bài thành công cho Post ID: {}{} (Thời gian thực thi: {}s)", postId, currentAccount == account ? "" : " (qua tài khoản dự phòng)", elapsedSec);
+                if (currentAccount != null) viaGroupBlockedUntil.remove(viaGroupKey(currentAccount.getId(), post.getTargetGroupNames()));
                 post.setStatus("PUBLISHED");
                 post.setPublishedAt(LocalDateTime.now());
                 if (post.getPublishedPostUrl() == null || post.getPublishedPostUrl().isBlank()) {
@@ -1165,6 +1179,19 @@ public class PostQueueService {
                     if (postExecutionAttemptRepository != null) {
                         executionAttempt.setStatus("TIMEOUT");
                         executionAttempt.setErrorMessage("Ambiguous worker read timeout: " + e.getMessage());
+                        executionAttempt.setFinishedAt(LocalDateTime.now());
+                        try { postExecutionAttemptRepository.save(executionAttempt); } catch (Exception ignored) {}
+                    }
+                    return false;
+                }
+                if (requeueIfNetworkDown(post, e.getMessage())) {
+                    log.warn("📡 Máy mất mạng khi đăng Post ID {} — hẹn đăng lại sau {} phút.", postId, NETWORK_RETRY_MINUTES);
+                    postQueueRepository.save(post);
+                    postQueueRepository.releaseLease(postId, lockToken);
+                    if (postExecutionAttemptRepository != null) {
+                        executionAttempt.setStatus("FAILED");
+                        executionAttempt.setErrorCode("NETWORK_DOWN");
+                        executionAttempt.setErrorMessage(e.getMessage());
                         executionAttempt.setFinishedAt(LocalDateTime.now());
                         try { postExecutionAttemptRepository.save(executionAttempt); } catch (Exception ignored) {}
                     }
@@ -2750,6 +2777,9 @@ public class PostQueueService {
             requestBody.put("pageName", effectiveAccount != null ? effectiveAccount.getPageName() : "Trang Facebook");
             requestBody.put("pageId", effectiveAccount != null ? effectiveAccount.getPlatformAccountId() : null);
             requestBody.put("targetFanpageId", effectiveAccount != null ? effectiveAccount.getPlatformAccountId() : null);
+            if (effectiveAccount != null) {
+                requestBody.put("facebookPageNames", facebookPageNames(effectiveAccount.getPlatformAccountId()));
+            }
         }
 
         requestBody.put("socialAccountId", String.valueOf(effectiveAccount != null ? effectiveAccount.getId() : (account != null ? account.getId() : "")));
@@ -2783,6 +2813,20 @@ public class PostQueueService {
             return new GroupPublishResult(warning, postUrl);
         } catch (Exception e) {
             throw new RuntimeException("Lỗi Playwright Worker: " + e.getMessage(), e);
+        }
+    }
+
+    /** Tên Trang đọc được từ chính Facebook (mục "Trang bạn quản lý") — Trang đổi tên thì khác tên lưu ở kết nối. */
+    List<String> facebookPageNames(String pageId) {
+        if (facebookPageAccessRepository == null || pageId == null || pageId.isBlank()) return List.of();
+        try {
+            return facebookPageAccessRepository.findByPageIdAndActiveTrue(pageId).stream()
+                    .filter(a -> "VERIFIED".equals(a.getVerificationStatus()))
+                    .map(FacebookPageAccess::getPageName)
+                    .filter(n -> n != null && !n.isBlank())
+                    .map(String::trim).distinct().toList();
+        } catch (Exception e) {
+            return List.of();
         }
     }
 

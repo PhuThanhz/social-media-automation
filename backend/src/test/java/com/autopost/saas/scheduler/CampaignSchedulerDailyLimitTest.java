@@ -62,6 +62,26 @@ class CampaignSchedulerDailyLimitTest {
         verify(service, times(1)).isAtDailyLimit(argThat(a -> a != null && a.getId() == 1L));
     }
 
+    @Test
+    void mayMatMangThiGiuNguyenBaiCho() {
+        PostQueueRepository posts = mock(PostQueueRepository.class);
+        PostQueueService service = mock(PostQueueService.class);
+        PostingWindowService window = mock(PostingWindowService.class);
+        com.autopost.saas.service.NetworkStatusService network = mock(com.autopost.saas.service.NetworkStatusService.class);
+        when(window.get()).thenReturn(new PostingWindow(false, LocalTime.of(8, 0), LocalTime.of(22, 0), 240));
+        when(posts.findByStatusAndScheduledAtBeforeOrderByScheduledAtAscIdAsc(anyString(), any()))
+                .thenReturn(List.of(post(1L, LocalDateTime.now().minusHours(1), account(1L, "a"), "GROUP_ONLY:1")));
+        when(network.isOnline()).thenReturn(false);
+
+        CampaignScheduler scheduler = new CampaignScheduler(null, posts, null, mock(SocialAccountRepository.class), null, service,
+                null, null, null, window, mock(NickThrottleService.class), null);
+        scheduler.networkStatus = network;
+        scheduler.executePublishing();
+
+        verify(service, never()).publishPostNow(anyLong());
+        verify(service, never()).isAtDailyLimit(any());
+    }
+
     private static SocialAccount account(Long id, String page) {
         return SocialAccount.builder().id(id).platform("FACEBOOK_PAGE").platformAccountId(page).pageName(page)
                 .accountType("PERSONAL_COOKIE").accessToken("c_user=1; xs=a").tokenStatus("OK").build();

@@ -84,6 +84,8 @@ public class CampaignScheduler {
     private final com.autopost.saas.service.WorkerRouterService workerRouterService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.autopost.saas.service.SocialAccountService socialAccountService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.autopost.saas.service.NetworkStatusService networkStatus;
 
     // 1. TẮT HOÀN TOÀN CÀO TỰ ĐỘNG CHẠY NGẦM: Chỉ cào bài khi người dùng trực tiếp yêu cầu hoặc dán link
     // @Scheduled(fixedRate = 300000)
@@ -386,6 +388,10 @@ public class CampaignScheduler {
                 : postQueueRepository.findByStatusAndScheduledAtBeforeOrderByScheduledAtAscIdAsc("PENDING", now);
 
         if (pendingPosts.isEmpty()) {
+            return;
+        }
+        // Máy mất mạng (hay gặp lúc vừa thức dậy): giữ nguyên bài chờ, đừng đốt thành lỗi "thiếu ảnh/video".
+        if (networkStatus != null && !networkStatus.isOnline()) {
             return;
         }
         if (!onlyStories && pendingPosts.size() >= PENDING_PAGE_SIZE) {
@@ -918,7 +924,9 @@ public class CampaignScheduler {
         if (errorMessage == null) return false;
         String m = errorMessage.toLowerCase();
         // "không mở được modal đăng bài" = lỗi mở hộp đăng bài trong Group — cũng xảy ra TRƯỚC khi gõ/bấm Đăng.
+        // "dừng đăng ... thiếu ảnh/video" = dừng ở bước tải media, chưa mở hộp đăng bài.
         return m.contains("connection refused") || m.contains("i/o error")
+                || (m.contains("chỉ tải được") && m.contains("đã dừng đăng"))
                 || m.contains("không thể mở modal tạo bài viết") || m.contains("không mở được modal đăng bài");
     }
 

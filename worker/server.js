@@ -105,6 +105,8 @@ const { renderDarkQuoteCard } = require('./quote-card');
 const { generateSeedingComments } = require('./ai-seeding');
 const { huntFacebookFeed } = require('./fb-feed-hunter');
 const { selectFacebookBackground } = require('./fb-background');
+const { actorFromHtml, renamedPageName, modalShowsName } = require('./facebook-identity');
+const { isNetworkError, waitForNetwork, mediaFailure } = require('./network-status');
 const {
   isVideoCoverFrameUrl,
   looksLikeVideoUrl,
@@ -1246,7 +1248,7 @@ function isValidMediaResponse(mediaRes, mediaBuffer) {
 
 // Tải 1 media URL qua Playwright request với retry — CDN của FB thỉnh thoảng chặn hotlink hoặc trả
 // response lỗi/thiếu tạm thời, thử lại vài lần trước khi bỏ cuộc thường tự khỏi.
-async function downloadMediaWithRetry(page, mediaUrl, maxAttempts = 3) {
+async function downloadMediaWithRetry(page, mediaUrl, maxAttempts = 3, networkRetried = false) {
   let lastError = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     // 1. Thử dùng native node fetch trước (nhanh hơn, không bị phụ thuộc vào page context)
@@ -1307,6 +1309,11 @@ async function downloadMediaWithRetry(page, mediaUrl, maxAttempts = 3) {
     }
 
     if (attempt < maxAttempts) await new Promise(r => setTimeout(r, 800 * attempt));
+  }
+  // Máy vừa thức dậy / rớt mạng: đợi có mạng rồi tải lại đúng 1 vòng nữa thay vì bỏ luôn bài.
+  if (!networkRetried && isNetworkError(lastError)) {
+    console.log('[Media] 📡 Lỗi mạng khi tải media, đợi có mạng lại (tối đa 45s)...');
+    if (await waitForNetwork()) return downloadMediaWithRetry(page, mediaUrl, maxAttempts, true);
   }
   throw new Error(`Tải media thất bại sau ${maxAttempts} lần thử (${lastError ? lastError.message : 'unknown'})`);
 }
@@ -3262,7 +3269,7 @@ app.post('/api/post-facebook', async (req, res) => {
 
       const canRetrySingleExpiredMedia = urlsToDownload.length === 1 && successfulDownloadCount === 0;
       if (successfulDownloadCount !== urlsToDownload.length && !canRetrySingleExpiredMedia && !recoveredCompleteMediaSet) {
-        throw new Error(`Chỉ tải được ${successfulDownloadCount}/${urlsToDownload.length} media. Đã dừng đăng để tránh bài bị thiếu ảnh/video.`);
+        throw await mediaFailure(`Chỉ tải được ${successfulDownloadCount}/${urlsToDownload.length} media. Đã dừng đăng để tránh bài bị thiếu ảnh/video.`);
       }
       if (urlsToDownload.length === 1 && downloadedFilePaths.length === 0) {
         if (originalUrl) {
@@ -3284,11 +3291,11 @@ app.post('/api/post-facebook', async (req, res) => {
         }
 
         if (downloadedFilePaths.length === 0) {
-          throw new Error(`Không thể tải file Video/Media từ CDN (${urlsToDownload[0].slice(0, 80)}...). Dừng đăng bài để tránh đăng bài bị thiếu clip.`);
+          throw await mediaFailure(`Không thể tải file Video/Media từ CDN (${urlsToDownload[0].slice(0, 80)}...). Dừng đăng bài để tránh đăng bài bị thiếu clip.`);
         }
       }
       if (urlsToDownload.length > 1 && downloadedFilePaths.length === 0) {
-        throw new Error(`Không thể tải 0/${urlsToDownload.length} media của album. Đã dừng đăng để tránh bài bị thiếu toàn bộ ảnh/video.`);
+        throw await mediaFailure(`Không thể tải 0/${urlsToDownload.length} media của album. Đã dừng đăng để tránh bài bị thiếu toàn bộ ảnh/video.`);
       }
     }
 
@@ -5634,7 +5641,7 @@ app.post('/api/post-facebook-group', async (req, res) => {
     return res.status(400).json({ success: false, error: 'Thiếu cookieString, content hoặc targetGroupId' });
   }
 
-  const effectivePageName = pageName || 'Tài khoản cá nhân';
+  let effectivePageName = pageName || 'Tài khoản cá nhân';
   const releaseLock = await globalPostingLock.acquire(`Group ${targetGroupId} ("${effectivePageName}")`, postingIdentityKey(cookieString));
 
   let cookies = parseCookies(cookieString);
@@ -5803,7 +5810,7 @@ app.post('/api/post-facebook-group', async (req, res) => {
         }
       }
       if (downloadedFilePaths.length === 0) {
-        throw new Error(`Chỉ tải được ${successfulGroupDownloadCount}/${urlsToDownload.length} media. Đã dừng đăng Group để tránh bài bị thiếu ảnh/video.`);
+        throw await mediaFailure(`Chỉ tải được ${successfulGroupDownloadCount}/${urlsToDownload.length} media. Đã dừng đăng Group để tránh bài bị thiếu ảnh/video.`);
       }
     }
 
@@ -5961,6 +5968,16 @@ app.post('/api/post-facebook-group', async (req, res) => {
       }
       return false;
     };
+
+    // Trang đổi tên trên Facebook (VD "Trang Cũ" → "Trang Mới"): phiên đã đứng đúng ID Trang, chỉ tên
+    // khác tên lưu trong app. Dùng tên thật, nếu không các bước dưới tìm tên cũ không ra rồi báo nhầm "chưa gia nhập Nhóm".
+    if (!isPersonal && !isAnonReq) {
+      const newName = renamedPageName({ actor: actorFromHtml(await page.content().catch(() => '')), targetPageId, configuredName: effectivePageName });
+      if (newName) {
+        console.log(`[Playwright][Group] 🏷️ Trang ${targetPageId} hiện có tên "${newName}" trên Facebook (app đang lưu "${effectivePageName}") — dùng tên mới.`);
+        effectivePageName = newName;
+      }
+    }
 
     // LUÔN BẮT BUỘC thử chuyển sang danh tính Page mong muốn trước (ví dụ: "Làm Sen")
     // Chỉ chuyển sang danh tính Page nếu KHÔNG phải đăng bài bằng Nick Cá Nhân
@@ -6278,7 +6295,11 @@ app.post('/api/post-facebook-group', async (req, res) => {
       const modalFullText = await dialog.first().innerText().catch(() => '');
       console.log(`[Playwright][Group] 👤 Text trong Modal: "${modalFullText.slice(0, 150)}" (targetProfile="${targetProfileName}")`);
 
-      if (targetProfileName && !modalFullText.toLowerCase().includes(targetProfileName.toLowerCase())) {
+      // Tên khác của CHÍNH Trang này mà lần quét "Trang bạn quản lý" đã đọc được (khớp theo ID Trang).
+      const shownAlias = modalShowsName(modalFullText, req.body.facebookPageNames);
+      if (shownAlias) effectivePageName = shownAlias;
+
+      if (!shownAlias && targetProfileName && !modalFullText.toLowerCase().includes(targetProfileName.toLowerCase())) {
         console.log(`[Playwright][Group] 🔄 Modal chưa hiển thị danh tính "${targetProfileName}". Đang đổi danh tính trong Modal...`);
         
         // Bấm nút danh tính trong Modal (tìm dropdown/switcher danh tính, loại trừ tuyệt đối nút Đóng)
