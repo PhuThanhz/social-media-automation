@@ -4,7 +4,6 @@ import { Button, Empty, Input, InputNumber, Spin, Tooltip, message } from 'antd'
 import { ArrowLeftOutlined, CopyOutlined, DeleteOutlined, ExportOutlined, ReloadOutlined, SearchOutlined, SwapOutlined, UndoOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import api from '../../config/axios';
-import GroupLogo from './GroupLogo';
 import type { LinkRow } from '../../utils/linkStore';
 import {
   buildStores, DAY_MS, FRESH_DAYS, lastUsed, queueOf, readMemory, RECYCLE_PREFILL_KEY, saveMemory, shuffle, type RecycleMemory, type RecyclePost,
@@ -148,14 +147,13 @@ export default function RecycleStore({ modeTabs }: { modeTabs: ReactNode }) {
               const n = g.next.length;
               return (
                 <div key={g.id} className="rs-row">
-                  <GroupLogo id={g.id} name={g.name} />
                   <div className="rs-name">
                     <b>{g.name}</b>
-                    <span>
-                      {vn(g.total)} bài trong kho{n > 0 ? `, mẻ này đăng từ ${dayjs(Math.min(...g.next.map((p) => p.last))).format('DD/MM/YYYY')}` : ''}
-                      {last && <em>Đã lấy {last.keys.length} bài lúc {dayjs(last.at).format('HH:mm DD/MM')} <Button type="link" size="small" onClick={() => giveBack(g.id)}>Trả lại kho</Button></em>}
-                    </span>
+                    {last
+                      ? <span className="is-taken">Đã lấy {last.keys.length} bài lúc {dayjs(last.at).format('HH:mm DD/MM')} <Button type="link" size="small" onClick={() => giveBack(g.id)}>Trả lại kho</Button></span>
+                      : n > 0 && <span>Mẻ này đăng từ {dayjs(Math.min(...g.next.map((p) => p.last))).format('DD/MM/YYYY')}</span>}
                   </div>
+                  <span className="rs-count"><b>{vn(g.total)}</b> bài</span>
                   <Button onClick={() => open(g.id)}>Xem bài</Button>
                   <Button icon={<CopyOutlined />} disabled={n === 0} onClick={() => void copy(g.id, g.next)}>Copy link</Button>
                   <Button type="primary" className="rs-go" disabled={n === 0} onClick={() => compose(g.id, g.name, g.next)}>Lấy {n} bài</Button>
@@ -169,7 +167,6 @@ export default function RecycleStore({ modeTabs }: { modeTabs: ReactNode }) {
         <section className="lk rs">
           <header className="rs-head">
             <Button icon={<ArrowLeftOutlined />} onClick={() => open('')}>Tất cả nhóm</Button>
-            <GroupLogo id={group.id} name={group.name} />
             <h2>{group.name}</h2>
             <Button icon={<CopyOutlined />} disabled={batch.length === 0} onClick={() => void copy(group.id, batch)}>Copy link</Button>
             <Button type="primary" disabled={batch.length === 0} onClick={() => compose(group.id, group.name, batch)}>Lấy {batch.length} bài này</Button>

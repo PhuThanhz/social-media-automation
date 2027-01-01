@@ -939,7 +939,7 @@ body .ant-segmented.app-tabs .app-tabs-count.is-error { display: inline-flex; al
 }
 
 /* ---- Kho link ---- */
-.lk { display: flex; flex-direction: column; flex: 1; min-height: 0; height: calc(100dvh - 176px); padding: 16px; border: 1px solid var(--sf-line); border-radius: 18px; background: rgba(38, 41, 58, 0.94); }
+.lk { display: flex; flex-direction: column; flex: 1; min-height: 0; height: calc(100dvh - 176px); padding: 16px; border: 1px solid var(--sf-line); border-radius: 18px; background: var(--sf-card); }
 .lk-bar, .lk-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .lk-place { width: 230px; }
 .lk-find { flex: 1 1 200px; min-width: 180px; }
@@ -973,10 +973,10 @@ body .vh-mode-row > .app-tabs .ant-segmented-item-label { padding: 0 10px !impor
 
 /* Hình nền nằm ở lớp riêng đứng yên; background-attachment: fixed bắt vẽ lại cả trang mỗi lần cuộn */
 body .dashboard-shell.dashboard-shell.dashboard-shell { isolation: isolate; background-image: none !important; background-attachment: scroll !important; }
-body .dashboard-shell::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; will-change: transform; background: linear-gradient(180deg, var(--app-bg-dim, rgba(10, 10, 14, 0.5)), var(--app-bg-dim, rgba(10, 10, 14, 0.14)) 34%, var(--app-bg-dim, rgba(10, 10, 14, 0.26))), var(--app-bg-image, none) center / cover no-repeat; }
+body .dashboard-shell::before { content: ''; position: fixed; inset: -90px; z-index: -1; pointer-events: none; will-change: transform; filter: blur(38px) saturate(140%); background: linear-gradient(180deg, var(--app-bg-dim, rgba(10, 10, 14, 0.5)), var(--app-bg-dim, rgba(10, 10, 14, 0.14)) 34%, var(--app-bg-dim, rgba(10, 10, 14, 0.26))), var(--app-bg-image, none) center / cover no-repeat; }
 
 /* Thanh đứng yên khi cuộn: đặc hơn thẻ một chút để chữ chạy bên dưới không lẫn vào */
-body .dashboard-shell.dashboard-shell .dashboard-content .poster-workspace-head { background: rgba(38, 41, 58, 0.98) !important; }
+body .dashboard-shell.dashboard-shell .dashboard-content .poster-workspace-head { background: rgba(34, 38, 62, 0.62) !important; backdrop-filter: blur(24px) !important; -webkit-backdrop-filter: blur(24px) !important; }
 body .dashboard-shell.dashboard-shell .app-topbar :is(.topbar-icon-btn.ant-btn, .topbar-status) { background: rgba(38, 41, 58, 0.98) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 
 /* Via hết hạn trong ô chọn */
@@ -1100,17 +1100,15 @@ body .poster-history-card .ph-tcard:hover { background: rgba(255, 255, 255, 0.09
 .rs-rows { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding-right: 6px; overflow-y: auto; }
 .rs-row { display: flex; flex: none; align-items: center; gap: 10px; padding: 12px 14px 12px 16px; border: 1px solid transparent; border-radius: 14px; background: var(--sf-raise); }
 .rs-row:hover { border-color: rgba(255, 255, 255, 0.14); }
-.rs-logo { position: relative; display: grid; flex: none; place-items: center; overflow: hidden; width: 46px; height: 46px; margin-right: 4px; padding: 0; border: 0; border-radius: 12px; color: #fff; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
-.rs-logo img { width: 100%; height: 100%; object-fit: cover; }
-.rs-logo i { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(10, 12, 20, 0.6); font-size: 17px; opacity: 0; transition: opacity 0.15s; }
-.rs-logo:is(:hover, :focus-visible) i { opacity: 1; }
 .rs-name { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
-.rs-name b { color: var(--sf-text); font-size: 15px; font-weight: 600; line-height: 1.35; }
-.rs-name span { color: var(--sf-text-2); font-size: 13px; }
-.rs-name em { margin-left: 14px; color: #54d6a5; font-style: normal; }
+.rs-name b { color: #fff; font-size: 18px; font-weight: 600; line-height: 1.35; }
+.rs-name span { color: var(--sf-text-3); font-size: 13px; }
+.rs-name .is-taken { color: #54d6a5; }
+.rs-count { min-width: 92px; margin-right: 10px; color: var(--sf-text-2); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.rs-count b { color: #fff; font-size: 17px; font-weight: 600; }
 .rs-go { min-width: 116px; }
 .rs-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 14px; }
-.rs-head h2 { flex: 1; min-width: 160px; margin: 0 6px; color: var(--sf-text); font-size: 17px; font-weight: 600; }
+.rs-head h2 { flex: 1; min-width: 160px; margin: 0 6px; color: #fff; font-size: 20px; font-weight: 600; }
 .rs-note { display: flex; flex-wrap: wrap; gap: 6px 20px; padding-bottom: 12px; color: var(--sf-text-2); font-size: 13.5px; }
 .rs-note span { display: inline-flex; align-items: center; gap: 8px; }
 .rs-note .rs-warn { color: #ffc93c; }
@@ -1133,3 +1131,6 @@ body .poster-history-card .ph-tcard:hover { background: rgba(255, 255, 255, 0.09
 }
 
 body .dashboard-shell .dashboard-content .poster-summary-card { border: 1px solid var(--panel-edge) !important; }
+
+/* Bảng cùng màu kính với thanh bên. Hình nền đã làm mờ sẵn một lần ở .dashboard-shell::before, nên bảng KHÔNG cần backdrop-filter (từng làm app giật) */
+body .dashboard-shell { --sf-card: var(--nav-bg, rgba(20, 23, 34, 0.5)); --glass-surface: var(--sf-card); --glass-surface-strong: var(--sf-card); }
