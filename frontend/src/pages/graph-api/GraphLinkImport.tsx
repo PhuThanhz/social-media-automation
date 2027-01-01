@@ -46,6 +46,9 @@ export type GraphLinkItem = {
   decision?: 'KEEP' | 'REJECT';
   /** Bài lấy từ Hộp bài (kèm các bản trùng): gửi lịch xong thì đánh dấu đã dùng */
   inboxIds?: number[];
+  /** Mã kết nối của các Trang đã nhận bài này, gửi lại thì bỏ qua */
+  sentTo?: number[];
+  storySentTo?: number[];
   /** Tăng khi caption bị đổi từ bên ngoài để modal duyệt nạp lại */
   rev?: number;
 };
@@ -320,6 +323,14 @@ export default function GraphLinkImport({
 
   const fetchOneDrawerPreviewRef = useRef(fetchOneDrawerPreview);
   fetchOneDrawerPreviewRef.current = fetchOneDrawerPreview;
+
+  // Nháp mở lại có bài đang cào dở hoặc link đã cũ thì cào lại (4 luồng)
+  useEffect(() => {
+    const urls = itemsRef.current.filter((i) => i.status === 'loading' && i.url).map((i) => i.url);
+    let cursor = 0;
+    const run = async () => { while (cursor < urls.length) await fetchOneDrawerPreviewRef.current(urls[cursor++]); };
+    for (let i = 0; i < Math.min(4, urls.length); i++) void run();
+  }, []);
 
   // Bài từ Săn bài Viral: thêm vào danh sách rồi cào lại link để lấy đủ ảnh, video gốc (4 luồng)
   useEffect(() => {
@@ -723,6 +734,7 @@ export default function GraphLinkImport({
                 </div>
 
                 {item.status === 'error' && <p className="graph-link-error">{item.error}</p>}
+                {!!item.sentTo?.length && <small className="graph-link-note">{`Đã gửi lên ${item.sentTo.length} Trang, gửi lại sẽ bỏ qua các Trang này`}</small>}
 
                 {item.status === 'ready' && (
                   <>

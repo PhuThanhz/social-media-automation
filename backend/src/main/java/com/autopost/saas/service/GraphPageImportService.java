@@ -37,7 +37,7 @@ public class GraphPageImportService {
     public static final String KEY_APP_SECRET = "facebook_app_secret";
     private static final long SESSION_MS = 20 * 60_000L;
 
-    @Value("${facebook.graph-api.version:v20.0}")
+    @Value("${facebook.graph-api.version:v24.0}")
     private String graphApiVersion;
 
     private final SocialAccountService socialAccountService;

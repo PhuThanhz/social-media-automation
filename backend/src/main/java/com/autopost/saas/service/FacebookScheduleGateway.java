@@ -1,18 +1,30 @@
 package com.autopost.saas.service;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileTime;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.http.*;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestTemplate;
@@ -23,13 +35,16 @@ public class FacebookScheduleGateway {
     private static final String VIDEO_BASE = "https://graph-video.facebook.com/v24.0/";
     private static final long MAX_PHOTO_BYTES = 10L * 1024 * 1024;
     private static final long MAX_VIDEO_BYTES = 1024L * 1024 * 1024;
+    private static final Duration KEEP_MEDIA = Duration.ofHours(2);
     private static final String BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
-    /** Ảnh/video đã tải sẵn về máy chủ, sẵn sàng upload nhị phân lên Meta. */
-    public record MediaFile(byte[] bytes, String fileName, boolean video) {}
+    /** Ảnh/video đã nằm trên đĩa của máy chủ (không giữ trong bộ nhớ: video có thể tới 1 GB), sẵn sàng upload nhị phân lên Meta. */
+    public record MediaFile(Path path, String fileName, boolean video) {}
 
     private final RestTemplate http;
     private final RestTemplate slow;
+    private final Path mediaDir = Path.of(System.getProperty("java.io.tmpdir"), "phusocial-graph-media");
+    private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
     @Value("${server.port:8081}")
     private int serverPort;
@@ -64,7 +79,7 @@ public class FacebookScheduleGateway {
     }
 
     private String upload(RestTemplate client, String url, String token, MediaFile file, LinkedMultiValueMap<String,Object> fields) {
-        fields.set("source", new ByteArrayResource(file.bytes()) {
+        fields.set("source", new FileSystemResource(file.path()) {
             @Override
             public String getFilename() {
                 return file.fileName();
@@ -78,32 +93,96 @@ public class FacebookScheduleGateway {
     }
 
     /**
-     * Tải 1 ảnh/video về bộ nhớ. Nhận link http(s), link nội bộ dạng /uploads/... hoặc đường dẫn file trên máy.
+     * Lấy 1 ảnh/video ra đĩa. Nhận link http(s), link nội bộ dạng /uploads/... hoặc đường dẫn file trên máy.
      * Link CDN của Facebook/Instagram phải tải về rồi upload nhị phân vì Meta từ chối tự kéo link đó.
+     * Cùng một link gửi cho nhiều Trang thì chỉ tải một lần.
      */
     public MediaFile download(String rawUrl, boolean video) {
         String url = rawUrl == null ? "" : rawUrl.strip();
         long limit = video ? MAX_VIDEO_BYTES : MAX_PHOTO_BYTES;
-        byte[] bytes;
+        Path file;
         try {
-            if (url.startsWith("/") && Files.isRegularFile(Path.of(url))) {
-                bytes = Files.readAllBytes(Path.of(url));
-            } else {
+            file = localFile(url);
+            if (file == null) {
                 if (url.startsWith("/")) url = "http://localhost:" + serverPort + url;
                 if (!url.matches("(?i)https?://\\S+")) throw new IllegalArgumentException("Link media không hợp lệ");
-                HttpHeaders h = new HttpHeaders();
-                h.set(HttpHeaders.USER_AGENT, BROWSER_UA);
-                h.set(HttpHeaders.ACCEPT, "*/*");
-                bytes = slow.exchange(URI.create(url), HttpMethod.GET, new HttpEntity<>(h), byte[].class).getBody();
+                file = fetch(url, limit, video);
             }
+            long size = Files.size(file);
+            if (size == 0) throw new IllegalArgumentException("File " + (video ? "video" : "ảnh") + " rỗng");
+            if (size > limit) throw tooBig(video);
         } catch (IllegalArgumentException bad) {
             throw bad;
         } catch (Exception e) {
             throw new IllegalArgumentException("Không tải được " + (video ? "video" : "ảnh") + ": " + e.getMessage());
         }
-        if (bytes == null || bytes.length == 0) throw new IllegalArgumentException("File " + (video ? "video" : "ảnh") + " rỗng");
-        if (bytes.length > limit) throw new IllegalArgumentException((video ? "Video" : "Ảnh") + " quá lớn để gửi lên Meta");
-        return new MediaFile(bytes, video ? "video.mp4" : "photo.jpg", video);
+        return new MediaFile(file, video ? "video.mp4" : "photo.jpg", video);
+    }
+
+    private static IllegalArgumentException tooBig(boolean video) {
+        return new IllegalArgumentException((video ? "Video" : "Ảnh") + " quá lớn để gửi lên Meta");
+    }
+
+    /** File đã có sẵn trên máy thì gửi thẳng, không sao chép. */
+    private static Path localFile(String url) {
+        if (!url.startsWith("/")) return null;
+        Path direct = Path.of(url);
+        if (Files.isRegularFile(direct)) return direct;
+        if (!url.startsWith("/uploads/") || url.contains("?") || url.contains("%")) return null;
+        Path root = Path.of("uploads").toAbsolutePath().normalize();
+        Path inUploads = root.resolve(url.substring("/uploads/".length())).normalize();
+        return inUploads.startsWith(root) && Files.isRegularFile(inUploads) ? inUploads : null;
+    }
+
+    private Path fetch(String url, long limit, boolean video) throws Exception {
+        String name = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8)));
+        Path target = mediaDir.resolve(name);
+        synchronized (locks.computeIfAbsent(name, k -> new Object())) {
+            if (Files.isRegularFile(target)) {
+                Files.setLastModifiedTime(target, FileTime.from(Instant.now())); // còn dùng thì chưa dọn
+                return target;
+            }
+            Files.createDirectories(mediaDir);
+            Path part = Files.createTempFile(mediaDir, name, ".part");
+            try {
+                slow.execute(URI.create(url), HttpMethod.GET, req -> {
+                    req.getHeaders().set(HttpHeaders.USER_AGENT, BROWSER_UA);
+                    req.getHeaders().set(HttpHeaders.ACCEPT, "*/*");
+                }, res -> {
+                    try (InputStream in = res.getBody(); OutputStream out = Files.newOutputStream(part)) {
+                        byte[] chunk = new byte[64 * 1024];
+                        long total = 0;
+                        for (int n; (n = in.read(chunk)) > 0; ) {
+                            if ((total += n) > limit) throw tooBig(video);
+                            out.write(chunk, 0, n);
+                        }
+                    }
+                    return null;
+                });
+                if (Files.size(part) == 0) throw new IllegalArgumentException("File " + (video ? "video" : "ảnh") + " rỗng");
+                Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
+                return target;
+            } finally {
+                Files.deleteIfExists(part);
+            }
+        }
+    }
+
+    /** Dọn file tải tạm không ai dùng quá 2 giờ, kể cả file sót lại từ lần chạy trước. */
+    @Scheduled(fixedDelay = 1_800_000, initialDelay = 300_000)
+    public void cleanMedia() {
+        if (!Files.isDirectory(mediaDir)) return;
+        Instant old = Instant.now().minus(KEEP_MEDIA);
+        try (Stream<Path> files = Files.list(mediaDir)) {
+            for (Path f : files.toList()) {
+                try {
+                    if (Files.getLastModifiedTime(f).toInstant().isBefore(old)) {
+                        Files.deleteIfExists(f);
+                        locks.remove(f.getFileName().toString());
+                    }
+                } catch (Exception ignored) { } // file đang được gửi thì để lượt sau
+            }
+        } catch (Exception ignored) { }
     }
 
     /**

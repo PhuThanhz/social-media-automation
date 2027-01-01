@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, DatePicker, InputNumber, Progress, Skeleton, Tag } from 'antd';
@@ -18,6 +18,7 @@ import api from '../config/axios';
 import AppTabs from '../components/common/AppTabs';
 import GraphPageImportModal from '../components/modals/GraphPageImportModal';
 import GraphLinkImport, { mediaToSend, type GraphLinkItem, type GraphMedia, type IncomingPost } from './graph-api/GraphLinkImport';
+import { draftStart, loadDraft, patchDraftItems, saveDraft } from './graph-api/draft';
 import PagePicker from './graph-api/PagePicker';
 import ScheduleBoard from './graph-api/ScheduleBoard';
 import { boardStatus, cleanPageName, isReady, pageStats, type BoardStatus, type GraphPage, type GraphReceipt } from './graph-api/scheduleStats';
@@ -33,7 +34,9 @@ type Tab = 'compose' | 'history' | 'calendar';
 const TAB_KEY = 'graph_workspace_tab';
 const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-type PlannedPost = { message: string; media: GraphMedia[]; itemId?: string; inboxIds?: number[] };
+type PlannedPost = { message: string; media: GraphMedia[]; itemId: string; inboxIds?: number[]; sentTo: number[]; storySentTo: number[] };
+/** Một bài cho một Trang, kèm giờ đăng; index = bài thứ mấy trong danh sách. */
+type PlannedSend = { post: PlannedPost; index: number; at: number };
 type SendFailure = { page: string; post: number; reason: string };
 
 type SendProgress = {
@@ -62,23 +65,43 @@ export default function GraphApiScheduler() {
     return !handoff && (saved === 'history' || saved === 'calendar') ? saved : 'compose';
   });
   const setTab = (next: Tab) => { setTabState(next); localStorage.setItem(TAB_KEY, next); };
+  const [draft] = useState(loadDraft);
+  const [restoredIds, setRestoredIds] = useState<string[]>(() => draft?.items.map((i) => i.id) ?? []);
   const [boardFilter, setBoardFilter] = useState<BoardStatus | 'ALL'>('ALL');
   const [boardPage, setBoardPage] = useState<number | 'ALL'>('ALL');
   const [calendarVia, setCalendarVia] = useState('');
   const [connectOpen, setConnectOpen] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [start, setStart] = useState<Dayjs | null>(null);
-  const [intervalMinutes, setIntervalMinutes] = useState(60);
-  const [pageOffsetMinutes, setPageOffsetMinutes] = useState(8);
+  const [selectedIds, setSelectedIds] = useState<number[]>(draft?.pageIds ?? []);
+  const [start, setStart] = useState<Dayjs | null>(() => draftStart(draft));
+  const [intervalMinutes, setIntervalMinutes] = useState(draft?.intervalMinutes ?? 60);
+  const [pageOffsetMinutes, setPageOffsetMinutes] = useState(draft?.pageOffsetMinutes ?? 8);
   const [autoContinue, setAutoContinue] = useState(true);
-  const [postToFeed, setPostToFeed] = useState(true);
-  const [postToStory, setPostToStory] = useState(false);
-  const [linkItems, setLinkItems] = useState<GraphLinkItem[]>([]);
+  const [postToFeed, setPostToFeed] = useState(draft?.postToFeed ?? true);
+  const [postToStory, setPostToStory] = useState(draft?.postToStory ?? false);
+  const [linkItems, setLinkItems] = useState<GraphLinkItem[]>(draft?.items ?? []);
   const [scheduleChoice, setScheduleChoice] = useState<ScheduleValue>({ mode: 'QUEUE', intervalMinutes: 60 });
   const [failures, setFailures] = useState<SendFailure[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
   const [progress, setProgress] = useState<SendProgress | null>(null);
+
+  // Tự lưu bài đang soạn: tải lại hoặc lỡ đóng trang không mất bài
+  useEffect(() => {
+    saveDraft({ items: linkItems, pageIds: selectedIds, start: start?.unix() ?? null, intervalMinutes, pageOffsetMinutes, postToFeed, postToStory });
+  }, [linkItems, selectedIds, start, intervalMinutes, pageOffsetMinutes, postToFeed, postToStory]);
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [busy]);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  /** Ghi ngay vào nháp, kể cả khi đã rời trang mà lượt gửi vẫn chạy: lần sau không gửi trùng. */
+  const changeItems = (change: (items: GraphLinkItem[]) => GraphLinkItem[]) => {
+    if (mounted.current) setLinkItems(change);
+    patchDraftItems(change);
+  };
 
   const accounts = useQuery({
     queryKey: ['socialAccounts'],
@@ -110,14 +133,14 @@ export default function GraphApiScheduler() {
   const waitingItems = linkItems.filter((item) => item.status === 'loading').length;
   const posts = useMemo<PlannedPost[]>(() => linkItems
     .filter((item) => item.status === 'ready' && item.approved)
-    .map((item) => ({ message: item.caption.trim(), media: mediaToSend(item), itemId: item.id, inboxIds: item.inboxIds }))
+    .map((item) => ({ message: item.caption.trim(), media: mediaToSend(item), itemId: item.id, inboxIds: item.inboxIds, sentTo: item.sentTo || [], storySentTo: item.storySentTo || [] }))
     .filter((post) => post.message || post.media.length > 0), [linkItems]);
-  const storyMediaUrls = useMemo(
-    () => posts.map((post) => post.media[0]?.url).filter((url): url is string => Boolean(url)),
-    [posts]
-  );
-  const totalFeedSchedules = postToFeed ? posts.length * selectedPages.length : 0;
-  const totalStorySchedules = postToStory ? storyMediaUrls.length * selectedPages.length : 0;
+  const storyPosts = useMemo(() => posts.filter((post) => post.media[0]?.url), [posts]);
+  // Chỉ đếm phần chưa gửi: bài lỗi ở một Trang thì gửi lại đúng Trang đó
+  const countLeft = (list: PlannedPost[], key: 'sentTo' | 'storySentTo') =>
+    list.reduce((sum, post) => sum + selectedPages.filter((page) => !post[key].includes(page.id)).length, 0);
+  const totalFeedSchedules = postToFeed ? countLeft(posts, 'sentTo') : 0;
+  const totalStorySchedules = postToStory ? countLeft(storyPosts, 'storySentTo') : 0;
 
   // Các lịch đang chờ trên từng Page (loại trừ bài bị Meta từ chối hoặc đã qua)
   const { occupiedByPage, latestByPage } = useMemo(() => {
@@ -141,7 +164,7 @@ export default function GraphApiScheduler() {
 
   // Tính lịch thực tế cho từng Page × từng bài (dùng chung cho preview, cảnh báo trùng và lúc gửi)
   const schedulePlan = useMemo(() => {
-    const byPage = new Map<number, number[]>();
+    const byPage = new Map<number, PlannedSend[]>();
     const conflicts: Array<{ pageName: string; publishAt: number }> = [];
     let firstUnix = Infinity;
     let lastUnix = 0;
@@ -155,6 +178,8 @@ export default function GraphApiScheduler() {
     const conflictGapSec = 300; // Coi là trùng khung giờ nếu cách lịch đã hẹn dưới 5 phút
 
     selectedPages.forEach((page, pageIndex) => {
+      const todoPosts = posts.map((post, index) => ({ post, index })).filter(({ post }) => !post.sentTo.includes(page.id));
+      if (todoPosts.length === 0) return;
       const existing = occupiedByPage.get(page.id) || [];
       const latest = latestByPage.get(page.id) || 0;
       const baseUnix = start.add(pageIndex * pageOffsetMinutes, 'minute').unix();
@@ -166,7 +191,7 @@ export default function GraphApiScheduler() {
       }
 
       const times: number[] = [];
-      for (let postIndex = 0; postIndex < posts.length; postIndex += 1) {
+      for (let postIndex = 0; postIndex < todoPosts.length; postIndex += 1) {
         let publishAt = postIndex === 0 ? cursor : times[postIndex - 1] + stepSec;
         if (autoContinue && existing.length > 0) {
           let guard = 0;
@@ -181,7 +206,7 @@ export default function GraphApiScheduler() {
         if (publishAt < firstUnix) firstUnix = publishAt;
         if (publishAt > lastUnix) lastUnix = publishAt;
       }
-      byPage.set(page.id, times);
+      byPage.set(page.id, todoPosts.map((entry, i) => ({ ...entry, at: times[i] })));
     });
 
     return {
@@ -191,11 +216,11 @@ export default function GraphApiScheduler() {
       lastSchedule: lastUnix > 0 ? dayjs.unix(lastUnix) : null,
       continuedPageCount,
     };
-  }, [start, posts.length, selectedPages, intervalMinutes, pageOffsetMinutes, autoContinue, occupiedByPage, latestByPage]);
+  }, [start, posts, selectedPages, intervalMinutes, pageOffsetMinutes, autoContinue, occupiedByPage, latestByPage]);
 
   const lastSchedule = schedulePlan.lastSchedule;
   const feedReady = postToFeed && posts.length > 0 && !!start;
-  const storyReady = postToStory && storyMediaUrls.length > 0;
+  const storyReady = postToStory && storyPosts.length > 0;
   const formValid = selectedPages.length > 0
     && (postToFeed || postToStory)
     && (!postToFeed || feedReady)
@@ -206,12 +231,13 @@ export default function GraphApiScheduler() {
     && pageOffsetMinutes >= 0;
 
   const errorItems = linkItems.filter((item) => item.status === 'error').length;
-  const tooSoon = postToFeed && !!schedulePlan.firstSchedule && schedulePlan.firstSchedule.diff(dayjs(), 'second') < 660;
+  const tooSoon = totalFeedSchedules > 0 && !!schedulePlan.firstSchedule && schedulePlan.firstSchedule.diff(dayjs(), 'second') < 660;
   /** Việc còn thiếu trước khi gửi được, ghi ngay cạnh nút. */
   const todo: { text: string; step: number } | null = selectedPages.length === 0 ? { text: 'Chọn Trang nhận bài', step: 2 }
     : waitingItems > 0 ? { text: `Đang lấy nội dung ${waitingItems} bài`, step: 3 }
       : posts.length === 0 ? { text: errorItems > 0 ? `${errorItems} bài chưa lấy được nội dung, bấm Cào lại` : linkItems.length > 0 ? 'Bấm Giữ bài cho bài muốn đăng' : 'Thêm bài viết', step: 3 }
-        : postToStory && !postToFeed && storyMediaUrls.length === 0 ? { text: 'Story cần bài có ảnh hoặc video', step: 3 }
+        : postToStory && !postToFeed && storyPosts.length === 0 ? { text: 'Story cần bài có ảnh hoặc video', step: 3 }
+          : totalFeedSchedules + totalStorySchedules === 0 ? { text: 'Các Trang đang chọn đã nhận đủ bài này', step: 2 }
           : postToFeed && !start ? { text: 'Chọn giờ bài đầu tiên', step: 4 }
             : tooSoon ? { text: 'Giờ đăng phải cách hiện tại ít nhất 11 phút', step: 4 }
               : !formValid ? { text: 'Kiểm tra lại giờ và giãn cách', step: 4 } : null;
@@ -232,7 +258,7 @@ export default function GraphApiScheduler() {
   async function sendSchedules() {
     if (!formValid || busy) return;
     const firstSchedule = schedulePlan.firstSchedule;
-    if (postToFeed) {
+    if (totalFeedSchedules > 0) {
       if (!start || !firstSchedule || !lastSchedule) return;
       if (firstSchedule.diff(dayjs(), 'second') < 660) {
         setNotice({ type: 'warning', text: 'Giờ đầu tiên đăng bài Page phải cách hiện tại ít nhất 11 phút.' });
@@ -253,33 +279,39 @@ export default function GraphApiScheduler() {
     let confirmedCount = 0;
     let failedCount = 0;
     const failed: SendFailure[] = [];
-    const okPages = new Map<number, number>(); // bài thứ mấy → số Trang Facebook đã nhận
+    const fedTo = new Map(posts.map((p) => [p.itemId, new Set(p.sentTo)]));
+    const storiedTo = new Map(posts.map((p) => [p.itemId, new Set(p.storySentTo)]));
+    const accepted = new Set<string>(); // bài có ít nhất một Trang nhận trong lượt này
+    const keepMark = (ids: string[], key: 'sentTo' | 'storySentTo', pageId: number) => {
+      ids.forEach((id) => (key === 'sentTo' ? fedTo : storiedTo).get(id)?.add(pageId));
+      changeItems((items) => items.map((item) => (ids.includes(item.id) ? { ...item, [key]: [...new Set([...(item[key] || []), pageId])] } : item)));
+    };
 
     if (postToFeed && start) {
-      await Promise.all(selectedPages.map(async (page, pageIndex) => {
-        const plannedTimes = schedulePlan.byPage.get(page.id) || [];
-        for (let postIndex = 0; postIndex < posts.length; postIndex += 1) {
-          const publishAt = plannedTimes[postIndex] ?? start
-            .add(pageIndex * pageOffsetMinutes + postIndex * intervalMinutes, 'minute')
-            .unix();
+      const sendPage = async (page: GraphPage) => {
+        for (const { post, index, at } of schedulePlan.byPage.get(page.id) || []) {
           let confirmed = false;
+          let received = false; // Facebook đã nhận hoặc có thể đã nhận: không gửi lại
           let reason = '';
           try {
             const { data } = await api.post<GraphReceipt>(receiptUrl, {
               accountId: page.id,
-              message: posts[postIndex].message,
-              media: posts[postIndex].media,
-              publishAt,
+              message: post.message,
+              media: post.media,
+              publishAt: at,
+              key: post.itemId,
             }, { timeout: 600000 });
             confirmed = data.state === 'CONFIRMED';
+            received = data.state !== 'REJECTED';
             if (!confirmed) reason = data.state === 'REJECTED' ? (data.detail || 'Facebook từ chối') : 'Facebook chưa xác nhận, xem ở tab Hàng đợi';
           } catch (err: any) {
             const status = err?.response?.status;
+            received = status === 409;
             reason = err?.response?.data?.message
-              || (status === 409 ? 'Lịch này đã gửi trước đó' : status === 403 ? 'Page tạm dừng hoặc token hết hạn' : 'Không gửi được lên máy chủ');
+              || (status === 409 ? 'Trang này đã nhận bài này rồi' : status === 403 ? 'Page tạm dừng hoặc token hết hạn' : 'Không gửi được lên máy chủ');
           }
-          if (!confirmed) failed.push({ page: page.pageName || page.platformAccountId, post: postIndex + 1, reason });
-          if (confirmed) okPages.set(postIndex, (okPages.get(postIndex) || 0) + 1);
+          if (!confirmed) failed.push({ page: page.pageName || page.platformAccountId, post: index + 1, reason });
+          if (received) { accepted.add(post.itemId); keepMark([post.itemId], 'sentTo', page.id); }
           confirmedCount += confirmed ? 1 : 0;
           failedCount += confirmed ? 0 : 1;
           setProgress((current) => current ? {
@@ -289,33 +321,40 @@ export default function GraphApiScheduler() {
             failed: current.failed + (confirmed ? 0 : 1),
           } : current);
         }
-      }));
+      };
+      // Mỗi lúc 3 Trang: video nặng gửi cùng lúc quá nhiều sẽ nghẽn mạng
+      let next = 0;
+      const lane = async () => { while (next < selectedPages.length) await sendPage(selectedPages[next++]); };
+      await Promise.all([lane(), lane(), lane()]);
     }
 
     // Xếp Story qua /queue/stories nếu người dùng tick "Đăng kèm Story"
     let storyQueuedCount = 0;
     let storyFailedCount = 0;
-    if (postToStory && storyMediaUrls.length > 0) {
+    if (totalStorySchedules > 0) {
       const CHUNK = 30;
       for (let pageIndex = 0; pageIndex < selectedPages.length; pageIndex += 1) {
         const page = selectedPages[pageIndex];
-        const plannedTimes = schedulePlan.byPage.get(page.id);
-        const pageStart = plannedTimes?.[0]
-          ? dayjs.unix(plannedTimes[0])
+        const waiting = storyPosts.filter((post) => !post.storySentTo.includes(page.id));
+        const planned = schedulePlan.byPage.get(page.id);
+        const pageStart = planned?.[0]
+          ? dayjs.unix(planned[0].at)
           : start
             ? start.add(pageIndex * pageOffsetMinutes, 'minute')
             : null;
-        for (let offset = 0; offset < storyMediaUrls.length; offset += CHUNK) {
-          const chunk = storyMediaUrls.slice(offset, offset + CHUNK);
+        for (let offset = 0; offset < waiting.length; offset += CHUNK) {
+          const chunk = waiting.slice(offset, offset + CHUNK);
           const chunkStart = pageStart ? pageStart.add(offset * intervalMinutes, 'minute') : null;
           try {
             await api.post('/queue/stories', {
               connectionIds: [page.id],
-              mediaUrls: chunk,
+              mediaUrls: chunk.map((post) => post.media[0].url),
               startAt: chunkStart ? chunkStart.format('YYYY-MM-DDTHH:mm:ss') : null,
               gapMinutes: chunk.length > 1 ? intervalMinutes : 0,
             });
             storyQueuedCount += chunk.length;
+            chunk.forEach((post) => accepted.add(post.itemId));
+            keepMark(chunk.map((post) => post.itemId), 'storySentTo', page.id);
           } catch (err: any) {
             storyFailedCount += chunk.length;
             failed.push({
@@ -336,10 +375,11 @@ export default function GraphApiScheduler() {
 
     const totalFailed = failedCount + storyFailedCount;
     {
-      // Bài mọi Trang đã nhận thì gỡ khỏi danh sách, kể cả khi bài khác lỗi, để bấm gửi lại không đăng trùng.
-      const done = new Set(posts.filter((_, i) => (postToFeed ? okPages.get(i) === selectedPages.length : totalFailed === 0)).map((p) => p.itemId));
-      setLinkItems((current) => current.filter((item) => !done.has(item.id)));
-      const used = posts.filter((p, i) => (okPages.get(i) || 0) > 0 || done.has(p.itemId)).flatMap((p) => p.inboxIds || []);
+      // Bài mọi Trang đã nhận đủ thì gỡ khỏi danh sách. Bài còn thiếu Trang thì giữ lại để gửi tiếp đúng Trang thiếu.
+      const done = new Set(posts.filter((p) => selectedPages.every((page) =>
+        (!postToFeed || fedTo.get(p.itemId)?.has(page.id)) && (!postToStory || !p.media[0]?.url || storiedTo.get(p.itemId)?.has(page.id)))).map((p) => p.itemId));
+      changeItems((current) => current.filter((item) => !done.has(item.id)));
+      const used = posts.filter((p) => accepted.has(p.itemId)).flatMap((p) => p.inboxIds || []);
       if (used.length > 0) {
         api.post('/viral-sources/inbox/mark', { ids: used, status: 'QUEUED' })
           .catch(() => message.warning('Bài đã hẹn nhưng chưa đánh dấu được trong Hộp bài, bài có thể hiện lại ở đó.'));
@@ -347,15 +387,15 @@ export default function GraphApiScheduler() {
     }
     if (postToFeed) void history.refetch();
     const parts: string[] = [];
-    if (postToFeed) parts.push(`Facebook xác nhận ${confirmedCount}/${totalFeedSchedules} bài`);
-    if (postToStory && storyMediaUrls.length > 0) parts.push(`đã xếp ${storyQueuedCount}/${totalStorySchedules} Story`);
+    if (totalFeedSchedules > 0) parts.push(`Facebook xác nhận ${confirmedCount}/${totalFeedSchedules} bài`);
+    if (totalStorySchedules > 0) parts.push(`đã xếp ${storyQueuedCount}/${totalStorySchedules} Story`);
     const summaryText = parts.join(' · ') || 'Đã hoàn tất';
 
     if (totalFailed === 0) {
       setNotice({ type: 'success', text: `${summaryText}.` });
       message.success(summaryText);
     } else {
-      setNotice({ type: 'warning', text: `${summaryText}. Kiểm tra các mục lỗi bên dưới.` });
+      setNotice({ type: 'warning', text: `${summaryText}. Bấm gửi lại thì chỉ gửi cho Trang chưa nhận.` });
     }
   }
 
@@ -444,6 +484,11 @@ export default function GraphApiScheduler() {
               <span className="poster-step-number">3</span>
               <div><h2 className="flex items-center gap-2 flex-wrap"><span>Thêm nội dung</span>{linkItems.length > 0 && <Tag color="blue">{linkItems.length} bài đã thêm</Tag>}</h2></div>
             </div>
+            {restoredIds.length > 0 && linkItems.some((item) => restoredIds.includes(item.id)) && (
+              <Alert showIcon type="info" className="gp-alert" closable onClose={() => setRestoredIds([])}
+                message={`Đã mở lại ${linkItems.filter((item) => restoredIds.includes(item.id)).length} bài đang soạn dở`}
+                action={<Button size="small" disabled={busy} onClick={() => { setLinkItems((list) => list.filter((item) => !restoredIds.includes(item.id))); setRestoredIds([]); }}>Bỏ các bài này</Button>} />
+            )}
             <GraphLinkImport
               items={linkItems}
               setItems={setLinkItems}
@@ -459,7 +504,9 @@ export default function GraphApiScheduler() {
 
           <section id="graph-step-4" className="poster-form-section">
             <div className="poster-section-heading"><span className="poster-step-number">4</span><div><h2>Giờ đăng</h2></div></div>
-            <p className="gp-muted">Facebook giữ lịch và tự đăng, gửi xong tắt máy được. Chỉ đăng lên tường Trang, không đăng vào nhóm.</p>
+            <p className="gp-muted">{way === 'FEED' ? 'Facebook giữ lịch và tự đăng, gửi xong tắt máy được. Chỉ đăng lên tường Trang, không đăng vào nhóm.'
+              : way === 'BOTH' ? 'Bài lên tường: Facebook giữ lịch, tắt máy được. Story đăng từ máy này nên phải để máy bật tới giờ đăng.'
+                : 'Story đăng từ máy này nên phải để máy bật tới giờ đăng.'}</p>
             <div className="graph-api-form-grid">
               <label className="graph-api-field">
                 <span>Giờ bài đầu tiên</span>

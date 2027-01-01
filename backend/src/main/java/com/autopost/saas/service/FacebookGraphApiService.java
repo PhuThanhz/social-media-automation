@@ -31,7 +31,7 @@ import java.nio.charset.StandardCharsets;
 @Slf4j
 public class FacebookGraphApiService {
 
-    @Value("${facebook.graph-api.version:v20.0}")
+    @Value("${facebook.graph-api.version:v24.0}")
     private String graphApiVersion;
 
     private static final int MAX_RETRIES = 2;

@@ -27,7 +27,7 @@ server:
 
 facebook:
   graph-api:
-    version: v20.0
+    version: v24.0
 
 gemini:
   api-key: ${GEMINI_API_KEY:}

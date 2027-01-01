@@ -27,13 +27,24 @@ public class FacebookScheduleController {
     /** kind: "video" hoặc "image"; để trống thì đoán theo đuôi link. */
     public record MediaRef(String url, String kind) {}
 
-    public record Request(Long accountId, long publishAt, String message, String photo, List<MediaRef> media) {
+    /** key: mã của bài đang soạn. Mỗi Trang chỉ nhận một mã đúng một lần, kể cả khi gửi lại ở giờ khác. */
+    public record Request(Long accountId, long publishAt, String message, String photo, List<MediaRef> media, String key) {
+        public Request(Long accountId, long publishAt, String message, String photo, List<MediaRef> media) {
+            this(accountId, publishAt, message, photo, media, null);
+        }
+
         public Request(Long accountId, long publishAt, String message, String photo) {
-            this(accountId, publishAt, message, photo, null);
+            this(accountId, publishAt, message, photo, null, null);
         }
     }
 
     private static final int MAX_PHOTOS = 10;
+    /** Khoá theo mã bài bắt đầu bằng "k" (mã hex không có chữ này) để phân biệt với khoá theo nội dung. */
+    private static final String ITEM_LOCK = "k";
+
+    private static String sha256(String value) throws NoSuchAlgorithmException {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+    }
 
     private static boolean looksLikeVideo(String url) {
         String lower = url.toLowerCase(Locale.ROOT);
@@ -137,6 +148,11 @@ public class FacebookScheduleController {
         StringBuilder mediaKey = new StringBuilder();
         for (MediaRef m : media) mediaKey.append(m.url().length()).append(':').append(m.url()).append('|');
         String key = user + "|" + row.getPageId() + "|" + req.publishAt() + "|" + mediaKey + text;
+        String itemKey = Objects.toString(req.key(), "").strip();
+        if (itemKey.length() > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        String fingerprint = itemKey.isEmpty() ? sha256(key) : ITEM_LOCK + sha256(user + "|" + row.getPageId() + "|" + itemKey).substring(1);
+        if (!itemKey.isEmpty() && receipts.existsByFingerprint(fingerprint))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Trang này đã nhận bài này rồi");
         // Tải media TRƯỚC khi giữ chỗ: link hỏng là lỗi chắc chắn, không được để lại biên nhận "Cần kiểm tra".
         List<FacebookScheduleGateway.MediaFile> files = new ArrayList<>();
         for (MediaRef m : media) {
@@ -146,12 +162,12 @@ public class FacebookScheduleController {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, bad.getMessage());
             }
         }
-        row.setFingerprint(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8))));
+        row.setFingerprint(fingerprint);
         // Commit the unique reservation before POST. A lost response must never trigger a second post.
         try {
             row = receipts.saveAndFlush(row);
         } catch (DataIntegrityViolationException duplicate) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Lịch này đã gửi trước đó");
         }
         try {
             row.setRemoteId(graph.schedule(row.getPageId(), account.getAccessToken(), text, files, req.publishAt()));
@@ -277,8 +293,8 @@ public class FacebookScheduleController {
             String preview = text.isEmpty() ? (video ? "[Video]" : "[" + row.getMediaCount() + " ảnh]") : text;
             row.setPreview(preview.substring(0, preview.offsetByCodePoints(0, Math.min(100, preview.codePointCount(0, preview.length())))));
         }
-        // Nội dung hoặc giờ đã khác lúc gửi nên khoá chống trùng cũ không còn đúng
-        row.setFingerprint(null);
+        // Khoá theo nội dung và giờ không còn đúng sau khi sửa; khoá theo mã bài thì vẫn phải giữ
+        if (row.getFingerprint() != null && !row.getFingerprint().startsWith(ITEM_LOCK)) row.setFingerprint(null);
         receipts.save(row);
         if (at == null) return row;
         String state;

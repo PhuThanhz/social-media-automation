@@ -26,9 +26,12 @@ class FacebookScheduleTest {
 
     final MockRestServiceServer slowServer = MockRestServiceServer.bindTo(
             (RestTemplate) ReflectionTestUtils.getField(gateway, "slow")).build();
-    final byte[] bytes = new byte[]{1, 2, 3};
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir;
+    private FacebookScheduleGateway.MediaFile file(String name, boolean video) throws Exception {
+        return new FacebookScheduleGateway.MediaFile(java.nio.file.Files.write(dir.resolve(name), new byte[]{1, 2, 3}), name, video);
+    }
 
-    @Test void schedulesUnpublishedPhotosAndConfirmsExactTime() {
+    @Test void schedulesUnpublishedPhotosAndConfirmsExactTime() throws Exception {
         for (String id : new String[]{"567", "568"})
             server.expect(requestTo("https://graph.facebook.com/v24.0/123/photos"))
                     .andExpect(method(org.springframework.http.HttpMethod.POST))
@@ -40,13 +43,13 @@ class FacebookScheduleTest {
                         "attached_media[1]","{\"media_fbid\":\"568\"}")))
                 .andRespond(withSuccess("{\"id\":\"123_456\"}", MediaType.APPLICATION_JSON));
         server.expect(anything()).andRespond(withSuccess("{\"is_published\":false,\"scheduled_publish_time\":"+at+"}",MediaType.APPLICATION_JSON));
-        var photo = new FacebookScheduleGateway.MediaFile(bytes, "photo.jpg", false);
+        var photo = file("photo.jpg", false);
         assertEquals("123_456", gateway.schedule("123","token","test",List.of(photo, photo),at));
         assertEquals("CONFIRMED", gateway.check("123_456","token",at,false));
         server.verify();
     }
 
-    @Test void schedulesVideoAndReadsIsoScheduleTime() {
+    @Test void schedulesVideoAndReadsIsoScheduleTime() throws Exception {
         slowServer.expect(requestTo("https://graph-video.facebook.com/v24.0/123/videos"))
                 .andExpect(content().multipartDataContains(java.util.Map.of("published","false",
                         "scheduled_publish_time",Long.toString(at),"description","clip")))
@@ -55,8 +58,8 @@ class FacebookScheduleTest {
                 .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxx"));
         server.expect(requestTo("https://graph.facebook.com/v24.0/999?fields=published,scheduled_publish_time"))
                 .andRespond(withSuccess("{\"published\":false,\"scheduled_publish_time\":\"" + iso + "\"}", MediaType.APPLICATION_JSON));
-        var video = new FacebookScheduleGateway.MediaFile(bytes, "video.mp4", true);
-        var photo = new FacebookScheduleGateway.MediaFile(bytes, "photo.jpg", false);
+        var video = file("video.mp4", true);
+        var photo = file("photo.jpg", false);
         assertEquals("999", gateway.schedule("123","token","clip",List.of(photo, video),at));
         assertEquals("CONFIRMED", gateway.check("999","token",at,true));
         slowServer.verify();
@@ -204,5 +207,90 @@ class FacebookScheduleTest {
         assertEquals(List.of("https://a/1.jpg","https://a/2.jpg"), gateway.read("123_456", "token", false).images());
         assertThrows(IllegalStateException.class, () -> gateway.delete("123_456", "token"));
         server.verify();
+    }
+
+    @Test void sameLinkIsDownloadedOnceForManyPages() throws Exception {
+        ReflectionTestUtils.setField(gateway, "mediaDir", dir);
+        slowServer.expect(org.springframework.test.web.client.ExpectedCount.once(), requestTo("https://cdn.example.org/a.mp4"))
+                .andRespond(withSuccess(new byte[]{1, 2, 3}, MediaType.APPLICATION_OCTET_STREAM));
+        var first = gateway.download("https://cdn.example.org/a.mp4", true);
+        assertEquals(first.path(), gateway.download("https://cdn.example.org/a.mp4", true).path());
+        assertEquals(3, java.nio.file.Files.size(first.path()));
+        slowServer.verify();
+        gateway.cleanMedia();
+        assertTrue(java.nio.file.Files.exists(first.path()));
+        java.nio.file.Files.setLastModifiedTime(first.path(), java.nio.file.attribute.FileTime.from(Instant.now().minusSeconds(3 * 3600)));
+        gateway.cleanMedia();
+        assertFalse(java.nio.file.Files.exists(first.path()));
+    }
+
+    @Test void brokenDownloadLeavesNoFileBehind() throws Exception {
+        ReflectionTestUtils.setField(gateway, "mediaDir", dir);
+        slowServer.expect(anything()).andRespond(withSuccess(new byte[10 * 1024 * 1024 + 1], MediaType.IMAGE_JPEG));
+        slowServer.expect(anything()).andRespond(withResourceNotFound());
+        assertEquals("Ảnh quá lớn để gửi lên Meta", assertThrows(IllegalArgumentException.class,
+                () -> gateway.download("https://cdn.example.org/big.jpg", false)).getMessage());
+        assertThrows(IllegalArgumentException.class, () -> gateway.download("https://cdn.example.org/gone.jpg", false));
+        try (var left = java.nio.file.Files.list(dir)) { assertEquals(0, left.count()); }
+    }
+
+    /** Video gửi thật qua HTTP phải chảy từ đĩa, không nạp hết vào bộ nhớ. */
+    @Test void uploadsVideoStraightFromDisk() throws Exception {
+        var web = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("localhost", 0), 0);
+        var received = new java.util.concurrent.atomic.AtomicLong();
+        web.createContext("/", x -> {
+            byte[] b = new byte[65536];
+            for (int n; (n = x.getRequestBody().read(b)) > 0; ) received.addAndGet(n);
+            byte[] ok = "{\"id\":\"77\"}".getBytes();
+            x.getResponseHeaders().set("Content-Type", "application/json");
+            x.sendResponseHeaders(200, ok.length);
+            x.getResponseBody().write(ok);
+            x.close();
+        });
+        web.start();
+        try {
+            var big = dir.resolve("big.mp4");
+            try (var f = new java.io.RandomAccessFile(big.toFile(), "rw")) { f.setLength(300L << 20); }
+            long size = java.nio.file.Files.size(big);
+            var real = new FacebookScheduleGateway();
+            var mx = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+            long before = mx.getCurrentThreadAllocatedBytes();
+            String id = ReflectionTestUtils.invokeMethod(real, "upload", ReflectionTestUtils.getField(real, "slow"),
+                    "http://localhost:" + web.getAddress().getPort() + "/", "token",
+                    new FacebookScheduleGateway.MediaFile(big, "video.mp4", true), new org.springframework.util.LinkedMultiValueMap<String, Object>());
+            assertEquals("77", id);
+            assertTrue(received.get() > size);
+            assertTrue(mx.getCurrentThreadAllocatedBytes() - before < size / 4);
+        } finally {
+            web.stop(0);
+        }
+    }
+
+    @Test void oneItemReachesEachPageOnlyOnceEvenAtAnotherTime() throws Exception {
+        var users = mock(UserRepository.class);
+        var accounts = mock(SocialAccountRepository.class);
+        var saved = new java.util.HashSet<String>();
+        when(rows.existsByFingerprint(any())).thenAnswer(i -> saved.contains(i.<String>getArgument(0)));
+        when(rows.saveAndFlush(any())).thenAnswer(i -> { saved.add(i.<FacebookSchedule>getArgument(0).getFingerprint()); return i.getArgument(0); });
+        when(rows.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(users.findByEmail("user")).thenReturn(Optional.of(User.builder().id(1L).build()));
+        for (long id : new long[]{2, 3}) when(accounts.findByIdAndUserId(id, 1L)).thenReturn(Optional.of(SocialAccount.builder().id(id)
+                .platform("FACEBOOK_PAGE").accountType("PAGE_TOKEN").platformAccountId("12" + id).accessToken("token").build()));
+        when(fb.schedule(any(), any(), any(), any(), anyLong())).thenReturn("123_456");
+        when(fb.check(any(), any(), anyLong(), anyBoolean())).thenReturn("CONFIRMED");
+        var c = new FacebookScheduleController(users, accounts, rows, fb);
+        var first = c.schedule(new FacebookScheduleController.Request(2L, at, "a", "", null, "bai-1"), () -> "user");
+        assertEquals(64, first.getFingerprint().length());
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> c.schedule(
+                new FacebookScheduleController.Request(2L, at + 900, "a sửa", "", null, "bai-1"), () -> "user")).getStatusCode().value());
+        c.schedule(new FacebookScheduleController.Request(3L, at, "a", "", null, "bai-1"), () -> "user");
+        c.schedule(new FacebookScheduleController.Request(2L, at, "a", "", null, "bai-2"), () -> "user");
+        verify(fb, times(3)).schedule(any(), any(), any(), any(), anyLong());
+        // Sửa giờ hay nội dung xong vẫn không được gửi trùng
+        first.setId(9L);
+        when(rows.findByIdAndOwnerId(9L, 1L)).thenReturn(Optional.of(first));
+        String lock = first.getFingerprint();
+        c.edit(9L, new FacebookScheduleController.Edit("khác", null), () -> "user");
+        assertEquals(lock, first.getFingerprint());
     }
 }

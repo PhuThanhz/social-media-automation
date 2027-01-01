@@ -23,4 +23,6 @@ public interface FacebookScheduleRepository extends JpaRepository<FacebookSchedu
     int updateState(Long id, String state);
 
     Optional<FacebookSchedule> findByIdAndOwnerId(Long id, Long ownerId);
+
+    boolean existsByFingerprint(String fingerprint);
 }
