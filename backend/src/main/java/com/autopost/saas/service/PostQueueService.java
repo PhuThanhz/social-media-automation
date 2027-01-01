@@ -757,7 +757,9 @@ public class PostQueueService {
             return false;
         }
 
-        if (post.getOriginalUrl() != null && !post.getOriginalUrl().isBlank()
+        // Bài từ Kho xào lại: cố ý đăng lại link cũ. holdIfRepostInGroup vẫn giữ nếu mới đăng trong 30 ngày.
+        if (!Boolean.TRUE.equals(post.getRecycled())
+                && post.getOriginalUrl() != null && !post.getOriginalUrl().isBlank()
                 && post.getTargetGroupNames() != null && !post.getTargetGroupNames().isBlank()
                 && !com.autopost.saas.util.FacebookPostIds.isDuplicateExemptGroup(post.getTargetGroupNames())) {
             if (postQueueRepository.existsActiveOrPublishedDuplicate(post.getOriginalUrl(), post.getTargetGroupNames(), postId)) {

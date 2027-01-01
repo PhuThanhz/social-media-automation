@@ -591,6 +591,10 @@ public class PostQueueController {
         // Chặn trùng: cùng 1 bài gốc (so theo ID bài) đã có trong Lịch đăng cho cùng nhóm đích thì bỏ qua.
         // Gửi allowDuplicates=true để cố ý đăng lại.
         boolean allowDuplicates = Boolean.TRUE.equals(requestBody.get("allowDuplicates")) || "true".equals(String.valueOf(requestBody.get("allowDuplicates")));
+        // Bài lấy từ Kho xào lại: chỉ những link này được đăng lại, link khác vẫn chặn trùng như thường
+        java.util.Set<String> recycledUrls = requestBody.get("recycledUrls") instanceof List<?> l
+                ? l.stream().filter(java.util.Objects::nonNull).map(u -> u.toString().trim()).collect(java.util.stream.Collectors.toSet())
+                : java.util.Set.of();
         List<Map<String, Object>> skippedDuplicates = new ArrayList<>();
         Map<String, java.util.Set<String>> queuedInThisRequest = new java.util.HashMap<>();
         for (int i = 0; i < urls.size(); i++) {
@@ -622,7 +626,8 @@ public class PostQueueController {
                     ? rawTargetGroupNamesList.get(i).toString().trim()
                     : targetGroupNames;
 
-            if (!allowDuplicates) {
+            boolean recycled = urls.get(i) != null && recycledUrls.contains(urls.get(i).trim());
+            if (!allowDuplicates && !recycled) {
                 List<String> duplicateGroups = findDuplicateGroupTargets(user.getId(), urls.get(i), itemTargetGroupNames, queuedInThisRequest);
                 if (!duplicateGroups.isEmpty()) {
                     if (cachedGroupDisplayNames == null) {
@@ -772,6 +777,7 @@ public class PostQueueController {
                         allCachedUrls.add(urls.get(i));
                     }
                     for (PostQueue p : scraped) {
+                        if (recycled) p.setRecycled(true);
                         if (itemTargetGroupNames != null) {
                             p.setTargetGroupNames(itemTargetGroupNames);
                         }
@@ -812,6 +818,7 @@ public class PostQueueController {
                 // cào nội dung thật ở nền và cập nhật lại đúng bản ghi này sau (không chặn request).
                 List<PostQueue> placeholders = scraperService.createPendingPlaceholders(quickPostCampaign, urls.get(i), scheduledAtForItem, itemTargetFanpageId);
                 for (PostQueue p : placeholders) {
+                    if (recycled) p.setRecycled(true);
                     if (itemTargetGroupNames != null) {
                         p.setTargetGroupNames(itemTargetGroupNames);
                     }

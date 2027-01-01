@@ -69,9 +69,10 @@ import AppTabs from '../components/common/AppTabs';
 import SourceLogo, { sourceKindLabel } from './viral/SourceLogo';
 import ContentHub from './viral/ContentHub';
 import LinkStore from './viral/LinkStore';
+import RecycleStore from './viral/RecycleStore';
 import TrendBadge from '../components/common/TrendBadge';
 import { compareByTrend } from '../utils/trendScore';
-import { InboxOutlined, LinkOutlined as LinkStoreIcon, RiseOutlined } from '@ant-design/icons';
+import { InboxOutlined, LinkOutlined as LinkStoreIcon, RetweetOutlined, RiseOutlined } from '@ant-design/icons';
 
 export interface HuntedPost {
   id: string;
@@ -354,7 +355,7 @@ export default function ViralHunter() {
   const navigate = useNavigate();
 
   // Mode: Khám phá nhóm chất lượng vs Săn bài viết vs Cào nguồn mục tiêu chỉ định
-  const [hunterMode, setHunterMode] = useState<'INBOX' | 'TRENDS' | 'DISCOVER_GROUPS' | 'HUNT_POSTS' | 'TARGET_SOURCES' | 'LINKS'>('INBOX');
+  const [hunterMode, setHunterMode] = useState<'INBOX' | 'TRENDS' | 'DISCOVER_GROUPS' | 'HUNT_POSTS' | 'TARGET_SOURCES' | 'LINKS' | 'RECYCLE'>('INBOX');
   // Từ ô nhập chung của Hộp bài: chuyển chế độ rồi tự chạy luôn ở lần render sau (khi state từ khoá đã cập nhật)
   const autoRunRef = useRef<'HUNT' | 'GROUPS' | null>(null);
 
@@ -1938,6 +1939,7 @@ export default function ViralHunter() {
           { value: 'DISCOVER_GROUPS', icon: <CompassOutlined />, label: 'Tìm nguồn mới' },
           { value: 'TARGET_SOURCES', icon: <AimOutlined />, label: 'Kho nguồn' },
           { value: 'LINKS', icon: <LinkStoreIcon />, label: 'Kho link' },
+          { value: 'RECYCLE', icon: <RetweetOutlined />, label: 'Kho xào lại' },
         ]}
       />
       {activeCookieAcc && (
@@ -1949,6 +1951,7 @@ export default function ViralHunter() {
     </div>
   );
 
+  if (hunterMode === 'RECYCLE') return <RecycleStore modeTabs={modeRow} />;
   if (hunterMode === 'LINKS') return <LinkStore modeTabs={modeRow} />;
 
   if (hunterMode === 'TRENDS') {

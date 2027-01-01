@@ -260,7 +260,8 @@ public class VideoToolController {
         }
 
         try {
-            String rewritten = geminiService.rewriteViralPost(content, platform, mode, apiKey);
+            String rewritten = geminiService.rewriteViralPost(content, platform, mode,
+                    "true".equalsIgnoreCase(body.get("keepLanguage")), apiKey);
             return ResponseEntity.ok(Map.of("success", true, "rewritten", rewritten));
         } catch (IllegalStateException e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));

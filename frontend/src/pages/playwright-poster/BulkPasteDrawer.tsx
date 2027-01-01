@@ -72,6 +72,8 @@ interface BulkPasteDrawerProps {
   setBulkAutoDistributeTwoVias?: React.Dispatch<React.SetStateAction<boolean>>;
   /** Ẩn tùy chọn "Chia đều 2 Via" ở những trang không dùng Via (VD: Graph API) */
   hideTwoViasOption?: boolean;
+  /** Chữ nút chính; mặc định "Duyệt N bài" */
+  applyLabel?: string;
   /** Tên Trang đang chọn, hiện trên khung xem trước */
   previewPageName?: string;
   setBulkText: React.Dispatch<React.SetStateAction<string>>;
@@ -214,6 +216,7 @@ function BulkPasteDrawer({
   bulkAutoDistributeTwoVias = false,
   setBulkAutoDistributeTwoVias,
   hideTwoViasOption = false,
+  applyLabel,
   previewPageName,
   setBulkText,
   bulkText,
@@ -841,7 +844,7 @@ function BulkPasteDrawer({
                   className="bulk-paste-apply"
                 >
                   {bulkPasteSummary.finalUrls.length > 0
-                    ? `Duyệt ${bulkPasteSummary.finalUrls.length} bài`
+                    ? `${applyLabel || 'Duyệt'} ${bulkPasteSummary.finalUrls.length} bài`
                     : 'Dán link để tạo bài'}
                 </Button>
               </div>

@@ -59,6 +59,8 @@ import { POSTING_WINDOW_QUERY_KEY, schedulePayload, type ScheduleValue } from '.
 import ScheduleChoice from '../components/common/ScheduleChoice';
 import HistoryPanel from './playwright-poster/HistoryPanel';
 import ComposeAdvancedOptions from './playwright-poster/ComposeAdvancedOptions';
+import RecycleRewriteBar from './playwright-poster/RecycleRewriteBar';
+import { RECYCLE_PREFILL_KEY } from '../utils/recycleStore';
 import ComposeContentSection from './playwright-poster/ComposeContentSection';
 import ComposeTargetSection from './playwright-poster/ComposeTargetSection';
 import {
@@ -1081,6 +1083,24 @@ const PlaywrightPoster = () => {
       setSearchParams(next, { replace: true });
     }
   }, [searchParams, setSearchParams]);
+
+  // Bài lấy từ Kho xào lại: link cũ của chính nhóm này, được phép đăng lại
+  const [recycledUrls, setRecycledUrls] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(RECYCLE_PREFILL_KEY);
+      if (!saved) return;
+      localStorage.removeItem(RECYCLE_PREFILL_KEY);
+      const urls: string[] = JSON.parse(saved).map((u: string) => cleanSocialUrl(u)).filter(Boolean);
+      if (!urls.length) return;
+      setRecycledUrls(new Set(urls));
+      setFilterHistoryDuplicates(false);
+      setWorkspaceTab('compose');
+      setBulkText(urls.join('\n'));
+      setBulkModalVisible(true);
+    } catch { /* dữ liệu hỏng: bỏ qua, người dùng lấy lại từ kho */ }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Tự động nhận link từ Săn Bài Viral Group khi chuyển sang
   useEffect(() => {
@@ -2281,7 +2301,8 @@ const PlaywrightPoster = () => {
         setBulkModalVisible(true);
       }
       message.destroy();
-      message.info(`Đang lên bài bù KPI cho nhóm "${groupName || targetGroupId}"${missing ? ` (còn thiếu ${missing} bài hôm nay)` : ''}`, 6);
+      if (searchParams.get('from') === 'recycle') message.success(`Đã lấy bài cũ của nhóm "${groupName || targetGroupId}". Nhóm nhận bài đã chọn sẵn.`, 6);
+      else message.info(`Đang lên bài bù KPI cho nhóm "${groupName || targetGroupId}"${missing ? ` (còn thiếu ${missing} bài hôm nay)` : ''}`, 6);
       setSearchParams({}, { replace: true });
     } else if (targetFanpageId) {
       if (mode) setPostMode(mode);
@@ -3682,8 +3703,14 @@ const PlaywrightPoster = () => {
   };
 
   // Áp dụng đợt dán và mở ngay màn hình duyệt từng bài theo phong cách Tinder
+  const isRecycledBatch = bulkPasteSummary.finalUrls.length > 0 && bulkPasteSummary.finalUrls.every((u) => recycledUrls.has(u));
   const handleApplyAndOpenSwipeReview = () => {
     handleApplyBulkPaste();
+    // Bài xào lại: viết lại chữ trước, duyệt từng bài sau
+    if (isRecycledBatch) {
+      setTimeout(() => document.querySelector('.rs-rewrite')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 200);
+      return;
+    }
     setTimeout(() => {
       openSwipeReview();
     }, 120);
@@ -4005,6 +4032,7 @@ const PlaywrightPoster = () => {
             customMediaUrls: expandedCustomMediaUrls,
             isAnonymous,
             forceRefresh,
+            recycledUrls: [...recycledUrls],
           };
 
           const response = await api.post('/queue/add-from-urls', payload);
@@ -4065,6 +4093,7 @@ const PlaywrightPoster = () => {
           ...(targetGroupNamesList ? { targetGroupNamesList: ex(targetGroupNamesList) } : {}),
           isAnonymous,
           forceRefresh,
+          recycledUrls: [...recycledUrls],
         };
 
         const response = await api.post('/queue/add-from-urls', payload);
@@ -4252,6 +4281,7 @@ const PlaywrightPoster = () => {
           customCaptions: expandedCustomCaptions,
           customMediaUrls: expandedCustomMediaUrls,
           forceRefresh,
+          recycledUrls: [...recycledUrls],
         };
 
         const response = await api.post('/queue/add-from-urls', payload);
@@ -5094,6 +5124,8 @@ const PlaywrightPoster = () => {
               setGroupCheckModalVisible={setGroupCheckModalVisible}
             />
 
+            <RecycleRewriteBar items={linkItems.filter((i) => recycledUrls.has(i.url))} previews={previews} setCaption={updateLinkCustomCaption} onReview={openSwipeReview} />
+
             {/* Danh sách nội dung và lịch đăng */}
             <ComposeContentSection
               postMode={postMode}
@@ -5581,6 +5613,7 @@ const PlaywrightPoster = () => {
         <Suspense fallback={null}>
           <BulkPasteDrawer
             previewPageName={selectedTargetAccountNames[0]}
+            applyLabel={isRecycledBatch ? 'Đưa vào soạn' : undefined}
             scheduleChoice={scheduleChoice}
             allowNight={postMode === 'GROUP_ONLY'}
             setScheduleChoice={setScheduleChoice}

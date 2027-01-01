@@ -681,11 +681,22 @@ public class GeminiService {
      * Viết lại bài viết Viral (từ Facebook Group hoặc Threads) theo phong cách & nền tảng mục tiêu
      */
     public String rewriteViralPost(String content, String platform, String mode, String apiKeyOverride) {
+        return rewriteViralPost(content, platform, mode, false, apiKeyOverride);
+    }
+
+    /** Bài xào lại cho nhóm nước ngoài phải giữ đúng ngôn ngữ của bài gốc. */
+    static String languageRule(boolean keepLanguage) {
+        return keepLanguage
+                ? "- GIỮ NGUYÊN ngôn ngữ của bài gốc: bài tiếng Anh thì viết lại bằng tiếng Anh, bài tiếng Việt thì viết bằng tiếng Việt. Không dịch. Văn tự nhiên như người bản xứ.\n"
+                : "- Viết bằng tiếng Việt tự nhiên, hấp dẫn, không sáo rỗng, không máy móc.\n";
+    }
+
+    public String rewriteViralPost(String content, String platform, String mode, boolean keepLanguage, String apiKeyOverride) {
         if (!hasAnyKey(apiKeyOverride)) {
             throw new IllegalStateException("Chưa cấu hình GEMINI_API_KEY — vui lòng nhập key tại Cài đặt AI.");
         }
 
-        String cacheKey = getCacheKey("viral_rewrite", platform + ":" + mode + ":" + content);
+        String cacheKey = getCacheKey("viral_rewrite", platform + ":" + mode + (keepLanguage ? ":goc" : "") + ":" + content);
         String cached = aiResponseCache.getIfPresent(cacheKey);
         if (cached != null) {
             log.info("[Gemini] ⚡ Trả về bài Viral rewrite từ Cache.");
@@ -709,7 +720,7 @@ public class GeminiService {
                 + "Nhiệm vụ: Viết lại bài đăng viral dưới đây theo yêu cầu:\n"
                 + "- " + platformInstruction + "\n"
                 + "- " + modeInstruction + "\n"
-                + "- Viết bằng tiếng Việt tự nhiên, hấp dẫn, không sáo rỗng, không máy móc.\n"
+                + languageRule(keepLanguage)
                 + "- TUYỆT ĐỐI KHÔNG dùng định dạng markdown như dấu sao (*, **, ***, ****) để in đậm hay tạo đề mục. Facebook không hỗ trợ markdown, người đọc sẽ nhìn thấy toàn dấu hoa thị xấu xí. Hãy dùng chữ IN HOA nếu muốn nhấn mạnh tiêu đề/từ ngữ.\n"
                 + "- KHÔNG thêm lời giải thích của AI, KHÔNG bọc bài trong dấu ngoặc kép.\n"
                 + "- CHỈ trả về duy nhất nội dung bài viết hoàn chỉnh.\n\n"

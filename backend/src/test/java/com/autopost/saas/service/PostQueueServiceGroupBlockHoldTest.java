@@ -146,6 +146,22 @@ class PostQueueServiceGroupBlockHoldTest {
         assertThat(service.consumeSkippedAsDuplicate(p.getId())).isFalse();
     }
 
+    /** Link đã đăng trong nhóm thì huỷ; lấy từ Kho xào lại thì qua được, nhưng đăng gần đây vẫn giữ chờ duyệt. */
+    @Test
+    void recycledPostIsNotCancelledAsDuplicateLink() {
+        publishedEarlier("GROUP_ONLY:999000000000019");
+        for (Boolean recycled : new Boolean[]{null, true}) {
+            PostQueue p = repost("GROUP_ONLY:999000000000019");
+            p.setOriginalUrl("https://www.threads.com/@a/post/abc");
+            p.setRecycled(recycled);
+            when(repo.acquireLease(eq(p.getId()), any(), any(), any(), any())).thenReturn(1);
+            when(repo.findByIdWithCampaignAndUser(p.getId())).thenReturn(java.util.Optional.of(p));
+            when(repo.existsActiveOrPublishedDuplicate(any(), any(), any())).thenReturn(true);
+            assertThat(service.publishPostNow(p.getId())).isFalse();
+            assertThat(p.getStatus()).isEqualTo(recycled == null ? "CANCELLED" : "PENDING_APPROVAL");
+        }
+    }
+
     @Test
     void repostAllowedInExemptGroup() {
         publishedEarlier("GROUP_ONLY:263510030791508");

@@ -71,6 +71,10 @@ public class PostQueue {
     @Column(name = "window_deferred")
     private Boolean windowDeferred;
 
+    /** true = người dùng lấy lại bài cũ từ Kho xào lại: được đăng lại vào nhóm đã từng đăng. */
+    @Column(name = "recycled")
+    private Boolean recycled;
+
     @Column(name = "published_at")
     private LocalDateTime publishedAt;
 
