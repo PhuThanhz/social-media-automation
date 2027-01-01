@@ -52,12 +52,12 @@ export function TrendChart({ points, label, kind = 'line', height = 220, fit = f
         areaStyle: fit ? undefined : { color: CHART.blue, opacity: 0.16 },
         markLine: fit ? undefined : {
           silent: true, symbol: 'none', precision: 0, lineStyle: { color: 'rgba(240,240,245,.45)', type: [4, 5], width: 1 },
-          label: { position: 'insideStartTop', color: '#ececf0', fontSize: 11.5, backgroundColor: 'rgba(38, 42, 60, .82)', borderRadius: 5, padding: [3, 6], formatter: (m: { value: number }) => `Trung bình ${compact(Math.round(m.value))}` },
+          label: { position: 'insideStartTop', color: '#ececf0', fontSize: 11.5, backgroundColor: 'rgba(38, 42, 60, .82)', borderRadius: 5, padding: [3, 6], formatter: (m: { value: number }) => `Trung bình ${full(Math.round(m.value))}` },
           data: [{ type: 'average' }],
         },
         markPoint: fit ? undefined : {
           silent: true, symbol: 'circle', symbolSize: 8, itemStyle: { color: '#fff', borderColor: CHART.blue, borderWidth: 2 },
-          label: { position: 'top', color: '#fff', fontWeight: 600, fontSize: 12, formatter: (m: { value: number }) => compact(m.value) },
+          label: { position: 'top', color: '#fff', fontWeight: 600, fontSize: 12, formatter: (m: { value: number }) => full(m.value) },
           data: [{ type: 'max' }],
         },
       } : {
@@ -140,7 +140,7 @@ export function GoldenHours({ hours }: { hours: { hour: number; posts: number; a
       yAxis: { type: 'category', inverse: true, data: rows.map((r) => at(r.hour)), axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: CHART.text, fontSize: 13 } },
       series: [{
         type: 'bar', barWidth: 14, itemStyle: { color: CHART.blue, borderRadius: [0, 4, 4, 0] }, data: rows.map((r) => r.avgViews),
-        label: { show: true, position: 'right', distance: 10, color: CHART.text, fontSize: 12.5, formatter: (p: { dataIndex: number }) => `{b|${compact(rows[p.dataIndex].avgViews)}}  ${rows[p.dataIndex].posts} bài`, rich: { b: { color: '#fff', fontWeight: 600, fontSize: 13.5 } } },
+        label: { show: true, position: 'right', distance: 10, color: CHART.text, fontSize: 12.5, formatter: (p: { dataIndex: number }) => `{b|${full(rows[p.dataIndex].avgViews)}}  ${rows[p.dataIndex].posts} bài`, rich: { b: { color: '#fff', fontWeight: 600, fontSize: 13.5 } } },
       }],
     };
   }, [signature]);

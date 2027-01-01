@@ -552,7 +552,7 @@ export function useNewsScraper({ location, setLinkItems, setPreviews, navigate, 
         const succeededSet = new Set(succeededUrls);
         setScrapedNewsItems((prev) => prev.map((it) => succeededSet.has(it.url) ? { ...it, imported: true, selected: false } : it));
       }
-      message.success({ content: `🎉 Đã cào thành công ${newLinkItems.length}/${rawLines.length} bài báo BĐS & điền vào form Đăng tự động!`, key: 'batch_article' });
+      message.success({ content: `🎉 Đã cào thành công ${newLinkItems.length}/${rawLines.length} bài báo BĐS & điền vào form Đăng bằng Playwright!`, key: 'batch_article' });
       setShowArticleBatchModal(false);
       setArticleBatchUrlsText('');
     } else {

@@ -34,4 +34,10 @@ public interface SocialAccountRepository extends JpaRepository<SocialAccount, Lo
     @org.springframework.data.jpa.repository.Modifying
     @org.springframework.data.jpa.repository.Query("UPDATE SocialAccount a SET a.tokenStatus = 'EXPIRED' WHERE a.id = :id AND a.accessToken = :token")
     int markTokenExpired(@org.springframework.data.repository.query.Param("id") Long id, @org.springframework.data.repository.query.Param("token") String token);
+
+    /** Chỉ ghi 2 cột của công tắc Graph và chỉ khi chưa từng đặt, để không đè cookie vừa được làm mới. */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("UPDATE SocialAccount a SET a.graphPosting = true, a.graphPageId = :graphId WHERE a.id = :id AND a.graphPosting IS NULL")
+    int inheritGraphPosting(@org.springframework.data.repository.query.Param("id") Long id, @org.springframework.data.repository.query.Param("graphId") String graphId);
 }

@@ -27,7 +27,7 @@ export const appTheme: ThemeConfig = {
     colorBgBase: '#0b0b0c',
     colorBgLayout: '#0b0b0c',
     colorBgContainer: 'rgba(255, 255, 255, 0.08)',
-    colorBgElevated: 'rgba(76, 80, 112, 0.98)',
+    colorBgElevated: 'rgba(48, 52, 71, 0.99)',
     colorBorder: 'rgba(255, 255, 255, 0.12)',
     colorBorderSecondary: 'rgba(255, 255, 255, 0.12)',
     colorTextHeading: '#ffffff',
@@ -87,13 +87,13 @@ export const appTheme: ThemeConfig = {
       itemSelectedBg: 'rgba(255, 255, 255, 0.16)',
     },
     Modal: {
-      contentBg: 'rgba(74, 78, 114, 0.95)',
+      contentBg: '#2c3044',
       headerBg: 'transparent',
       borderRadiusLG: 16,
       titleFontSize: 18,
     },
     Drawer: {
-      colorBgElevated: 'rgba(74, 78, 114, 0.95)',
+      colorBgElevated: '#2c3044',
     },
     Form: {
       labelFontSize: 13.5,
@@ -106,7 +106,7 @@ export const appTheme: ThemeConfig = {
     },
     Select: {
       colorBgContainer: 'rgba(255, 255, 255, 0.06)',
-      colorBgElevated: 'rgba(76, 80, 112, 0.98)',
+      colorBgElevated: 'rgba(48, 52, 71, 0.99)',
     },
     Alert: {
       borderRadiusLG: 14,

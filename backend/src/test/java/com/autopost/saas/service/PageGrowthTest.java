@@ -27,6 +27,27 @@ class PageGrowthTest {
     }
 
     @Test
+    void chosenDatesAreExactAndNeverSlideBack() {
+        List<PageDailyStat> rows = flat(14, 1000, 500);
+        Window one = PageGrowth.window(rows, PageGrowth.Range.of(7, END, END));
+        assertThat(one.length()).isEqualTo(1);
+        assertThat(one.views().current()).isEqualTo(1000);
+        assertThat(one.views().previous()).isEqualTo(1000);
+        Window w = PageGrowth.window(rows, PageGrowth.Range.of(7, END.minusDays(8), END.minusDays(5)));
+        assertThat(w.views().current()).isEqualTo(3000); // 2 ngày 1000, 2 ngày 500
+        assertThat(PageGrowth.window(rows, PageGrowth.Range.of(7, END.plusDays(1), END.plusDays(1)))).isNull();
+        assertThat(PageGrowth.window(rows, PageGrowth.Range.of(7, null, null))).isEqualTo(PageGrowth.window(rows, 7));
+    }
+
+    @Test
+    void rangeIsClampedAndLoadsThePreviousPeriodToo() {
+        assertThat(PageGrowth.Range.of(500, null, null).days()).isEqualTo(90);
+        assertThat(PageGrowth.Range.of(7, END, END.minusDays(1)).fixed()).isFalse(); // ngày ngược
+        assertThat(PageGrowth.Range.of(7, END.minusDays(400), END).days()).isEqualTo(90);
+        assertThat(PageGrowth.Range.of(7, END.minusDays(9), END).loadFrom(END)).isBeforeOrEqualTo(END.minusDays(19));
+    }
+
+    @Test
     void windowEndsAtLatestDataDayNotToday() {
         List<PageDailyStat> rows = flat(14, 1000, 500);
         rows.add(day(-2, null, null, null, 5000)); // hôm nay mới chỉ có số người theo dõi

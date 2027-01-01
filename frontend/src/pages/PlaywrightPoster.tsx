@@ -5580,6 +5580,7 @@ const PlaywrightPoster = () => {
       {bulkPasteDrawerOpened && (
         <Suspense fallback={null}>
           <BulkPasteDrawer
+            previewPageName={selectedTargetAccountNames[0]}
             scheduleChoice={scheduleChoice}
             allowNight={postMode === 'GROUP_ONLY'}
             setScheduleChoice={setScheduleChoice}

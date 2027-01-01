@@ -56,6 +56,13 @@ public class PageDailyStat {
     @Column(name = "page_views")
     private Integer pageViews;
 
+    /** Tiền ước tính trong ngày × 1.000.000, đúng con số Facebook trả; currency null = Facebook không ghi loại tiền. */
+    @Column(name = "earnings_micros")
+    private Long earningsMicros;
+
+    @Column(name = "earnings_currency", length = 8)
+    private String earningsCurrency;
+
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 }

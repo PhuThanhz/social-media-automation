@@ -6,10 +6,14 @@ import {
   CloseOutlined,
   DeleteOutlined,
   ExportOutlined,
+  FileTextOutlined,
   FireOutlined,
+  FontSizeOutlined,
   LoadingOutlined,
+  PlusOutlined,
   ReloadOutlined,
-  SnippetsOutlined,
+  TeamOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons';
 import api from '../../config/axios';
 import { runtime, withSessionToken } from '../../config/runtime';
@@ -17,8 +21,11 @@ import { cleanSocialUrl } from '../../components/common/PasteLinkInput';
 import type { ScheduleValue } from '../../components/common/postingSchedule';
 import { cleanScrapeError, formatScrapedCaption, isFbRestrictionText } from '../../utils/scrapedCaption';
 import type { PostLinkItem, ItemPreview } from '../playwright-poster/types';
+import type { TextBulkPost } from '../../components/modals/TextBulkModal';
+import ScrapeSources, { type ScrapedRow, type ScrapeSourcesRef } from './ScrapeSources';
 
 const BulkPasteDrawer = lazy(() => import('../playwright-poster/BulkPasteDrawer'));
+const TextBulkModal = lazy(() => import('../../components/modals/TextBulkModal'));
 const SwipeReviewModal = lazy(() => import('../playwright-poster/SwipeReviewModal'));
 
 export type GraphMedia = { url: string; kind: 'image' | 'video' };
@@ -37,9 +44,14 @@ export type GraphLinkItem = {
   approved: boolean;
   /** Kết quả duyệt kiểu Tinder */
   decision?: 'KEEP' | 'REJECT';
+  /** Bài lấy từ Hộp bài (kèm các bản trùng): gửi lịch xong thì đánh dấu đã dùng */
+  inboxIds?: number[];
   /** Tăng khi caption bị đổi từ bên ngoài để modal duyệt nạp lại */
   rev?: number;
 };
+
+/** Bài chuyển từ Săn bài Viral sang, đã được chọn nên coi như đã duyệt. */
+export type IncomingPost = { url: string; inboxIds: number[] };
 
 type DrawerPreview = {
   loading: boolean;
@@ -62,6 +74,9 @@ type Props = {
   setScheduleChoice: (v: ScheduleValue) => void;
   onApplySchedule?: (v: ScheduleValue) => void;
   disabled?: boolean;
+  incoming?: IncomingPost[] | null;
+  onIncomingTaken?: () => void;
+  previewPageName?: string;
 };
 
 type FailedLink = { url: string; error: string };
@@ -132,11 +147,16 @@ export default function GraphLinkImport({
   setScheduleChoice,
   onApplySchedule,
   disabled,
+  incoming,
+  onIncomingTaken,
+  previewPageName,
 }: Props) {
   const { message } = App.useApp();
 
-  // State cho BulkPasteDrawer (y hệt Đăng tự động)
+  // State cho BulkPasteDrawer (y hệt trang Playwright)
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [textBulkOpen, setTextBulkOpen] = useState(false);
+  const sourcesRef = useRef<ScrapeSourcesRef>(null);
   const [bulkText, setBulkText] = useState('');
   const [bulkDrawerPreviews, setBulkDrawerPreviews] = useState<Record<string, DrawerPreview>>({});
   const [bulkFailedLinks, setBulkFailedLinks] = useState<FailedLink[]>([]);
@@ -300,6 +320,23 @@ export default function GraphLinkImport({
 
   const fetchOneDrawerPreviewRef = useRef(fetchOneDrawerPreview);
   fetchOneDrawerPreviewRef.current = fetchOneDrawerPreview;
+
+  // Bài từ Săn bài Viral: thêm vào danh sách rồi cào lại link để lấy đủ ảnh, video gốc (4 luồng)
+  useEffect(() => {
+    if (!incoming?.length) return;
+    onIncomingTaken?.();
+    const have = new Set(itemsRef.current.map((i) => i.url));
+    const fresh = incoming.map((p) => ({ ...p, url: p.url.trim() })).filter((p) => p.url && !have.has(p.url) && have.add(p.url));
+    if (fresh.length === 0) return;
+    const rows: GraphLinkItem[] = fresh.map((p) => ({
+      id: makeId(), url: p.url, inputType: 'LINK', status: 'loading', caption: '', media: [], approved: true, decision: 'KEEP', inboxIds: p.inboxIds,
+    }));
+    itemsRef.current = [...itemsRef.current, ...rows];
+    setItems((current) => [...current, ...rows]);
+    let cursor = 0;
+    const run = async () => { while (cursor < fresh.length) await fetchOneDrawerPreviewRef.current(fresh[cursor++].url); };
+    for (let i = 0; i < Math.min(4, fresh.length); i++) void run();
+  }, [incoming, onIncomingTaken, setItems]);
 
   const removeUrlFromBulkText = useCallback((urlToRemove: string) => {
     setBulkText((prev) => {
@@ -484,6 +521,42 @@ export default function GraphLinkImport({
     }
   }, [message, onApplySchedule, scheduleChoice, setItems]);
 
+  // Bài từ các công cụ cào (báo, group): đã chọn ở đó thì coi như đã giữ, trừ khi muốn duyệt từng bài.
+  // Video quét từ group mới chỉ có ảnh bìa thì cào lại link để lấy video thật.
+  const addScraped = useCallback((rows: ScrapedRow[], review: boolean) => {
+    const have = new Set(itemsRef.current.map((i) => i.url).filter(Boolean));
+    const fresh = rows.filter((row) => row.url && !have.has(row.url) && have.add(row.url));
+    if (fresh.length < rows.length) message.info(`Bỏ qua ${rows.length - fresh.length} bài đã có trong danh sách`);
+    if (fresh.length === 0) return;
+    const refetch: string[] = [];
+    const added = fresh.map<GraphLinkItem>(({ url, caption, preview }) => {
+      const again = !preview || !!preview.isPlaceholderVideoThumb;
+      if (again) refetch.push(url);
+      return {
+        id: makeId(), url, inputType: 'LINK', status: again ? 'loading' : 'ready', caption, original: caption, author: preview?.author,
+        media: again ? [] : toGraphMedia(preview.mediaUrls, preview.mediaKinds), approved: !review, decision: review ? undefined : 'KEEP',
+      };
+    });
+    setItems((current) => [...current, ...added]);
+    if (review) {
+      setSessionIds(added.map((item) => item.id));
+      setReviewIndex(0);
+      setMediaIndex(0);
+      setTimeout(() => setReviewOpen(true), 120);
+    } else message.success(`Đã thêm ${added.length} bài`);
+    const run = async () => { for (let url = refetch.shift(); url; url = refetch.shift()) await fetchOneDrawerPreviewRef.current(url); };
+    for (let i = 0; i < 4; i += 1) void run();
+  }, [message, setItems]);
+
+  const addTextPosts = useCallback((posts: TextBulkPost[]) => {
+    setItems((current) => [...current, ...posts.map<GraphLinkItem>((post) => ({
+      id: makeId(), url: '', inputType: 'MANUAL', status: 'ready', caption: post.text, original: post.text,
+      media: post.imageUrl ? [{ url: post.imageUrl, kind: 'image' }] : [], approved: true, decision: 'KEEP',
+    }))]);
+    const coloured = posts.filter((post) => post.colorBackgroundPreset && !post.imageUrl).length;
+    if (coloured) message.info(`Graph API không có phông nền màu, ${coloured} bài sẽ đăng dạng chữ thường. Muốn có nền thì chọn Ảnh chữ.`, 7);
+  }, [message, setItems]);
+
   // ---- Dữ liệu cho SwipeReviewModal ----
   const swipeSource = useMemo(() => sessionIds
     .map((id) => items.find((item) => item.id === id))
@@ -577,15 +650,25 @@ export default function GraphLinkImport({
 
   return (
     <div className="graph-link-import">
-      <div className="graph-link-actionbar">
-        <Button
-          type="primary"
-          icon={<SnippetsOutlined />}
-          disabled={disabled}
-          onClick={() => setDrawerOpen(true)}
-        >
-          {items.length > 0 ? 'Dán thêm / Soạn bài' : 'Dán link cào bài'}
-        </Button>
+      <button type="button" className="add-links-tile" disabled={disabled} onClick={() => setDrawerOpen(true)}>
+        <span className="add-links-tile-icon"><PlusOutlined /></span>
+        <span className="add-links-tile-text">
+          <strong>{bulkPasteSummary.finalUrls.length > 0 ? `Dán link bài viết · ${bulkPasteSummary.finalUrls.length} link đang chờ` : 'Dán link bài viết'}</strong>
+          <small>Facebook, Threads, TikTok, Reels</small>
+        </span>
+      </button>
+
+      <div className="quick-sources-toolbar">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 mr-1"><ThunderboltOutlined className="text-sky-400" />Nguồn cào khác:</span>
+        <button type="button" disabled={disabled} className="quick-source-chip quick-source-chip-news" onClick={() => sourcesRef.current?.open('NEWS')}><FileTextOutlined /><span>Cào báo & tin tức</span></button>
+        <button type="button" disabled={disabled} className="quick-source-chip" onClick={() => setTextBulkOpen(true)}><FontSizeOutlined /><span>Dán nhiều bài chữ</span></button>
+        <button type="button" disabled={disabled} className="quick-source-chip quick-source-chip-group" onClick={() => sourcesRef.current?.open('GROUP')}><TeamOutlined /><span>Quét bài Group FB</span></button>
+        <button type="button" disabled={disabled} className="quick-source-chip quick-source-chip-tiktok" onClick={() => sourcesRef.current?.open('TIKTOK')}><FireOutlined /><span>Săn kênh TikTok</span></button>
+      </div>
+      <ScrapeSources ref={sourcesRef} setBulkText={setBulkText} setBulkPreviews={setBulkDrawerPreviews} setBulkOpen={setDrawerOpen} onRows={addScraped} />
+      {textBulkOpen && <Suspense fallback={null}><TextBulkModal open onClose={() => setTextBulkOpen(false)} onCreate={addTextPosts} /></Suspense>}
+
+      {items.length > 0 && <div className="graph-link-actionbar">
         {items.length > 0 && (
           <Button
             icon={<FireOutlined />}
@@ -616,7 +699,7 @@ export default function GraphLinkImport({
             <Button size="small" disabled={disabled}>Xoá hết</Button>
           </Popconfirm>
         )}
-      </div>
+      </div>}
 
       {items.length > 0 && (
         <div className="graph-link-list">
@@ -708,6 +791,7 @@ export default function GraphLinkImport({
             bulkModalVisible={drawerOpen}
             setBulkModalVisible={setDrawerOpen}
             hideTwoViasOption
+            previewPageName={previewPageName}
             bulkText={bulkText}
             setBulkText={setBulkText}
             bulkPasteSummary={bulkPasteSummary}

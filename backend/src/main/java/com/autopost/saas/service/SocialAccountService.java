@@ -341,29 +341,78 @@ public class SocialAccountService {
         return names;
     }
 
-    /** Bật/tắt "đăng tường page qua Graph API" cho kết nối cookie của 1 page. Bật thì phải có PAGE_TOKEN cùng page. */
+    /**
+     * Bật/tắt "đăng tường page qua Graph API". Cài đặt thuộc về TRANG: áp cho mọi kết nối cookie (mọi Via) của Trang đó,
+     * nếu không thì bài đi qua Via chưa bật vẫn lặng lẽ đăng bằng cookie. Bật thì phải có PAGE_TOKEN cùng page.
+     */
     @CacheEvict(value = "socialAccountsByUser", allEntries = true)
     public SocialAccount setGraphPosting(Long userId, Long accountId, boolean enabled) {
         SocialAccount acc = repository.findByIdAndUserId(accountId, userId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy kết nối"));
-        if (!"PERSONAL_COOKIE".equalsIgnoreCase(acc.getAccountType()) || !"FACEBOOK_PAGE".equalsIgnoreCase(acc.getPlatform())) {
+        if (!isCookiePage(acc)) {
             throw new IllegalArgumentException("Chỉ bật được cho kết nối Fanpage đang đăng bằng cookie");
         }
+        List<SocialAccount> all = repository.findByUserId(userId);
+        List<SocialAccount> same = new java.util.ArrayList<>(all.stream()
+                .filter(a -> isCookiePage(a) && java.util.Objects.equals(a.getPlatformAccountId(), acc.getPlatformAccountId())
+                        && !java.util.Objects.equals(a.getId(), acc.getId())).toList());
+        same.add(0, acc);
+        String graphId = same.stream().map(SocialAccount::getGraphPageId).filter(g -> g != null && !g.isBlank()).findFirst().orElse(null);
+        if (enabled && (acc.getGraphPageId() == null || acc.getGraphPageId().isBlank())) acc.setGraphPageId(graphId);
         if (enabled && findUsableGraphSibling(acc) == null) {
-            throw new IllegalArgumentException("Page này chưa có token Graph API còn hạn — vào \"Kết nối Graph API hàng loạt\" để thêm token trước");
+            throw new IllegalArgumentException("Page này chưa có token Graph API còn hạn — bấm \"Kết nối Graph API\" để thêm token trước");
         }
-        if (enabled && acc.getGraphPageId() != null && !acc.getGraphPageId().isBlank() && acc.getUser() != null) {
-            // Cùng 1 page Graph mà nối vào 2+ page cookie khác nhau (khớp theo tên trùng) → không biết page nào đúng
-            long pages = repository.findByUserId(acc.getUser().getId()).stream()
-                    .filter(a -> acc.getGraphPageId().equals(a.getGraphPageId()))
-                    .map(SocialAccount::getPlatformAccountId).distinct().count();
-            if (pages > 1) {
-                throw new IllegalArgumentException("Token Graph của page này đang khớp với " + pages
-                        + " page cùng tên — chưa xác định được page nào đúng, chưa bật được");
+        if (enabled && graphId != null) {
+            // Cùng 1 page Graph mà nối vào 2+ page cookie khác nhau (khớp theo tên trùng) → không biết page nào đúng.
+            // Page trùng tên đang tạm dừng thì không đăng nữa nên không tính.
+            boolean other = all.stream().anyMatch(a -> isCookiePage(a) && graphId.equals(a.getGraphPageId())
+                    && !Boolean.TRUE.equals(a.getPaused()) && !java.util.Objects.equals(a.getPlatformAccountId(), acc.getPlatformAccountId()));
+            if (other) {
+                throw new IllegalArgumentException("Token Graph của page này đang khớp với nhiều page cùng tên — chưa xác định được page nào đúng, chưa bật được");
             }
         }
-        acc.setGraphPosting(enabled);
-        return repository.save(acc);
+        for (SocialAccount a : same) {
+            if (enabled && graphId != null && (a.getGraphPageId() == null || a.getGraphPageId().isBlank())) a.setGraphPageId(graphId);
+            a.setGraphPosting(enabled);
+        }
+        repository.saveAll(same);
+        return acc;
+    }
+
+    private static boolean isCookiePage(SocialAccount a) {
+        return "PERSONAL_COOKIE".equalsIgnoreCase(a.getAccountType()) && "FACEBOOK_PAGE".equalsIgnoreCase(a.getPlatform())
+                && a.getPlatformAccountId() != null;
+    }
+
+    /**
+     * Via thêm sau vào Trang đã bật Graph thì theo cài đặt của Trang. Chỉ điền chỗ CHƯA TỪNG đặt (null), chỗ đã tắt tay giữ nguyên;
+     * ID Graph của Trang không thống nhất thì bỏ qua.
+     */
+    static List<SocialAccount> inheritGraphPosting(List<SocialAccount> accounts) {
+        List<SocialAccount> changed = new java.util.ArrayList<>();
+        accounts.stream().filter(a -> isCookiePage(a) && a.getUser() != null)
+                .collect(java.util.stream.Collectors.groupingBy(a -> a.getUser().getId() + ":" + a.getPlatformAccountId()))
+                .values().forEach(same -> {
+                    if (same.stream().noneMatch(a -> Boolean.TRUE.equals(a.getGraphPosting()))) return;
+                    List<String> ids = same.stream().map(SocialAccount::getGraphPageId).filter(g -> g != null && !g.isBlank()).distinct().toList();
+                    if (ids.size() > 1) return;
+                    for (SocialAccount a : same) {
+                        if (a.getGraphPosting() != null) continue;
+                        if (ids.size() == 1) a.setGraphPageId(ids.get(0));
+                        a.setGraphPosting(true);
+                        changed.add(a);
+                    }
+                });
+        return changed;
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 600_000, initialDelay = 20_000)
+    @CacheEvict(value = "socialAccountsByUser", allEntries = true)
+    public void syncGraphPosting() {
+        for (SocialAccount a : inheritGraphPosting(repository.findByAccountType("PERSONAL_COOKIE"))) {
+            repository.inheritGraphPosting(a.getId(), a.getGraphPageId());
+            log.info("[Graph API] Kết nối #{} ({}) theo cài đặt của Trang: đăng tường qua Graph", a.getId(), a.getPageName());
+        }
     }
 
     /**

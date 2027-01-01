@@ -13,7 +13,7 @@ import {
   FacebookFilled, QuestionCircleOutlined, CalendarOutlined, BankOutlined,
   CodeOutlined, AimOutlined, LikeOutlined, FireOutlined, SearchOutlined, RadarChartOutlined, LineChartOutlined, HistoryOutlined,
   RobotOutlined, BgColorsOutlined, SafetyCertificateOutlined,
-  DownOutlined, RightOutlined, SettingOutlined, ApiOutlined,
+  DownOutlined, RightOutlined, SettingOutlined, ClockCircleOutlined,
 } from '@ant-design/icons';
 import api from '../../config/axios';
 import dayjs from 'dayjs';
@@ -63,8 +63,8 @@ const navigation = [
     type: 'group' as const, label: 'Nội dung', children: [
       { key: '/dashboard/news-studio', icon: <PictureOutlined />, label: 'Studio Ảnh Tin' },
       { key: '/dashboard/viral-hunter', icon: <FireOutlined className="app-nav-icon-amber" />, label: 'Săn bài Viral' },
-      { key: '/dashboard/playwright', icon: <PlayCircleOutlined />, label: 'Đăng tự động' },
-      { key: '/dashboard/graph-api', icon: <ApiOutlined />, label: 'Graph API' },
+      { key: '/dashboard/playwright', icon: <PlayCircleOutlined />, label: 'Đăng bằng Playwright' },
+      { key: '/dashboard/graph-api', icon: <ClockCircleOutlined />, label: 'Đăng bằng Graph API' },
     ]
   },
   {
@@ -89,8 +89,8 @@ const pageMeta: Record<string, { title: string; description: string }> = {
   '/dashboard/news-studio': { title: 'Studio Ảnh Tin', description: 'Cào full bài báo, AI viết tiêu đề, ghép ảnh kiểu page tin tức rồi lên lịch đăng' },
   '/dashboard/viral-hunter': { title: 'Săn bài viral', description: '' },
   '/dashboard/queue': { title: 'Quản lý bài đăng', description: 'Lập lịch, kiểm tra trạng thái và xử lý bài đăng' },
-  '/dashboard/playwright': { title: 'Đăng tự động', description: '' },
-  '/dashboard/graph-api': { title: 'Graph API', description: 'Đưa lịch trực tiếp lên Meta và quản lý các Fanpage có Page Token' },
+  '/dashboard/playwright': { title: 'Đăng bằng Playwright', description: '' },
+  '/dashboard/graph-api': { title: 'Đăng bằng Graph API', description: 'Gửi sẵn bài và giờ đăng cho Facebook. Tới giờ Facebook tự đăng, máy tắt vẫn lên bài.' },
   '/dashboard/connections': { title: 'Quản lý kết nối', description: '' },
   '/dashboard/page-monitor': { title: 'Theo dõi Page', description: '' },
   '/dashboard/post-story': { title: 'Đăng Story', description: '' },
@@ -122,7 +122,7 @@ const DashboardLayout = () => {
   const shellStyle = {
     '--app-bg-image': resolveBackgroundImage(backgroundId, customImage),
     // Nền tối có vệt rất sáng: phủ lớp xám mỏng để vệt sáng dịu lại và vùng đen bớt đen
-    ...(isDarkBackground(backgroundId) ? { '--app-bg-dim': 'rgba(34, 36, 48, 0.24)', '--nav-bg': 'rgba(38, 41, 58, 0.5)', '--sf-card': 'rgba(42, 45, 62, 0.6)', '--glass-surface': 'rgba(42, 45, 62, 0.6)', '--sf-blur': 'blur(36px) saturate(130%)' } : {}),
+    ...(isDarkBackground(backgroundId) ? { '--app-bg-dim': 'rgba(34, 36, 48, 0.24)', '--nav-bg': 'rgba(38, 41, 58, 0.5)' } : {}),
   } as CSSProperties;
   // Popup/ngăn được gắn ngoài khung trang nên phải đưa hình nền lên gốc tài liệu thì chúng mới dùng được
   useEffect(() => {

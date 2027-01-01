@@ -134,6 +134,56 @@ public class FacebookScheduleGateway {
         return submit(page + "/feed", token, fields);
     }
 
+    /** Sửa bài còn chờ: chỉ gửi những gì thay đổi. Người gọi phải hỏi lại Facebook ({@link #check}) để chắc đã nhận giờ mới. */
+    public void update(String id, String token, boolean video, String message, Long at) {
+        var fields = new LinkedMultiValueMap<String,String>();
+        if (message != null) fields.set(video ? "description" : "message", message);
+        if (at != null) fields.set("scheduled_publish_time", Long.toString(at));
+        http.postForObject(BASE + id, new HttpEntity<>(fields, headers(token)), JsonNode.class);
+    }
+
+    public void publishNow(String id, String token, boolean video) {
+        var fields = new LinkedMultiValueMap<String,String>();
+        fields.set(video ? "published" : "is_published", "true");
+        http.postForObject(BASE + id, new HttpEntity<>(fields, headers(token)), JsonNode.class);
+    }
+
+    public void delete(String id, String token) {
+        JsonNode r = http.exchange(BASE + id, HttpMethod.DELETE, new HttpEntity<>(headers(token)), JsonNode.class).getBody();
+        if (r != null && r.path("success").isBoolean() && !r.path("success").asBoolean())
+            throw new IllegalStateException("Facebook không xoá bài");
+    }
+
+    /** Nội dung bài đang nằm trên Facebook. */
+    public record Content(String message, List<String> images, String video, String permalink) {}
+
+    public Content read(String id, String token, boolean video) {
+        String fields = video ? "description,permalink_url,source,picture"
+                : "message,permalink_url,full_picture,attachments{media,subattachments.limit(20){media}}";
+        JsonNode p = http.exchange(BASE + id + "?fields={fields}", HttpMethod.GET, new HttpEntity<>(headers(token)), JsonNode.class, fields).getBody();
+        if (p == null) throw new IllegalStateException("Facebook không trả nội dung");
+        String link = p.path("permalink_url").asText("");
+        if (link.startsWith("/")) link = "https://www.facebook.com" + link;
+        List<String> images = new ArrayList<>();
+        if (video) {
+            String source = p.path("source").asText("");
+            if (source.isBlank() && !p.path("picture").asText("").isBlank()) images.add(p.path("picture").asText());
+            return new Content(p.path("description").asText(""), images, source.isBlank() ? null : source, link.isBlank() ? null : link);
+        }
+        for (JsonNode a : p.path("attachments").path("data")) {
+            JsonNode subs = a.path("subattachments").path("data");
+            if (subs.isEmpty()) addImage(images, a);
+            else subs.forEach(s -> addImage(images, s));
+        }
+        if (images.isEmpty() && !p.path("full_picture").asText("").isBlank()) images.add(p.path("full_picture").asText());
+        return new Content(p.path("message").asText(""), images, null, link.isBlank() ? null : link);
+    }
+
+    private static void addImage(List<String> out, JsonNode attachment) {
+        String src = attachment.path("media").path("image").path("src").asText("");
+        if (!src.isBlank() && !out.contains(src)) out.add(src);
+    }
+
     public String check(String id, String token, long at, boolean video) {
         if (video) {
             JsonNode v = http.exchange(BASE + id + "?fields=published,scheduled_publish_time",

@@ -32,6 +32,8 @@ import 'dayjs/locale/vi';
 import api from '../../config/axios';
 import { runtime } from '../../config/runtime';
 import AppTabs from '../../components/common/AppTabs';
+import type { ScheduleHandoff } from '../GraphApiScheduler';
+import GraphWallSwitch from '../../components/common/GraphWallSwitch';
 import ScheduleChoice from '../../components/common/ScheduleChoice';
 import { schedulePayload, type ScheduleValue } from '../../components/common/postingSchedule';
 import { NEWS_AREAS, NEWS_FEEDS, feedName, type NewsArea } from './newsFeeds';
@@ -192,6 +194,7 @@ interface Connection {
   accountType: string;
   platformAccountId: string;
   paused?: boolean | null;
+  graphPosting?: boolean | null;
 }
 
 interface StudioChannel {
@@ -813,10 +816,13 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inboxDays]);
 
+  const loadConnections = useCallback(() => {
+    api.get('/connections').then((r) => setConnections(Array.isArray(r.data) ? r.data : [])).catch(() => {});
+  }, []);
   useEffect(() => {
     loadAll();
-    api.get('/connections').then((r) => setConnections(Array.isArray(r.data) ? r.data : [])).catch(() => {});
-  }, [loadAll]);
+    loadConnections();
+  }, [loadAll, loadConnections]);
 
   /* ── Tuyến ── */
   const laneById = useMemo(() => new Map(lanes.map((l) => [l.id, l])), [lanes]);
@@ -1601,7 +1607,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
       .filter(Boolean).join(' · ') || undefined,
     needsContent: !!p.contentLen && p.content == null,
   });
-  const endSwipe = (picked: number[], dismissed: number[], next: 'NONE' | 'QUEUE' | 'COMPOSE') => {
+  const endSwipe = (picked: number[], dismissed: number[], next: 'NONE' | 'QUEUE' | 'COMPOSE' | 'SCHEDULE') => {
     setSwipeOpen(false);
     if (dismissed.length > 0) {
       const all = idsWithDups(dismissed);
@@ -1617,16 +1623,33 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     const ids = new Set(picked);
     if (next === 'QUEUE') openQueue(posts.filter((p) => ids.has(p.inboxId)));
     if (next === 'COMPOSE') toCompose(posts.filter((p) => ids.has(p.inboxId)));
+    if (next === 'SCHEDULE') toSchedule(posts.filter((p) => ids.has(p.inboxId)));
+  };
+
+  /** Ghi dấu "Đã lấy" để biết bài đang được soạn dở ở trang khác. */
+  const markTaken = (list: InboxPost[]) => {
+    const next = new Map(taken);
+    idsWithDups(list.map((p) => p.inboxId)).forEach((id) => next.set(id, Date.now()));
+    setTaken(next);
+    try { localStorage.setItem(TAKEN_KEY, JSON.stringify([...next])); } catch { /* bộ nhớ trình duyệt đầy → chỉ mất dấu "Đã lấy" */ }
+  };
+
+  /** Sang Đăng bằng Graph API: Facebook giữ lịch và tự đăng. Bài chỉ rời Hộp bài khi Facebook đã nhận lịch. */
+  const toSchedule = (list: InboxPost[]) => {
+    if (list.length === 0) return;
+    markTaken(list);
+    const schedule: ScheduleHandoff = {
+      posts: list.map((p) => ({ url: p.url, inboxIds: idsWithDups([p.inboxId]) })),
+      target: laneOfList(list)?.targetFanpageId,
+    };
+    navigate('/dashboard/graph-api', { state: { schedule } });
   };
 
   /** Sang form đăng để chọn nhiều page và nhóm. Bài chỉ rời Hộp bài khi đã vào hàng đợi (máy chủ tự đánh dấu). */
   const toCompose = (list: InboxPost[]) => {
     if (list.length === 0) return;
     localStorage.setItem('toolzutter_prefill_playwright_urls', list.map((p) => p.url).join('\n'));
-    const next = new Map(taken);
-    idsWithDups(list.map((p) => p.inboxId)).forEach((id) => next.set(id, Date.now()));
-    setTaken(next);
-    try { localStorage.setItem(TAKEN_KEY, JSON.stringify([...next])); } catch { /* bộ nhớ trình duyệt đầy → chỉ mất dấu "Đã lấy" */ }
+    markTaken(list);
     navigate('/dashboard/playwright');
   };
 
@@ -1925,7 +1948,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
     .filter((c) => !c.paused)
     .map((c) => ({
       value: connValue(c),
-      label: `${c.pageName} · ${c.platform === 'FACEBOOK_GROUP' ? 'Nhóm' : c.platform === 'FACEBOOK_PROFILE' ? 'Trang cá nhân' : 'Fanpage'} #${c.id}`,
+      label: `${c.pageName} · ${c.platform === 'FACEBOOK_GROUP' ? 'Nhóm' : c.platform === 'FACEBOOK_PROFILE' ? 'Trang cá nhân' : 'Fanpage'} #${c.id}${c.accountType === 'PAGE_TOKEN' || c.graphPosting ? ' · Graph API' : ''}`,
     }));
   const queueLane = queueTarget ? laneOfList(queueTarget) : null;
 
@@ -2213,6 +2236,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
             <div className="ch-bulk">
               <span>Đã chọn {checked.size} bài</span>
               <Button size="small" type="primary" onClick={() => toCompose(targetList())}>Chọn page và nhóm</Button>
+              <Button size="small" onClick={() => toSchedule(targetList())}>Đăng bằng Graph API</Button>
               <Button size="small" onClick={() => toStudio(targetList())}>Sang Studio</Button>
               <Button size="small" onClick={() => openQueue(targetList())}>Vào hàng đợi</Button>
               {view === 'TELEGRAM' && <Button size="small" onClick={() => fetchTgPosts(targetList())}>Lấy nội dung</Button>}
@@ -2561,6 +2585,11 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
               </div>
               <div className="ch-preview-actions">
                 {active.kind !== 'NEWS' && <Button type="primary" block onClick={() => toCompose([active])}>Chọn page và nhóm</Button>}
+                {active.kind !== 'NEWS' && (
+                  <Tooltip title="Facebook giữ lịch và tự đăng lên tường Trang, tắt máy vẫn lên bài">
+                    <Button block onClick={() => toSchedule([active])}>Đăng bằng Graph API</Button>
+                  </Tooltip>
+                )}
                 <Tooltip title="Phím A">
                   <Button type={active.kind === 'NEWS' ? 'primary' : 'default'} block icon={<ArrowRightOutlined />} onClick={() => toStudio([active])}>Sang Studio Ảnh Tin</Button>
                 </Tooltip>
@@ -2600,6 +2629,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
             options={fanpageOptions}
           />
           {queueLane?.targetFanpageId && <div className="ch-muted">Đang dùng Fanpage mặc định của tuyến {queueLane.name}.</div>}
+          <GraphWallSwitch targets={[queueFanpage]} onChanged={loadConnections} />
           <ScheduleChoice value={queueSchedule} onChange={setQueueSchedule} />
         </div>
       </Modal>
@@ -2649,6 +2679,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
         onClose={(picked, dismissed) => endSwipe(picked, dismissed, 'NONE')}
         onQueue={(picked, dismissed) => endSwipe(picked, dismissed, 'QUEUE')}
         onCompose={(picked, dismissed) => endSwipe(picked, dismissed, 'COMPOSE')}
+        onSchedule={(picked, dismissed) => endSwipe(picked, dismissed, 'SCHEDULE')}
       />
 
       <ContinuousSources
@@ -2862,6 +2893,7 @@ const ContentHub = ({ modeTabs, onKeywordHunt, onFindSources }: ContentHubProps)
               options={fanpageOptions}
               onChange={(v, opt) => setEditLane({ ...editLane, targetFanpageId: v || null, targetFanpageName: v ? String((opt as any)?.label || '').split(' · ')[0] : null })}
             />
+            <GraphWallSwitch targets={[editLane.targetFanpageId]} onChanged={loadConnections} />
 
             <label className="ch-form-label">Kênh Studio Ảnh Tin (khung, logo, màu)</label>
             <Select

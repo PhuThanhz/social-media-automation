@@ -1,5 +1,7 @@
 package com.autopost.saas.controller;
 
+import org.springframework.format.annotation.DateTimeFormat;
+import java.time.LocalDate;
 import com.autopost.saas.entity.User;
 import com.autopost.saas.repository.UserRepository;
 import com.autopost.saas.service.GraphEngagementService;
@@ -23,14 +25,20 @@ public class PageMonitorController {
     private final GraphEngagementService engagement;
 
     @GetMapping
-    public ResponseEntity<Map<String, Object>> overview(Authentication authentication) {
-        return ResponseEntity.ok(pageMonitorService.overview(resolveUser(authentication).getId()));
+    public ResponseEntity<Map<String, Object>> overview(@RequestParam(defaultValue = "false") boolean all, @RequestParam(defaultValue = "7") int days,
+                                                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                                                        Authentication authentication) {
+        return ResponseEntity.ok(pageMonitorService.overview(resolveUser(authentication).getId(), all, days, from, to));
     }
 
     @GetMapping("/detail")
-    public ResponseEntity<Map<String, Object>> detail(@RequestParam String key, Authentication authentication) {
+    public ResponseEntity<Map<String, Object>> detail(@RequestParam String key, @RequestParam(defaultValue = "7") int days,
+                                                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                                                        Authentication authentication) {
         try {
-            return ResponseEntity.ok(pageMonitorService.detail(resolveUser(authentication).getId(), key));
+            return ResponseEntity.ok(pageMonitorService.detail(resolveUser(authentication).getId(), key, days, from, to));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
         }

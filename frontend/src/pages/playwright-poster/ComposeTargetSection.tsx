@@ -18,6 +18,7 @@ import {
   Segmented,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
+import GraphWallSwitch from '../../components/common/GraphWallSwitch';
 import AccountPicker, { type AccountQuota } from './AccountPicker';
 import {
   SendOutlined,
@@ -722,6 +723,7 @@ export default function ComposeTargetSection({
                 }}
               />
             </Form.Item>
+            {postMode !== 'GROUP_ONLY' && <GraphWallSwitch targets={activeSelectedFanpageIds} />}
 
             {unifiedAccountOptions.length === 0 && (
               <div className="mt-2.5 p-3 rounded-xl bg-blue-950/40 border border-blue-500/30 flex items-center justify-between gap-3 text-xs text-blue-200">

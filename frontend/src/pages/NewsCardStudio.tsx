@@ -3935,7 +3935,7 @@ export default function NewsCardStudio() {
             Xuất ảnh {checkedItems.length} bài
           </Button>
           <Button type="primary" disabled={checkedItems.length === 0} loading={!!handingOff} onClick={sendToPoster}>
-            {handingOff || `Chuyển ${checkedItems.length} bài sang Đăng tự động`}
+            {handingOff || `Chuyển ${checkedItems.length} bài sang Đăng bằng Playwright`}
           </Button>
         </div>
       </div>

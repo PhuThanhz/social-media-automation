@@ -900,7 +900,7 @@ const Connections = () => {
                     items: [
                       { key: 'ext', icon: <ThunderboltOutlined />, label: 'Đồng bộ 1-Chạm (Extension)', onClick: () => setExtensionModalOpen(true) },
                       { key: 'via', icon: <UserOutlined />, label: 'Thêm Via cá nhân (dán cookie)', onClick: () => setPersonalViaModalOpen(true) },
-                      { key: 'graph', icon: <ApiOutlined />, label: 'Kết nối hàng loạt Fanpage (Graph API)', onClick: () => setGraphImportOpen(true) },
+                      { key: 'graph', icon: <ApiOutlined />, label: 'Kết nối Graph API', onClick: () => setGraphImportOpen(true) },
                       { key: 'avatar', icon: <ApiOutlined />, label: 'Đổi avatar Fanpage (Graph API)', onClick: () => setAvatarOpen(true) },
                       { key: 'pastePages', icon: <PlusOutlined />, label: 'Dán nhanh Fanpage hàng loạt (Từ Excel)', onClick: () => setPasteOpen(true) },
                       { key: 'page', icon: <PlusOutlined />, label: 'Thêm Fanpage thủ công (Page ID / Link)', onClick: () => setIsModalVisible(true) },
@@ -939,11 +939,14 @@ const Connections = () => {
                 popupMatchSelectWidth={false}
                 showSearch
                 optionFilterProp="label"
+                optionRender={(o) => <span className={(o.data as { expired?: boolean }).expired ? 'cb-via-expired' : undefined}>{o.label}</span>}
+                labelRender={(o) => <span className={viaGroupedData.viaGroups.some((g) => g.cUser === o.value && g.viaAccount.tokenStatus === 'EXPIRED') ? 'cb-via-expired' : undefined}>{o.label}</span>}
                 options={[
                   { value: 'ALL', label: `Tất cả Via (${publishableAccounts.length} Page)` },
                   ...viaGroupedData.viaGroups.map((g) => ({
                     value: g.cUser,
                     label: `${g.viaName} · ${g.pages.length} Page${g.viaAccount.tokenStatus === 'EXPIRED' ? ' · hết hạn' : ''}`,
+                    expired: g.viaAccount.tokenStatus === 'EXPIRED',
                   })),
                   ...(viaGroupedData.independentPages.length > 0
                     ? [{ value: 'NONE', label: `Không thuộc Via (${viaGroupedData.independentPages.length})` }]

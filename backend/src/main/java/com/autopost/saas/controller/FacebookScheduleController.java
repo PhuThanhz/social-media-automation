@@ -100,9 +100,9 @@ public class FacebookScheduleController {
     @GetMapping
     public List<FacebookSchedule> history(Principal principal) {
         Long user = owner(principal);
-        // Bài còn chờ phải trả đủ (giao diện dựa vào đó để tránh trùng giờ), bài cũ thì lấy 500 lịch gần nhất
+        // Bài còn chờ và bài 3 ngày gần đây phải trả đủ (tránh trùng giờ, đếm theo ngày cho nhiều Trang); cũ hơn thì lấy 500 lịch gần nhất
         Map<Long, FacebookSchedule> rows = new LinkedHashMap<>();
-        receipts.findByOwnerIdAndPublishAtGreaterThan(user, Instant.now().getEpochSecond()).forEach(r -> rows.put(r.getId(), r));
+        receipts.findByOwnerIdAndPublishAtGreaterThan(user, Instant.now().getEpochSecond() - 3 * 86400).forEach(r -> rows.put(r.getId(), r));
         receipts.findTop500ByOwnerIdOrderByIdDesc(user).forEach(r -> rows.putIfAbsent(r.getId(), r));
         return new ArrayList<>(rows.values());
     }
@@ -130,6 +130,9 @@ public class FacebookScheduleController {
         row.setPreview(preview.substring(0, preview.offsetByCodePoints(0, Math.min(100, preview.codePointCount(0, preview.length())))));
         row.setState("UNKNOWN");
         row.setMediaCount(media.size());
+        row.setMessage(text);
+        row.setMediaUrls(String.join("\n", media.stream().map(MediaRef::url).toList()));
+        row.setCreatedAt(Instant.now().getEpochSecond());
         if (!media.isEmpty() && "video".equals(media.get(0).kind())) row.setKind("VIDEO");
         StringBuilder mediaKey = new StringBuilder();
         for (MediaRef m : media) mediaKey.append(m.url().length()).append(':').append(m.url()).append('|');
@@ -186,6 +189,143 @@ public class FacebookScheduleController {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Không kết nối được tới Meta");
         }
         return receipts.save(row);
+    }
+
+    private FacebookSchedule mine(Long id, Principal principal) {
+        return receipts.findByIdAndOwnerId(id, owner(principal))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy lịch này, tải lại danh sách"));
+    }
+
+    private SocialAccount tokenOf(FacebookSchedule row) {
+        try {
+            SocialAccount account = page(row.getAccountId(), row.getOwnerId());
+            if (row.getPageId().equals(account.getPlatformAccountId())) return account;
+        } catch (ResponseStatusException ignored) { }
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "Token của Trang đã hết hạn hoặc bị gỡ, kết nối lại Graph API rồi thử lại");
+    }
+
+    private interface Call<T> { T run(); }
+
+    private static <T> T ask(Call<T> call) {
+        try {
+            return call.run();
+        } catch (HttpClientErrorException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Facebook trả lời: " + metaError(e));
+        } catch (RuntimeException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Không kết nối được tới Facebook");
+        }
+    }
+
+    /** Lịch còn sửa/xoá được trên Facebook: đã có mã bài và chưa tới giờ. Hỏi lại Facebook để không đụng vào bài đã lên. */
+    private SocialAccount stillWaiting(FacebookSchedule row) {
+        if (row.getRemoteId() == null || "PUBLISHED".equals(row.getState()) || "REJECTED".equals(row.getState()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Chỉ sửa được bài còn chờ đăng");
+        if (row.getPublishAt() - Instant.now().getEpochSecond() < 60)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bài đã tới giờ đăng, không thay đổi được nữa");
+        SocialAccount account = tokenOf(row);
+        String now = ask(() -> graph.check(row.getRemoteId(), account.getAccessToken(), row.getPublishAt(), "VIDEO".equals(row.getKind())));
+        if ("PUBLISHED".equals(now)) {
+            row.setState(now);
+            receipts.save(row);
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bài này đã lên Facebook rồi");
+        }
+        return account;
+    }
+
+    /** Nội dung đầy đủ để xem và sửa. Không hỏi được Facebook thì trả bản đã lưu, kèm lý do. */
+    @GetMapping("/{id}/detail")
+    public Map<String, Object> detail(@PathVariable Long id, Principal principal) {
+        FacebookSchedule row = mine(id, principal);
+        Map<String, Object> out = new HashMap<>();
+        out.put("message", row.getMessage());
+        out.put("media", row.getMediaUrls() == null || row.getMediaUrls().isBlank() ? List.of() : List.of(row.getMediaUrls().split("\n")));
+        if (row.getRemoteId() == null) return out;
+        try {
+            SocialAccount account = tokenOf(row);
+            FacebookScheduleGateway.Content c = ask(() -> graph.read(row.getRemoteId(), account.getAccessToken(), "VIDEO".equals(row.getKind())));
+            out.put("message", c.message());
+            if (c.video() != null) out.put("media", List.of(c.video()));
+            else if (!c.images().isEmpty()) out.put("media", c.images());
+            out.put("permalink", c.permalink());
+        } catch (ResponseStatusException e) {
+            out.put("warning", e.getReason());
+        }
+        return out;
+    }
+
+    public record Edit(String message, Long publishAt) {}
+
+    /** Sửa nội dung và/hoặc giờ của bài còn chờ. Chỉ lưu giờ mới khi Facebook xác nhận đúng giờ đó. */
+    @PatchMapping("/{id}")
+    public FacebookSchedule edit(@PathVariable Long id, @RequestBody Edit req, Principal principal) {
+        FacebookSchedule row = mine(id, principal);
+        String text = req.message() == null ? null : req.message().strip();
+        Long at = req.publishAt() == null || req.publishAt() == row.getPublishAt() ? null : req.publishAt();
+        if (text == null && at == null) return row;
+        if (text != null && (text.length() > 63206 || (text.isEmpty() && Objects.requireNonNullElse(row.getMediaCount(), 0) == 0)))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nội dung trống hoặc quá dài");
+        if (at != null) {
+            long delay = at - Instant.now().getEpochSecond();
+            if (delay < 600 || delay > 75L * 86400)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Giờ đăng phải cách hiện tại từ 10 phút đến 75 ngày");
+        }
+        SocialAccount account = stillWaiting(row);
+        boolean video = "VIDEO".equals(row.getKind());
+        ask(() -> { graph.update(row.getRemoteId(), account.getAccessToken(), video, text, at); return null; });
+        if (text != null) {
+            row.setMessage(text);
+            String preview = text.isEmpty() ? (video ? "[Video]" : "[" + row.getMediaCount() + " ảnh]") : text;
+            row.setPreview(preview.substring(0, preview.offsetByCodePoints(0, Math.min(100, preview.codePointCount(0, preview.length())))));
+        }
+        // Nội dung hoặc giờ đã khác lúc gửi nên khoá chống trùng cũ không còn đúng
+        row.setFingerprint(null);
+        receipts.save(row);
+        if (at == null) return row;
+        String state;
+        try {
+            state = graph.check(row.getRemoteId(), account.getAccessToken(), at, video);
+        } catch (RuntimeException unavailable) {
+            row.setPublishAt(at);
+            row.setState("UNKNOWN");
+            return receipts.save(row);
+        }
+        if (!"CONFIRMED".equals(state))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Facebook chưa nhận giờ mới, lịch vẫn giữ giờ cũ");
+        row.setPublishAt(at);
+        row.setState(state);
+        return receipts.save(row);
+    }
+
+    @PostMapping("/{id}/publish-now")
+    public FacebookSchedule publishNow(@PathVariable Long id, Principal principal) {
+        FacebookSchedule row = mine(id, principal);
+        SocialAccount account = stillWaiting(row);
+        boolean video = "VIDEO".equals(row.getKind());
+        ask(() -> { graph.publishNow(row.getRemoteId(), account.getAccessToken(), video); return null; });
+        String state = ask(() -> graph.check(row.getRemoteId(), account.getAccessToken(), row.getPublishAt(), video));
+        if (!"PUBLISHED".equals(state))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Facebook chưa đăng ngay bài này, lịch vẫn giữ giờ cũ");
+        row.setPublishAt(Instant.now().getEpochSecond());
+        row.setState(state);
+        return receipts.save(row);
+    }
+
+    /**
+     * Bài còn chờ: xoá trên Facebook trước rồi mới xoá ở đây. Bài đã qua giờ, bị từ chối hoặc không có mã:
+     * chỉ bỏ khỏi danh sách, không bao giờ xoá bài đã lên Facebook. onlyList = người dùng chọn chỉ bỏ khỏi danh sách.
+     */
+    @DeleteMapping("/{id}")
+    public Map<String, Object> delete(@PathVariable Long id, @RequestParam(defaultValue = "false") boolean onlyList, Principal principal) {
+        FacebookSchedule row = mine(id, principal);
+        boolean waiting = row.getRemoteId() != null && row.getPublishAt() > Instant.now().getEpochSecond()
+                && !"PUBLISHED".equals(row.getState()) && !"REJECTED".equals(row.getState());
+        boolean remote = waiting && !onlyList;
+        if (remote) {
+            SocialAccount account = stillWaiting(row);
+            ask(() -> { graph.delete(row.getRemoteId(), account.getAccessToken()); return null; });
+        }
+        receipts.delete(row);
+        return Map.of("remote", remote);
     }
 
     private FacebookSchedule verify(FacebookSchedule row, SocialAccount account) {

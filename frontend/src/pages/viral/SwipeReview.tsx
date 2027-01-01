@@ -34,6 +34,8 @@ interface Props<T> {
   onQueue: (picked: number[], dismissed: number[]) => void;
   /** Mang bài đã lấy sang Đăng tự động để chọn nhiều page, nhóm */
   onCompose: (picked: number[], dismissed: number[]) => void;
+  /** Mang bài đã lấy sang Đăng bằng Graph API */
+  onSchedule?: (picked: number[], dismissed: number[]) => void;
   title?: string;
   /** Mỗi danh sách nhớ bài đã lấy riêng, không ghi đè lên nhau */
   storageKey?: string;
@@ -263,6 +265,7 @@ export default function SwipeReview<T>(p: Props<T>) {
           <span className="sw-keys">← bỏ qua · → lấy · Z hoàn tác · ↑ ↓ phóng to từng ảnh</span>
           <span className="sw-foot-actions">
             <Button disabled={picked.length === 0} onClick={() => p.onQueue(picked, dismissedIds())}>Đăng lên một page</Button>
+            {p.onSchedule && <Button disabled={picked.length === 0} onClick={() => p.onSchedule!(picked, dismissedIds())}>Đăng bằng Graph API</Button>}
             <Button type="primary" disabled={picked.length === 0} onClick={() => p.onCompose(picked, dismissedIds())}>
               Chọn page và nhóm{picked.length ? ` (${picked.length})` : ''}
             </Button>

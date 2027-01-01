@@ -28,4 +28,20 @@ public class FacebookSchedule {
     /** Lý do Meta từ chối (nếu có), để hiển thị cho người dùng. */
     @Column(length = 500)
     private String detail;
+    /** Nội dung đầy đủ; null = lịch gửi trước khi có cột này (hỏi lại Facebook khi cần). */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(columnDefinition = "TEXT")
+    private String message;
+    /** Link ảnh/video lúc gửi, mỗi dòng một link. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(columnDefinition = "TEXT")
+    private String mediaUrls;
+    /** Giờ gửi lịch lên Facebook (giây unix). */
+    private Long createdAt;
+
+    /** Ảnh/video đầu tiên, cho ảnh nhỏ trong danh sách (nội dung đầy đủ lấy ở /{id}/detail). */
+    @Transient
+    public String getThumb() {
+        return mediaUrls == null || mediaUrls.isBlank() ? null : mediaUrls.split("\n", 2)[0];
+    }
 }

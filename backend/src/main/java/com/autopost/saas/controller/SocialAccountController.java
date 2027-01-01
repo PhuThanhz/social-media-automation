@@ -755,7 +755,8 @@ public class SocialAccountController {
         try {
             return ResponseEntity.ok(graphPageImportService.importPages(resolveUser(authentication),
                     str(body.get("sessionId")), strList(body.get("pageIds")),
-                    strList(body.get(body.containsKey("switchPageIds") ? "switchPageIds" : "convertPageIds"))));
+                    strList(body.get(body.containsKey("switchPageIds") ? "switchPageIds" : "convertPageIds")),
+                    strList(body.get("switchOffPageIds"))));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", String.valueOf(e.getMessage())));
         }
@@ -763,7 +764,10 @@ public class SocialAccountController {
 
     @GetMapping("/graph-import/config")
     public ResponseEntity<Map<String, Object>> graphImportConfig() {
-        return ResponseEntity.ok(Map.of("hasAppCredentials", graphPageImportService.hasAppCredentials()));
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("hasAppCredentials", graphPageImportService.hasAppCredentials());
+        out.put("appId", graphPageImportService.savedAppId());
+        return ResponseEntity.ok(out);
     }
 
     private static String str(Object o) { return o == null ? null : o.toString(); }

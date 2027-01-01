@@ -7,12 +7,15 @@ export default function FacebookPostPreview({
   avatarUrl,
   caption,
   comment,
+  showCounts = true,
   children,
 }: {
   pageName: string;
   avatarUrl?: string;
   caption: string;
   comment?: string;
+  /** Dòng lượt thích mẫu. Tắt khi xem trước bài chưa đăng để khỏi tưởng số thật */
+  showCounts?: boolean;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -53,13 +56,13 @@ export default function FacebookPostPreview({
 
       {children}
 
-      <div className="flex items-center justify-between px-3 py-2 text-[13px] text-[#65676b]">
+      {showCounts && <div className="flex items-center justify-between px-3 py-2 text-[13px] text-[#65676b]">
         <span className="flex items-center gap-1.5">
           <span className="w-[18px] h-[18px] rounded-full bg-[#1877f2] text-white grid place-items-center text-[10px]"><LikeOutlined /></span>
           1,2K
         </span>
         <span>86 bình luận · 24 lượt chia sẻ</span>
-      </div>
+      </div>}
       <div className="mx-3 border-t border-[#ced0d4] grid grid-cols-3 py-1 text-[15px] font-semibold text-[#65676b]">
         <span className="flex items-center justify-center gap-2 py-1.5"><LikeOutlined /> Thích</span>
         <span className="flex items-center justify-center gap-2 py-1.5"><CommentOutlined /> Bình luận</span>

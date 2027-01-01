@@ -28,8 +28,9 @@ import {
   EyeOutlined,
   ReloadOutlined,
   EditOutlined,
-  PictureOutlined,
   CloudUploadOutlined,
+  LeftOutlined,
+  RightOutlined,
   FileExcelOutlined,
   ClearOutlined,
   PlusOutlined,
@@ -49,6 +50,8 @@ import { stripEmojiPrefix } from './shared';
 import ScheduleChoice from '../../components/common/ScheduleChoice';
 import type { ScheduleValue } from '../../components/common/postingSchedule';
 import type { SocialAccount, PostQueue } from './types';
+import FacebookPostPreview from '../../components/studio/FacebookPostPreview';
+import FacebookAlbum from '../../components/studio/FacebookAlbum';
 
 const { TextArea } = Input;
 
@@ -69,6 +72,8 @@ interface BulkPasteDrawerProps {
   setBulkAutoDistributeTwoVias?: React.Dispatch<React.SetStateAction<boolean>>;
   /** Ẩn tùy chọn "Chia đều 2 Via" ở những trang không dùng Via (VD: Graph API) */
   hideTwoViasOption?: boolean;
+  /** Tên Trang đang chọn, hiện trên khung xem trước */
+  previewPageName?: string;
   setBulkText: React.Dispatch<React.SetStateAction<string>>;
   bulkText: string;
   groupAccountsWithId?: SocialAccount[];
@@ -107,6 +112,14 @@ interface BulkPasteDrawerProps {
 }
 
 // Nén ảnh trên trình duyệt trước khi upload
+const MEDIA_ACCEPT = 'image/*,video/mp4,video/quicktime,video/webm';
+/** "2 ảnh, 1 video" */
+const mediaLabel = (kinds: ('image' | 'video')[]) => {
+  const videos = kinds.filter((k) => k === 'video').length;
+  const images = kinds.length - videos;
+  return [images ? `${images} ảnh` : '', videos ? `${videos} video` : ''].filter(Boolean).join(', ');
+};
+
 const compressImageIfNeeded = async (file: File, maxMb = 2): Promise<File> => {
   if (file.type.startsWith('video/')) return file;
   if (file.size <= maxMb * 1024 * 1024) return file;
@@ -201,6 +214,7 @@ function BulkPasteDrawer({
   bulkAutoDistributeTwoVias = false,
   setBulkAutoDistributeTwoVias,
   hideTwoViasOption = false,
+  previewPageName,
   setBulkText,
   bulkText,
   groupAccountsWithId,
@@ -403,6 +417,7 @@ function BulkPasteDrawer({
   };
 
   // Tải nhiều ảnh riêng cho 1 bài viết
+  const [mediaDragging, setMediaDragging] = useState(false);
   const handleUploadSinglePostMedia = async (postId: string, files: FileList | File[]) => {
     const rawFiles = Array.from(files).filter(
       (f) => f.type.startsWith('image/') || f.type.startsWith('video/')
@@ -421,38 +436,45 @@ function BulkPasteDrawer({
     }
     if (uniqueFiles.length === 0) return;
 
-    const hide = message.loading(`Đang tải lên ${uniqueFiles.length} ảnh...`, 0);
-    try {
-      for (const rawFile of uniqueFiles) {
+    const total = mediaLabel(uniqueFiles.map((f) => (f.type.startsWith('video/') ? 'video' : 'image')));
+    const hide = message.loading(`Đang tải lên ${total}...`, 0);
+    const added: ('image' | 'video')[] = [];
+    const failed: string[] = [];
+    for (const rawFile of uniqueFiles) {
+      try {
         const file = await compressImageIfNeeded(rawFile);
         const formData = new FormData();
         formData.append('file', file);
         const res = await api.post('/media/upload', formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
-        if (res.data?.success && res.data?.url) {
-          const url = res.data.url;
-          const kind: 'image' | 'video' = res.data.mediaType === 'video' ? 'video' : 'image';
-          setManualPosts((prev) =>
-            prev.map((p) => {
-              if (p.id !== postId) return p;
-              // Ngăn chặn thêm trùng URL ảnh
-              if (p.mediaUrls.includes(url)) return p;
-              return {
-                ...p,
-                mediaUrls: [...p.mediaUrls, url],
-                mediaKinds: [...p.mediaKinds, kind],
-              };
-            })
-          );
-        }
+        if (!res.data?.success || !res.data?.url) throw new Error('upload');
+        const url = res.data.url;
+        const kind: 'image' | 'video' = res.data.mediaType === 'video' ? 'video' : 'image';
+        added.push(kind);
+        setManualPosts((prev) =>
+          prev.map((p) => (p.id !== postId || p.mediaUrls.includes(url) ? p : {
+            ...p,
+            mediaUrls: [...p.mediaUrls, url],
+            mediaKinds: [...p.mediaKinds, kind],
+          }))
+        );
+      } catch {
+        failed.push(rawFile.size > 100 * 1024 * 1024 ? `${rawFile.name} (quá 100 MB)` : rawFile.name);
       }
-      message.success(`Đã thêm ${uniqueFiles.length} ảnh vào bài viết!`);
-    } catch (err: any) {
-      message.error('Lỗi khi tải ảnh: ' + (err?.message || 'Lỗi'));
-    } finally {
-      hide();
     }
+    hide();
+    if (added.length) message.success(`Đã thêm ${mediaLabel(added)} vào bài`);
+    if (failed.length) message.error(`Không tải lên được: ${failed.join(', ')}`);
+  };
+
+  const pickMediaForPost = (postId: string) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = MEDIA_ACCEPT;
+    input.onchange = () => { if (input.files) void handleUploadSinglePostMedia(postId, input.files); };
+    input.click();
   };
 
   // Nút bấm "Dán ảnh (Ctrl+V)" đọc ảnh từ Clipboard
@@ -594,7 +616,7 @@ function BulkPasteDrawer({
       (f) => f.type.startsWith('image/') || f.type.startsWith('video/')
     );
     if (rawFiles.length === 0) {
-      message.warning('Vui lòng chọn các tệp hình ảnh!');
+      message.warning('Chưa có ảnh hoặc video nào trong các tệp đã chọn');
       return;
     }
 
@@ -634,7 +656,7 @@ function BulkPasteDrawer({
     setUploadProgress(null);
 
     if (uploadedFiles.length === 0) {
-      message.error('Không tải được ảnh nào lên!');
+      message.error('Không tải được tệp nào lên');
       return;
     }
 
@@ -660,7 +682,7 @@ function BulkPasteDrawer({
         }
       });
 
-      message.success(`Đã tải lên và gán ${uploadedFiles.length} ảnh vào các bài viết!`);
+      message.success(`Đã tải lên và gán ${uploadedFiles.length} tệp vào các bài viết!`);
       return updated;
     });
   };
@@ -775,7 +797,7 @@ function BulkPasteDrawer({
             <div className="text-xs text-slate-400">
               {drawerTab === 'LINKS'
                 ? 'Hệ thống tự động tải media và caption từ link'
-                : 'Soạn nội dung và dán ảnh trực tiếp (Ctrl+V) vào bài viết'}
+                : 'Viết nội dung, rồi thêm ảnh hoặc video ngay bên dưới'}
             </div>
           </div>
         </div>
@@ -829,7 +851,7 @@ function BulkPasteDrawer({
               <span className="text-xs text-slate-300">
                 <b className="text-emerald-400 text-sm">{validManualPosts.length}</b> bài
                 {' · '}
-                <b className="text-sky-400 text-sm">{totalManualImages}</b> ảnh
+                <b className="text-sky-400 text-sm">{totalManualImages}</b> ảnh, video
               </span>
               <div className="flex items-center gap-2 flex-wrap">
                 {!hideTwoViasOption && setBulkAutoDistributeTwoVias && (
@@ -867,7 +889,7 @@ function BulkPasteDrawer({
       }
     >
       <input type="file" ref={excelInputRef} accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={handleExcelFileUpload} />
-      <input type="file" ref={bulkMediaInputRef} multiple accept="image/*,video/mp4" style={{ display: 'none' }} onChange={(e) => { if (e.target.files) { handleBulkUploadImages(e.target.files); e.target.value = ''; } }} />
+      <input type="file" ref={bulkMediaInputRef} multiple accept={MEDIA_ACCEPT} style={{ display: 'none' }} onChange={(e) => { if (e.target.files) { handleBulkUploadImages(e.target.files); e.target.value = ''; } }} />
       <input type="file" ref={folderInputRef} // @ts-ignore
         webkitdirectory="" directory="" multiple style={{ display: 'none' }} onChange={(e) => { if (e.target.files) { handleBulkUploadImages(e.target.files); e.target.value = ''; } }} />
 
@@ -902,7 +924,7 @@ function BulkPasteDrawer({
             }`}
           >
             <EditOutlined />
-            <span>Tự soạn bài & ảnh</span>
+            <span>Tự soạn bài</span>
             {manualPosts.length > 0 && (
               <span className="px-1.5 py-0.2 rounded-full bg-emerald-900 text-white text-[10px]">
                 {manualPosts.length}
@@ -1091,13 +1113,13 @@ function BulkPasteDrawer({
           {isUploadingMedia && (
             <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-center gap-3 text-xs text-emerald-200">
               <LoadingOutlined spin className="text-emerald-400" />
-              <span>Đang tải lên {uploadProgress?.done}/{uploadProgress?.total} ảnh ({uploadProgress?.percent}%)...</span>
+              <span>Đang tải lên {uploadProgress?.done}/{uploadProgress?.total} tệp ({uploadProgress?.percent}%)...</span>
               <Progress percent={uploadProgress?.percent || 0} strokeColor="#2fbf6d" trailColor="#1e293b" size="small" className="!m-0 flex-1" />
             </div>
           )}
 
           {/* MASTER-DETAIL 2 CỘT: BÊN TRÁI DANH SÁCH 50 BÀI, BÊN PHẢI SOẠN BÀI ĐANG CHỌN */}
-          <div className="flex flex-col md:flex-row gap-4 items-stretch h-[calc(100vh-220px)] min-h-[520px]">
+          <div className="bp-compose flex flex-col md:flex-row gap-4 items-stretch h-[calc(100vh-220px)] min-h-[520px]">
             {/* CỘT TRÁI: DANH SÁCH BÀI VIẾT (WIDTH: 320px - 360px) */}
             <div className="w-full md:w-80 lg:w-96 shrink-0 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex flex-col h-full shadow-lg">
               {/* Header của danh sách */}
@@ -1153,7 +1175,7 @@ function BulkPasteDrawer({
                     icon={<CloudUploadOutlined />}
                     onClick={() => bulkMediaInputRef.current?.click()}
                     className="text-[10px] rounded-lg bg-slate-800 text-slate-300 border-slate-700 flex-1 px-1 h-6"
-                    title="Nạp nhiều ảnh từ máy tính"
+                    title="Chọn nhiều ảnh, video rồi chia đều vào các bài"
                   >
                     Nạp ảnh
                   </Button>
@@ -1243,9 +1265,9 @@ function BulkPasteDrawer({
                           <span className="text-slate-400">{wordCount} từ</span>
                           <span className="text-slate-600">·</span>
                           {hasMedia ? (
-                            <span className="text-emerald-400 font-semibold">{post.mediaUrls.length} ảnh</span>
+                            <span className="text-emerald-400 font-semibold">{mediaLabel(post.mediaKinds)}</span>
                           ) : (
-                            <span className="text-slate-500">Chưa có ảnh</span>
+                            <span className="text-slate-500">Chưa có ảnh, video</span>
                           )}
                         </div>
                       </div>
@@ -1273,46 +1295,9 @@ function BulkPasteDrawer({
                   <span className="text-xs text-slate-400 bg-slate-800/80 px-2.5 py-0.5 rounded-full">
                     {activePost.content.trim() ? `${activePost.content.trim().split(/\s+/).length} từ · ${activePost.content.length} ký tự` : 'Chưa nhập nội dung'}
                   </span>
-                  {activePost.mediaUrls.length > 0 ? (
-                    <span className="text-xs font-semibold text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
-                      {activePost.mediaUrls.length} ảnh đính kèm
-                    </span>
-                  ) : (
-                    <span className="text-xs text-slate-500 bg-slate-800/60 px-2.5 py-0.5 rounded-full">
-                      Chưa có ảnh
-                    </span>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <Button
-                    size="small"
-                    icon={<PictureOutlined className="text-emerald-400" />}
-                    onClick={() => handlePasteFromClipboardButton(activePost.id)}
-                    className="bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/40 text-emerald-300 font-bold text-xs rounded-lg h-7 px-3"
-                    title="Dán ảnh bạn vừa Copy ở ngoài vào bài này"
-                  >
-                    Dán ảnh (Ctrl+V)
-                  </Button>
-
-                  <Button
-                    size="small"
-                    icon={<CloudUploadOutlined className="text-sky-400" />}
-                    onClick={() => {
-                      const input = document.createElement('input');
-                      input.type = 'file';
-                      input.multiple = true;
-                      input.accept = 'image/*,video/mp4';
-                      input.onchange = (e: any) => {
-                        if (e.target.files) handleUploadSinglePostMedia(activePost.id, e.target.files);
-                      };
-                      input.click();
-                    }}
-                    className="bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200 text-xs rounded-lg h-7 px-3 hidden sm:inline-flex"
-                  >
-                    Chọn ảnh
-                  </Button>
-
                   <Tooltip title="Nhân bản bài này">
                     <Button
                       type="text"
@@ -1354,129 +1339,51 @@ function BulkPasteDrawer({
                 />
               </div>
 
-              {/* Album ảnh đính kèm của bài đang chọn */}
-              <div
-                onDragOver={(e) => e.preventDefault()}
+              {/* Ảnh, video nằm ngay dưới bài: viết xong thì tải lên */}
+              <section
+                className={`bp-media${mediaDragging ? ' is-drag' : ''}`}
+                onDragOver={(e) => { e.preventDefault(); setMediaDragging(true); }}
+                onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMediaDragging(false); }}
                 onDrop={(e) => {
                   e.preventDefault();
-                  if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-                    handleUploadSinglePostMedia(activePost.id, e.dataTransfer.files);
-                  }
+                  setMediaDragging(false);
+                  if (e.dataTransfer.files?.length) void handleUploadSinglePostMedia(activePost.id, e.dataTransfer.files);
                 }}
-                className="pt-2.5 border-t border-slate-800/80"
               >
+                <header className="bp-media-head">
+                  <b>Ảnh, video</b>
+                  {activePost.mediaUrls.length > 0 && <span>{mediaLabel(activePost.mediaKinds)}</span>}
+                  <Button icon={<SnippetsOutlined />} onClick={() => handlePasteFromClipboardButton(activePost.id)}>Dán ảnh</Button>
+                </header>
                 {activePost.mediaUrls.length > 0 ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs text-slate-400">
-                      <span className="font-semibold text-slate-300">
-                        Album ảnh đính kèm ({activePost.mediaUrls.length} ảnh):
-                      </span>
-                      <span className="text-[11px] text-slate-500">
-                        Bấm Ctrl+V bất cứ lúc nào để dán thêm ảnh vào bài này
-                      </span>
-                    </div>
-                    <Image.PreviewGroup>
-                      <div className="flex items-center gap-3 flex-wrap max-h-36 overflow-y-auto py-1">
-                        {activePost.mediaUrls.map((imgSrc, imgIdx) => (
-                          <div
-                            key={imgIdx}
-                            className="relative rounded-xl overflow-hidden border border-slate-700 bg-slate-950 w-20 h-20 shrink-0 group shadow-md"
-                          >
-                            <Image
-                              src={imgSrc}
-                              alt={`Ảnh ${imgIdx + 1}`}
-                              className="!w-full !h-full !object-cover cursor-pointer"
-                            />
-                            {imgIdx === 0 && (
-                              <span className="absolute top-1 left-1 bg-emerald-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded shadow pointer-events-none">
-                                #1 Bìa
-                              </span>
-                            )}
-                            <div className="absolute inset-x-0 bottom-0 bg-black/80 p-1 flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity">
-                              <div className="flex items-center gap-0.5">
-                                {imgIdx > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => moveSinglePostMedia(activePost.id, imgIdx, imgIdx - 1)}
-                                    className="w-4 h-4 rounded bg-slate-800 text-white text-[9px] grid place-items-center cursor-pointer border-0"
-                                    title="Đưa lên trước"
-                                  >
-                                    ←
-                                  </button>
-                                )}
-                                {imgIdx < activePost.mediaUrls.length - 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => moveSinglePostMedia(activePost.id, imgIdx, imgIdx + 1)}
-                                    className="w-4 h-4 rounded bg-slate-800 text-white text-[9px] grid place-items-center cursor-pointer border-0"
-                                    title="Đưa về sau"
-                                  >
-                                    →
-                                  </button>
-                                )}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => removeSinglePostMedia(activePost.id, imgIdx)}
-                                className="w-4 h-4 rounded bg-red-600 text-white text-[9px] grid place-items-center cursor-pointer border-0"
-                                title="Xóa ảnh này"
-                              >
-                                ✕
-                              </button>
-                            </div>
+                  <Image.PreviewGroup>
+                    <div className="bp-media-grid">
+                      {activePost.mediaUrls.map((src, idx) => (
+                        <div key={src} className="bp-media-item">
+                          {activePost.mediaKinds[idx] === 'video'
+                            ? <video src={src} controls preload="metadata" />
+                            : <Image src={src} alt={`Ảnh ${idx + 1}`} />}
+                          <div className="bp-media-tools">
+                            <span>{idx + 1}</span>
+                            <Button size="small" type="text" icon={<LeftOutlined />} disabled={idx === 0} aria-label="Đưa lên trước" onClick={() => moveSinglePostMedia(activePost.id, idx, idx - 1)} />
+                            <Button size="small" type="text" icon={<RightOutlined />} disabled={idx === activePost.mediaUrls.length - 1} aria-label="Đưa về sau" onClick={() => moveSinglePostMedia(activePost.id, idx, idx + 1)} />
+                            <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label="Xoá khỏi bài" onClick={() => removeSinglePostMedia(activePost.id, idx)} />
                           </div>
-                        ))}
-
-                        {/* Ô THÊM ẢNH NHANH */}
-                        <label
-                          className="rounded-xl border border-dashed border-slate-700 hover:border-emerald-500 bg-slate-950/40 hover:bg-slate-950 w-20 h-20 shrink-0 flex flex-col items-center justify-center cursor-pointer transition-colors text-slate-400 hover:text-emerald-400"
-                          title="Thêm hoặc dán thêm ảnh vào bài này"
-                        >
-                          <PlusOutlined className="text-base mb-0.5" />
-                          <span className="text-[10px] font-bold">Thêm ảnh</span>
-                          <input
-                            type="file"
-                            multiple
-                            accept="image/*,video/mp4"
-                            style={{ display: 'none' }}
-                            onChange={(e) => {
-                              if (e.target.files) {
-                                handleUploadSinglePostMedia(activePost.id, e.target.files);
-                                e.target.value = '';
-                              }
-                            }}
-                          />
-                        </label>
-                      </div>
-                    </Image.PreviewGroup>
-                  </div>
-                ) : (
-                  /* Khung dán ảnh khi chưa có ảnh */
-                  <div
-                    onClick={() => {
-                      const input = document.createElement('input');
-                      input.type = 'file';
-                      input.multiple = true;
-                      input.accept = 'image/*,video/mp4';
-                      input.onchange = (e: any) => {
-                        if (e.target.files) handleUploadSinglePostMedia(activePost.id, e.target.files);
-                      };
-                      input.click();
-                    }}
-                    className="border border-dashed border-slate-700/80 hover:border-emerald-500 rounded-xl py-3 px-4 flex items-center justify-between cursor-pointer bg-slate-950/40 hover:bg-slate-950 transition-colors flex-wrap gap-2"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <PictureOutlined className="text-lg text-emerald-400" />
-                      <span className="text-xs text-slate-300">
-                        Đính kèm ảnh: Bấm <span className="text-emerald-400 font-bold">Ctrl+V</span> (hoặc <span className="text-emerald-400 font-bold">Cmd+V</span>) để dán ảnh đã copy
-                      </span>
+                        </div>
+                      ))}
+                      <button type="button" className="bp-media-add" onClick={() => pickMediaForPost(activePost.id)}>
+                        <PlusOutlined /><span>Thêm ảnh, video</span>
+                      </button>
                     </div>
-                    <span className="text-[11px] text-slate-500">
-                      hoặc click để chọn ảnh từ máy
-                    </span>
-                  </div>
+                  </Image.PreviewGroup>
+                ) : (
+                  <button type="button" className="bp-media-drop" onClick={() => pickMediaForPost(activePost.id)}>
+                    <CloudUploadOutlined />
+                    <b>Chọn ảnh, video từ máy</b>
+                    <span>Hoặc kéo thả vào đây, hoặc bấm Ctrl+V (Mac: Cmd+V) để dán ảnh</span>
+                  </button>
                 )}
-              </div>
+              </section>
 
               {/* Thanh điều hướng bài trước / bài sau ở chân khung soạn */}
               <div className="flex items-center justify-between pt-3 mt-2 border-t border-slate-800 text-xs">
@@ -1512,6 +1419,16 @@ function BulkPasteDrawer({
                 </Button>
               </div>
             </div>
+
+            {/* Xem trước: bài đang soạn lên Facebook trông thế nào, đổi theo lúc gõ */}
+            <aside className="bp-preview">
+              <b className="bp-preview-title">Xem trước trên Facebook</b>
+              {activePost.content.trim() || activePost.mediaUrls.length > 0 ? (
+                <FacebookPostPreview key={activePost.id} pageName={previewPageName || 'Trang của bạn'} caption={activePost.content} showCounts={false}>
+                  <FacebookAlbum media={activePost.mediaUrls.map((url, i) => ({ url, kind: activePost.mediaKinds[i] }))} />
+                </FacebookPostPreview>
+              ) : <p>Viết bài hoặc thêm ảnh để xem trước.</p>}
+            </aside>
           </div>
         </div>
       )}

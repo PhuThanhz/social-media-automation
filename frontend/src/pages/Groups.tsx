@@ -328,7 +328,7 @@ const Groups = () => {
               <span>Quản lý nhóm Facebook</span>
             </Title>
             <Text className="text-xs text-slate-300">
-              Danh sách nhóm dùng để đăng bài. Nick hoặc Fanpage nào vào nhóm nào thì xem ở Đăng tự động → Kiểm tra &amp; vào nhóm.
+              Danh sách nhóm dùng để đăng bài. Nick hoặc Fanpage nào vào nhóm nào thì xem ở Đăng bằng Playwright → Kiểm tra &amp; vào nhóm.
             </Text>
           </div>
           <Flex align="center" gap={10}>

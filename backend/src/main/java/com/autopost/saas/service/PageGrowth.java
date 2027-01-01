@@ -37,6 +37,27 @@ final class PageGrowth {
     record Window(int length, LocalDate from, LocalDate to, Followers followers, Delta views, Delta engagements,
                   boolean enoughFollowers, boolean enoughViews) {}
 
+    /**
+     * Kỳ người dùng chọn. from/to null = {@code days} ngày gần nhất, kết thúc ở ngày có số liệu mới nhất của từng page;
+     * có from/to = đúng các ngày đó theo lịch, page nào chưa có số thì báo thiếu chứ không lùi ngày.
+     */
+    record Range(int days, LocalDate from, LocalDate to) {
+        static final int MAX_DAYS = 90;
+
+        static Range of(int days, LocalDate from, LocalDate to) {
+            if (from == null || to == null || from.isAfter(to)) return new Range(Math.max(1, Math.min(days, MAX_DAYS)), null, null);
+            LocalDate start = from.isBefore(to.minusDays(MAX_DAYS - 1L)) ? to.minusDays(MAX_DAYS - 1L) : from;
+            return new Range((int) ChronoUnit.DAYS.between(start, to) + 1, start, to);
+        }
+
+        boolean fixed() { return from != null; }
+
+        /** Ngày sớm nhất cần đọc để có cả kỳ liền trước. */
+        LocalDate loadFrom(LocalDate today) {
+            return (fixed() ? from : today.minusDays(days + 5L)).minusDays(days + 1L);
+        }
+    }
+
     record Alert(String code, String level, String text) {}
 
     // ------------------------------------------------------------------ mốc kỳ
@@ -54,8 +75,17 @@ final class PageGrowth {
 
     static Window window(List<PageDailyStat> rows, int length) {
         LocalDate end = dataEnd(rows);
-        if (end == null) return null;
-        LocalDate start = end.minusDays(length - 1L);
+        return end == null ? null : window(rows, end.minusDays(length - 1L), end);
+    }
+
+    static Window window(List<PageDailyStat> rows, Range r) {
+        if (!r.fixed()) return window(rows, r.days());
+        Window w = window(rows, r.from(), r.to());
+        return w.views().current() == null && w.engagements().current() == null && w.followers().gained() == null ? null : w;
+    }
+
+    private static Window window(List<PageDailyStat> rows, LocalDate start, LocalDate end) {
+        int length = (int) ChronoUnit.DAYS.between(start, end) + 1;
         Followers fo = followers(rows, start, end);
         Delta views = delta(rows, start, end, PageDailyStat::getViews);
         return new Window(length, start, end, fo, views, delta(rows, start, end, PageDailyStat::getEngagements),

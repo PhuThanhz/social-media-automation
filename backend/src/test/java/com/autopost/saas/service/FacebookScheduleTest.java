@@ -110,4 +110,99 @@ class FacebookScheduleTest {
         verify(receipts, never()).saveAndFlush(any());
         verify(graph, never()).schedule(any(), any(), any(), any(), anyLong());
     }
+
+    private final FacebookScheduleRepository rows = mock(FacebookScheduleRepository.class);
+    private final FacebookScheduleGateway fb = mock(FacebookScheduleGateway.class);
+
+    private FacebookScheduleController withRow(FacebookSchedule row) {
+        var users = mock(UserRepository.class);
+        var accounts = mock(SocialAccountRepository.class);
+        when(users.findByEmail("user")).thenReturn(Optional.of(User.builder().id(1L).build()));
+        when(accounts.findByIdAndUserId(2L,1L)).thenReturn(Optional.of(SocialAccount.builder().id(2L)
+                .platform("FACEBOOK_PAGE").accountType("PAGE_TOKEN").platformAccountId("123").accessToken("token").build()));
+        when(rows.findByIdAndOwnerId(9L,1L)).thenReturn(Optional.of(row));
+        when(rows.save(any())).thenAnswer(i -> i.getArgument(0));
+        return new FacebookScheduleController(users, accounts, rows, fb);
+    }
+
+    private FacebookSchedule row(String state, long publishAt) {
+        var r = new FacebookSchedule();
+        r.setId(9L); r.setOwnerId(1L); r.setAccountId(2L); r.setPageId("123"); r.setRemoteId("123_456");
+        r.setState(state); r.setPublishAt(publishAt); r.setMessage("cũ"); r.setFingerprint("x");
+        return r;
+    }
+
+    @Test void deletesWaitingPostOnFacebookThenLocally() {
+        var r = row("CONFIRMED", at);
+        var c = withRow(r);
+        when(fb.check("123_456","token",at,false)).thenReturn("CONFIRMED");
+        assertEquals(true, c.delete(9L, false, () -> "user").get("remote"));
+        var order = inOrder(fb, rows);
+        order.verify(fb).delete("123_456","token");
+        order.verify(rows).delete(r);
+    }
+
+    @Test void neverDeletesPublishedPostsOnFacebook() {
+        for (var r : List.of(row("PUBLISHED", at), row("UNKNOWN", at - 7200), row("REJECTED", at)))
+            assertEquals(false, withRow(r).delete(9L, false, () -> "user").get("remote"));
+        // Facebook vừa đăng sớm hơn máy biết: không xoá gì cả, chỉ sửa trạng thái
+        var early = row("CONFIRMED", at);
+        var c = withRow(early);
+        when(fb.check("123_456","token",at,false)).thenReturn("PUBLISHED");
+        assertThrows(ResponseStatusException.class, () -> c.delete(9L, false, () -> "user"));
+        assertEquals("PUBLISHED", early.getState());
+        verify(rows, never()).delete(early);
+        verify(fb, never()).delete(any(), any());
+    }
+
+    @Test void failedRemoteDeleteKeepsTheRowUnlessOnlyListIsChosen() {
+        var r = row("CONFIRMED", at);
+        var c = withRow(r);
+        when(fb.check("123_456","token",at,false)).thenReturn("CONFIRMED");
+        doThrow(new IllegalStateException()).when(fb).delete(any(), any());
+        assertThrows(ResponseStatusException.class, () -> c.delete(9L, false, () -> "user"));
+        verify(rows, never()).delete(any());
+        assertEquals(false, c.delete(9L, true, () -> "user").get("remote"));
+        verify(rows).delete(r);
+    }
+
+    @Test void newTimeIsSavedOnlyWhenFacebookConfirmsIt() {
+        var r = row("CONFIRMED", at);
+        var c = withRow(r);
+        long later = at + 3600;
+        when(fb.check("123_456","token",at,false)).thenReturn("CONFIRMED");
+        when(fb.check("123_456","token",later,false)).thenReturn("UNKNOWN", "CONFIRMED");
+        var edit = new FacebookScheduleController.Edit("mới", later);
+        assertThrows(ResponseStatusException.class, () -> c.edit(9L, edit, () -> "user"));
+        assertEquals(at, r.getPublishAt());
+        assertEquals("mới", r.getMessage());
+        c.edit(9L, edit, () -> "user");
+        assertEquals(later, r.getPublishAt());
+        verify(fb, times(2)).update("123_456","token",false,"mới",later);
+        assertThrows(ResponseStatusException.class, () -> c.edit(9L, new FacebookScheduleController.Edit(null, 5L), () -> "user"));
+    }
+
+    @Test void publishNowNeedsConfirmationFromFacebook() {
+        var r = row("CONFIRMED", at);
+        var c = withRow(r);
+        when(fb.check("123_456","token",at,false)).thenReturn("CONFIRMED", "CONFIRMED", "CONFIRMED", "PUBLISHED");
+        assertThrows(ResponseStatusException.class, () -> c.publishNow(9L, () -> "user"));
+        assertEquals("CONFIRMED", r.getState());
+        assertEquals("PUBLISHED", c.publishNow(9L, () -> "user").getState());
+    }
+
+    @Test void gatewaySendsEditAndReadsAlbum() {
+        server.expect(requestTo("https://graph.facebook.com/v24.0/9")).andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().formData(org.springframework.util.CollectionUtils.toMultiValueMap(
+                        java.util.Map.of("description", List.of("clip"), "scheduled_publish_time", List.of(Long.toString(at))))))
+                .andRespond(withSuccess("{\"success\":true}", MediaType.APPLICATION_JSON));
+        server.expect(method(org.springframework.http.HttpMethod.GET)).andRespond(withSuccess(
+                "{\"message\":\"m\",\"permalink_url\":\"https://www.facebook.com/p\",\"attachments\":{\"data\":[{\"subattachments\":{\"data\":["
+                + "{\"media\":{\"image\":{\"src\":\"https://a/1.jpg\"}}},{\"media\":{\"image\":{\"src\":\"https://a/2.jpg\"}}}]}}]}}", MediaType.APPLICATION_JSON));
+        server.expect(method(org.springframework.http.HttpMethod.DELETE)).andRespond(withSuccess("{\"success\":false}", MediaType.APPLICATION_JSON));
+        gateway.update("9", "token", true, "clip", at);
+        assertEquals(List.of("https://a/1.jpg","https://a/2.jpg"), gateway.read("123_456", "token", false).images());
+        assertThrows(IllegalStateException.class, () -> gateway.delete("123_456", "token"));
+        server.verify();
+    }
 }

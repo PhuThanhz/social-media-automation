@@ -43,14 +43,16 @@ const DAY_STEP = 60;
 interface Props {
   via: string;
   onViaChange: (via: string) => void;
+  /** Kênh chọn sẵn khi mở (trang Graph API chỉ xem bài Graph) */
+  defaultChannel?: ChannelFilter;
 }
 
-export default function CalendarPanel({ via, onViaChange }: Props) {
+export default function CalendarPanel({ via, onViaChange, defaultChannel = 'ALL' }: Props) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [month, setMonth] = useState(() => dayjs().startOf('month'));
   const [pageId, setPageId] = useState('');
-  const [channel, setChannel] = useState<ChannelFilter>('ALL');
+  const [channel, setChannel] = useState<ChannelFilter>(defaultChannel);
   const [openDay, setOpenDay] = useState<string | null>(null);
   const [dropDay, setDropDay] = useState<string | null>(null);
   const [dragging, setDragging] = useState<CalendarItem | null>(null);

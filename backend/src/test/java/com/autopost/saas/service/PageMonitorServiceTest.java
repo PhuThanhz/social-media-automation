@@ -46,6 +46,31 @@ class PageMonitorServiceTest {
     }
 
     @Test
+    void sameNameTokenGoesToTheOnlyPageStillRunning() {
+        SocialAccount stopped = cookie(111L, "99900000000010", "Trang A", "9990000000000011", null);
+        stopped.setPaused(true);
+        List<PageMonitorService.PageEntry> entries = PageMonitorService.buildEntries(List.of(stopped,
+                cookie(168L, "99900000000012", "Trang A", "9990000000000011", true),
+                token(216L, "9990000000000011", "Trang A (Graph API)")));
+        assertThat(entries).hasSize(2);
+        assertThat(entries.get(0).graphPageId()).isNull();
+        assertThat(entries.get(1).graphPageId()).isEqualTo("9990000000000011");
+        assertThat(entries.get(1).ambiguous()).isFalse();
+        assertThat(entries).filteredOn(PageMonitorService::hasLiveToken)
+                .extracting(PageMonitorService.PageEntry::key).containsExactly("99900000000012");
+    }
+
+    @Test
+    void expiredOrMissingTokenIsNotLive() {
+        SocialAccount dead = token(1L, "9990000000000021", "Token chết");
+        dead.setTokenStatus("EXPIRED");
+        List<PageMonitorService.PageEntry> entries = PageMonitorService.buildEntries(List.of(dead,
+                token(2L, "9990000000000022", "Token sống"), cookie(3L, "99900000000023", "Chỉ cookie", null, null)));
+        assertThat(entries).filteredOn(PageMonitorService::hasLiveToken)
+                .extracting(PageMonitorService.PageEntry::name).containsExactly("Token sống");
+    }
+
+    @Test
     void tokenOnlyPageAndCookieWithoutTokenBothListed() {
         List<PageMonitorService.PageEntry> entries = PageMonitorService.buildEntries(List.of(
                 cookie(174L, "999000000000013", "Pet Island", null, null),
@@ -87,7 +112,7 @@ class PageMonitorServiceTest {
     @Test
     void pageWithoutTokenHasNullMetricsNotZero() {
         Map<String, Object> out = PageMonitorService.buildOverview(PageMonitorService.buildEntries(List.of(
-                cookie(1L, "111", "Chưa có token", null, null))), List.of(), List.of(), List.of(), LocalDateTime.of(2026, 12, 22, 9, 0));
+                cookie(1L, "111", "Chưa có token", null, null))), List.of(), List.of(), List.of(), PageGrowth.Range.of(7, null, null), LocalDateTime.of(2026, 12, 22, 9, 0));
         Map<?, ?> page = (Map<?, ?>) ((List<?>) out.get("pages")).get(0);
         assertThat(page.get("followers")).isNull();
         assertThat(page.get("dataEnd")).isNull();

@@ -45,11 +45,10 @@ interface TopPost {
 }
 
 const PLACE_LABEL: Record<string, string> = { PAGE: 'Tường page', REEL: 'Reel', GROUP: 'Trong nhóm' };
-const metric = (n: number) => (n < 0 ? <span className="pm-muted">—</span> : compact(n));
+const metric = (n: number) => (n < 0 ? <span className="pm-muted">—</span> : full(n));
 
 const nf = new Intl.NumberFormat('vi-VN');
-const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace('.0', '')}M`
-  : n >= 10_000 ? `${(n / 1000).toFixed(1).replace('.0', '')}K` : nf.format(n));
+const full = (n: number) => nf.format(n);
 const ago = (t: string) => {
   const m = dayjs().diff(dayjs(t), 'minute');
   if (m < 60) return `${Math.max(1, m)} phút trước`;
@@ -281,7 +280,7 @@ export function TopPostsPanel() {
             ),
           },
           { title: 'Nơi đăng', key: 'pl', width: 110, render: (_: unknown, p) => <span className="pm-graph-label">{PLACE_LABEL[p.place || 'PAGE']}{p.isVideo && p.place !== 'REEL' ? ' · video' : ''}</span> },
-          { title: 'Lượt xem', key: 'v', width: 100, align: 'right' as const, sorter: (a, b) => a.views - b.views, render: (_: unknown, p) => <b>{compact(p.views)}</b> },
+          { title: 'Lượt xem', key: 'v', width: 100, align: 'right' as const, sorter: (a, b) => a.views - b.views, render: (_: unknown, p) => <b>{full(p.views)}</b> },
           { title: 'Cảm xúc', key: 'r', width: 90, align: 'right' as const, sorter: (a, b) => a.reactions - b.reactions, render: (_: unknown, p) => metric(p.reactions) },
           { title: 'B.luận', key: 'c', width: 80, align: 'right' as const, sorter: (a, b) => a.comments - b.comments, render: (_: unknown, p) => metric(p.comments) },
           { title: 'Chia sẻ', key: 's', width: 80, align: 'right' as const, sorter: (a, b) => a.shares - b.shares, render: (_: unknown, p) => metric(p.shares) },

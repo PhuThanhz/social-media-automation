@@ -1755,7 +1755,7 @@ export default function ViralHunter() {
     localStorage.setItem('toolzutter_prefill_playwright_urls', urls);
     markInboxPosts(selectedPosts, 'QUEUED');
     navigate('/dashboard/playwright');
-    message.success(`Đã chuyển ${selectedPosts.length} bài sang Đăng tự động!`);
+    message.success(`Đã chuyển ${selectedPosts.length} bài sang Đăng bằng Playwright!`);
   };
 
   const handleCopyLinks = () => {

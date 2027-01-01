@@ -83,6 +83,8 @@ interface PostDetailModalProps {
   onClose: () => void;
   onDiagnose?: (post: PostQueueItem) => void;
   onRepost?: (post: PostQueueItem) => void;
+  /** Nút thêm ở góc phải (vd sửa, xoá lịch Graph API) */
+  extraActions?: React.ReactNode;
 }
 
 export const PostDetailModal: React.FC<PostDetailModalProps> = ({
@@ -91,6 +93,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
   onClose,
   onDiagnose,
   onRepost,
+  extraActions,
 }) => {
   // Lấy danh sách kết nối Fanpage / Group để quy đổi ID thành Tên thật hiển thị
   const { data: socialAccounts } = useQuery<SocialAccount[]>({
@@ -225,6 +228,8 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
           icon: <CloseCircleOutlined />,
           bg: 'pdm-badge-failed',
         };
+      case 'NEEDS_REVIEW':
+        return { label: 'CHƯA XÁC NHẬN', color: 'amber', icon: <WarningOutlined />, bg: 'pdm-badge-pending' };
       case 'PENDING':
       default:
         return {
@@ -350,6 +355,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
 
             {/* Right: Actions */}
             <Flex align="center" gap={8} wrap>
+              {extraActions}
               {onDiagnose && (
                 <Button
                   size="middle"

@@ -62,13 +62,14 @@ public class GraphPageImportService {
         }
         String id = notBlank(appId) ? appId.trim() : setting(KEY_APP_ID);
         String secret = notBlank(appSecret) ? appSecret.trim() : setting(KEY_APP_SECRET);
-        boolean exchanged = false;
+        boolean exchanged = false, exchangeFailed = false;
         if (notBlank(id) && notBlank(secret)) {
             try {
                 JsonNode ex = get("/oauth/access_token?grant_type=fb_exchange_token&client_id=" + enc(id)
                         + "&client_secret=" + enc(secret) + "&fb_exchange_token=" + enc(token));
                 if (ex.hasNonNull("access_token")) { token = ex.get("access_token").asText(); exchanged = true; }
             } catch (Exception e) {
+                exchangeFailed = true;
                 log.warn("[GraphImport] Không đổi được token dài hạn: {}", e.getMessage());
             }
         }
@@ -110,29 +111,68 @@ public class GraphPageImportService {
                 r.put("status", tokenAcc != null ? "TOKEN" : cookieAccs.isEmpty() ? "NEW" : "COOKIE");
                 r.put("hasCookie", !cookieAccs.isEmpty());
                 r.put("graphPosting", cookieAccs.stream().anyMatch(c -> Boolean.TRUE.equals(c.getGraphPosting())));
-                if (tokenAcc != null) r.put("connectionId", tokenAcc.getId());
+                if (tokenAcc != null) {
+                    r.put("connectionId", tokenAcc.getId());
+                    r.put("tokenExpired", "EXPIRED".equalsIgnoreCase(tokenAcc.getTokenStatus()));
+                }
                 rows.add(r);
             }
             next = res.path("paging").hasNonNull("next") ? res.path("paging").path("next").asText() : null;
         }
-        if (rows.isEmpty()) throw new IllegalArgumentException("Token không quản trị page nào (hoặc thiếu quyền pages_show_list / pages_manage_posts)");
+        if (rows.isEmpty()) throw new IllegalArgumentException("Token này không thấy Trang nào. Hãy tạo lại token, tick quyền pages_show_list và chọn các Trang khi Facebook hỏi");
 
         String sid = UUID.randomUUID().toString();
         sessions.put(sid, new Session(System.currentTimeMillis(), user.getId(), tokens, tokenNote));
-        return Map.of("success", true, "sessionId", sid, "pages", rows, "tokenLife", tokenNote, "exchanged", exchanged);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("success", true);
+        out.put("sessionId", sid);
+        out.put("pages", rows);
+        out.put("tokenLife", tokenNote);
+        out.put("exchanged", exchanged);
+        out.put("exchangeFailed", exchangeFailed);
+        out.put("scopes", scopesOf(dbg));
+        JsonNode me = safeGet("/me?fields=name&access_token=" + enc(token));
+        out.put("ownerName", me == null ? null : me.path("name").asText(null));
+        out.put("missingPages", connectedButMissing(mine, tokens.keySet()));
+        return out;
+    }
+
+    /** Các quyền token đã được cấp; null = Facebook không cho biết (khác với danh sách rỗng). */
+    static List<String> scopesOf(JsonNode debugToken) {
+        JsonNode scopes = debugToken == null ? null : debugToken.path("data").path("scopes");
+        if (scopes == null || !scopes.isArray()) return null;
+        List<String> out = new ArrayList<>();
+        scopes.forEach(s -> out.add(s.asText()));
+        return out;
+    }
+
+    /** Page từng nối Graph API nhưng không có trong token này: quên tick, hoặc nick tạo token không quản lý. */
+    static List<String> connectedButMissing(List<SocialAccount> mine, Set<String> tokenPageIds) {
+        return mine.stream().filter(a -> "PAGE_TOKEN".equals(a.getAccountType()))
+                .filter(a -> a.getPlatformAccountId() != null && !tokenPageIds.contains(a.getPlatformAccountId().trim()))
+                .map(a -> a.getPageName() == null ? a.getPlatformAccountId() : a.getPageName().replace(" (Graph API)", "").trim())
+                .distinct().sorted().toList();
+    }
+
+    /** App ID không phải bí mật: hiện ra để người dùng biết đang dùng app nào. App Secret không bao giờ trả về. */
+    public String savedAppId() {
+        return setting(KEY_APP_ID);
     }
 
     /**
      * Tạo / gia hạn kết nối PAGE_TOKEN cho các page đã chọn. Page đang đăng bằng cookie KHÔNG bị ghi đè:
      * token được lưu thành 1 kết nối riêng đứng cạnh, cookie giữ nguyên (đăng nhóm, dự phòng).
+     * switchOffPageIds = page người dùng vừa tắt công tắc đó, quay lại đăng tường bằng cookie.
      * switchPageIds = page bật luôn "đăng tường page qua Graph API" trên kết nối cookie của nó.
      */
-    public Map<String, Object> importPages(User user, String sessionId, Collection<String> pageIds, Collection<String> switchPageIds) {
+    public Map<String, Object> importPages(User user, String sessionId, Collection<String> pageIds, Collection<String> switchPageIds,
+                                           Collection<String> switchOffPageIds) {
         Session s = sessions.get(sessionId);
         if (s == null || !Objects.equals(s.userId(), user.getId()) || System.currentTimeMillis() - s.createdAt() > SESSION_MS) {
             throw new IllegalArgumentException("Phiên đã hết hạn — dán lại token và đọc danh sách page lần nữa");
         }
         Set<String> switchOn = switchPageIds == null ? Set.of() : new HashSet<>(switchPageIds);
+        Set<String> switchOff = switchOffPageIds == null ? Set.of() : new HashSet<>(switchOffPageIds);
         List<SocialAccount> mine = socialAccountService.getAccountsByUserId(user.getId());
         int added = 0, renewed = 0, switched = 0;
         List<String> errors = new ArrayList<>();
@@ -174,6 +214,10 @@ public class GraphPageImportService {
                         }
                     }
                     if (!cookies.isEmpty()) switched++;
+                } else if (switchOff.contains(pid)) {
+                    for (SocialAccount c : cookies) {
+                        if (Boolean.TRUE.equals(c.getGraphPosting())) socialAccountService.setGraphPosting(user.getId(), c.getId(), false);
+                    }
                 }
             } catch (Exception e) {
                 errors.add(pt.name() + ": " + e.getMessage());
