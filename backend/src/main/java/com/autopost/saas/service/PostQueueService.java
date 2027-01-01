@@ -33,6 +33,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class PostQueueService {
 
+    /** Cổng của chính backend, để worker tải ảnh đã lưu sẵn trong uploads/queue. */
+    @org.springframework.beans.factory.annotation.Value("${server.port:8081}")
+    private int serverPort = 8081;
+
     // Fanpage mặc định khi bài không chỉ định rõ đích đăng (VD: đẩy qua Extension — chưa có UI chọn
     // Fanpage). Theo yêu cầu người dùng 2026-08-27: mặc định luôn dùng cookie "Làm Sen".
     private static final String DEFAULT_QUICK_POST_PLATFORM_ACCOUNT_ID = "61584834510803";
@@ -2128,7 +2132,8 @@ public class PostQueueService {
         }
         requestBody.put("content", content);
         if (!mediaUrls.isEmpty()) {
-            requestBody.put("mediaUrls", mediaUrls);
+            requestBody.put("mediaUrls", mediaUrls.stream()
+                    .map(u -> com.autopost.saas.util.ExpiringMediaCache.localCopyIfExpired(u, serverPort)).toList());
         }
         if (originalUrl != null) {
             requestBody.put("originalUrl", originalUrl);
@@ -2212,7 +2217,8 @@ public class PostQueueService {
         requestBody.put("caption", content);
         if (!mediaUrls.isEmpty()) {
             requestBody.put("videoUrl", mediaUrls.get(0));
-            requestBody.put("mediaUrls", mediaUrls);
+            requestBody.put("mediaUrls", mediaUrls.stream()
+                    .map(u -> com.autopost.saas.util.ExpiringMediaCache.localCopyIfExpired(u, serverPort)).toList());
         } else if (post.getOriginalUrl() != null) {
             requestBody.put("videoUrl", post.getOriginalUrl());
         }
@@ -2806,7 +2812,8 @@ public class PostQueueService {
         }
         requestBody.put("content", content);
         if (!mediaUrls.isEmpty()) {
-            requestBody.put("mediaUrls", mediaUrls);
+            requestBody.put("mediaUrls", mediaUrls.stream()
+                    .map(u -> com.autopost.saas.util.ExpiringMediaCache.localCopyIfExpired(u, serverPort)).toList());
         }
         if (originalUrl != null) {
             requestBody.put("originalUrl", originalUrl);
@@ -2919,34 +2926,7 @@ public class PostQueueService {
     }
 
     public static String formatFriendlyErrorMessage(String raw) {
-        if (raw == null || raw.isBlank()) return "Lỗi không xác định khi đăng bài.";
-        String lower = raw.toLowerCase();
-        if (lower.contains("c_user") || lower.contains("i_user") || lower.contains("session expired") || lower.contains("checkpoint") || lower.contains("invalid token") || lower.contains("hết hạn")) {
-            return "Phiên đăng nhập Facebook (Cookie/Token) đã hết hạn hoặc bị gỡ. Vui lòng kết nối lại tài khoản.";
-        }
-        if (lower.contains("spam") || lower.contains("giới hạn tần suất") || lower.contains("để bảo vệ cộng đồng")) {
-            return "Facebook đang tạm chặn đăng bài do giới hạn tần suất (Spam Limit): \"Để bảo vệ cộng đồng khỏi spam, chúng tôi giới hạn tần suất bạn đăng bài...\". Hệ thống đã tự dời lịch đăng lại sau.";
-        }
-        if (lower.contains("xác nhận danh tính") || lower.contains("confirm your identity") || lower.contains("verify your identity")) {
-            return "Lỗi danh tính Facebook: cần xác nhận danh tính trước khi có thể đăng dưới tên Page này.";
-        }
-        if (lower.contains("chưa gia nhập") || lower.contains("không tìm thấy ô đăng") || lower.contains("not member") || lower.contains("thành viên")) {
-            String normalized = raw.replace("\\\"", "\"");
-            Matcher identityMatcher = Pattern.compile(
-                    "(?iu)(?:Trang|Tài khoản|Fanpage)\\s+\"([^\"]+)\"").matcher(normalized);
-            if (identityMatcher.find()) {
-                return "Lỗi danh tính Page \"" + identityMatcher.group(1).trim()
-                        + "\": chưa tham gia hoặc chưa được duyệt trong Nhóm này.";
-            }
-            return "Lỗi danh tính: Page hoặc nick cá nhân chưa tham gia hoặc chưa được duyệt trong Nhóm này.";
-        }
-        if (lower.contains("không thể tải file") || lower.contains("cdn") || lower.contains("hỏng media") || lower.contains("0/")) {
-            return "Không thể tải file Video/Ảnh từ CDN lưu trữ. Đường dẫn media gốc có thể bị lỗi hoặc hỏng.";
-        }
-        if (lower.contains("timeout") || lower.contains("waiting for locator") || lower.contains("waiting for selector")) {
-            return "Giao diện Facebook phản hồi chậm hoặc có thay đổi làm hết thời gian chờ nút tương tác (" + raw + ").";
-        }
-        return raw;
+        return com.autopost.saas.util.PostErrorText.explain(raw);
     }
 
 

@@ -4465,8 +4465,8 @@ const PlaywrightPoster = () => {
   const qrStripEmoji = (text: string) => text.replace(/^[\p{Extended_Pictographic}️\s]+/u, '').trim();
   // Rút lỗi gốc ra khỏi vỏ "500 Internal Server Error on POST ...: {"error":"..."}" để dòng tóm tắt có nghĩa
   const qrErrorSummary = (msg: string) => {
-    const inner = msg.match(/"error"\s*:\s*"([^"]{3,})/)?.[1];
-    return (inner || msg.replace(/^Lỗi Playwright Worker:\s*/i, '')).replace(/\\n[\s\S]*$/, '').slice(0, 200);
+    const inner = msg.match(/"error"\s*:\s*"((?:[^"\\]|\\.){3,})/)?.[1]?.replace(/\\"/g, '"');
+    return (inner || msg.replace(/^Lỗi Playwright Worker:\s*/i, '')).replace(/\\n[\s\S]*$/, '').slice(0, 480);
   };
   // Các lỗi cũ chỉ lưu câu chung chung, nhưng targetFanpageId vẫn xác định được chính xác Page.
   // Gắn tên danh tính ngay trên dòng lỗi để người dùng biết Page nào cần gia nhập/được duyệt vào Nhóm.

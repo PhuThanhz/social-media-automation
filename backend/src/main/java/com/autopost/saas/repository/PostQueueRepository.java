@@ -88,6 +88,10 @@ public interface PostQueueRepository extends JpaRepository<PostQueue, Long> {
     default List<PostQueue> findByStatusAndScheduledAtBeforeOrderByScheduledAtAscIdAsc(String status, LocalDateTime time) {
         return findByStatusAndScheduledAtBeforeOrderByScheduledAtAscIdAsc(status, time, org.springframework.data.domain.PageRequest.of(0, 100));
     }
+    /** Link ảnh/video của các bài còn có thể được đăng (chờ, chờ duyệt, đang đăng, lỗi chờ đăng lại). */
+    @Query("SELECT p.mediaUrls FROM PostQueue p WHERE p.status IN ('PENDING', 'PENDING_APPROVAL', 'PROCESSING', 'FAILED') AND p.mediaUrls IS NOT NULL")
+    List<String> findWaitingMediaUrls();
+
     boolean existsByOriginalUrlAndCampaignId(String originalUrl, Long campaignId);
     @Query("SELECT p.mediaUrls FROM PostQueue p WHERE (p.status IN ('PENDING', 'PROCESSING') OR p.scheduledAt >= :since OR p.publishedAt >= :since) AND p.mediaUrls IS NOT NULL")
     List<String> findReferencedMediaUrls(@org.springframework.data.repository.query.Param("since") LocalDateTime since);

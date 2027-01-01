@@ -17621,8 +17621,8 @@ body .poster-history-card .qt-table .qr-title.ant-typography { margin-bottom: 2p
 .qr-meta-link.is-quiet { color: rgba(235, 235, 245, .5) !important; }
 .qr-meta-link.is-quiet:hover { color: #fff !important; }
 .qt-line { margin-top: 3px; font-size: 12px; color: rgba(235, 235, 245, .5); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; }
-.qt-line.is-error { color: rgba(255, 107, 99, .85); display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 640px; }
-.qt-line.is-warn { color: rgba(255, 176, 32, .85); display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 640px; }
+.qt-line.is-error { color: #ff8a84; display: block; font-size: 13px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; max-width: 720px; }
+.qt-line.is-warn { color: #ffc04d; display: block; font-size: 13px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; max-width: 720px; }
 .qt-line.is-live { color: #8fbcf0; gap: 10px; }
 .qt-dots > * + *::before { content: '·'; margin: 0 7px; color: rgba(235, 235, 245, .25); }
 .qt-line .is-warn { color: #ffb020; }
