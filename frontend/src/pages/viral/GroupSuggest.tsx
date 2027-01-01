@@ -7,12 +7,13 @@ import api from '../../config/axios';
 import { runtime } from '../../config/runtime';
 import type { LinkRow } from '../../utils/linkStore';
 import { stripSourceHashtags } from '../../utils/scrapedCaption';
+import type { Connection } from '../../utils/dayPlan';
+import DayPlan from './DayPlan';
 import { laneByName, suggestForGroups, SUGGEST_MAX_AGE_DAYS, type SuggestPost } from '../../utils/groupSuggest';
 
 interface Post extends SuggestPost {
   images?: string[];
   previewCover?: string;
-  mediaType?: string;
   mediaCount?: number;
 }
 interface Lane { id: number; name: string }
@@ -53,6 +54,8 @@ export default function GroupSuggest({ modeTabs }: { modeTabs: ReactNode }) {
   const [inbox, setInbox] = useState<Post[]>([]);
   const [lanes, setLanes] = useState<Lane[]>([]);
   const [names, setNames] = useState<Map<string, string>>(new Map());
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [planning, setPlanning] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
@@ -79,6 +82,7 @@ export default function GroupSuggest({ modeTabs }: { modeTabs: ReactNode }) {
       setRows(list(links.data));
       setInbox(list(posts.data));
       setLanes(list(laneRows.data));
+      setConnections(list(conns.data));
       setNames(new Map(list<{ platformAccountId?: string; pageName?: string }>(conns.data)
         .filter((c) => c.platformAccountId && c.pageName).map((c) => [c.platformAccountId!, c.pageName!])));
       setNow(Date.now());
@@ -87,11 +91,12 @@ export default function GroupSuggest({ modeTabs }: { modeTabs: ReactNode }) {
   }, [reload]);
 
   const laneOf = (id: string) => memory.lane[id] ?? laneByName(names.get(id) || '', lanes) ?? 0;
+  const takenIds = useMemo(() => new Set(taken.map(([id]) => id)), [taken]);
   const groups = useMemo(() => suggestForGroups(rows, inbox, {
-    now, limit: LIMIT, skip: new Set(taken.map(([id]) => id)), hidden: memory.hidden, laneOf,
+    now, limit: LIMIT, skip: takenIds, hidden: memory.hidden, laneOf,
   }).map((g) => ({ ...g, name: names.get(g.id) || g.id })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [rows, inbox, now, taken, memory.hidden, memory.lane, names, lanes]);
+  [rows, inbox, now, takenIds, memory.hidden, memory.lane, names, lanes]);
   const q = query.trim().toLowerCase();
   const shown = groups.filter((g) => !q || g.name.toLowerCase().includes(q));
   const group = groups.find((g) => g.id === openId);
@@ -129,6 +134,13 @@ export default function GroupSuggest({ modeTabs }: { modeTabs: ReactNode }) {
     </label>
   );
 
+  if (planning && !loading && !failed) {
+    return (
+      <DayPlan modeTabs={modeTabs} rows={rows} inbox={inbox} names={names} connections={connections} laneOf={laneOf} takenIds={takenIds} hidden={memory.hidden}
+        onTaken={(ids) => updateTaken([...taken, ...ids.map((i): [number, number] => [i, Date.now()])])} onBack={() => setPlanning(false)} />
+    );
+  }
+
   return (
     <div className="ch">
       <div className="ch-top">{modeTabs}</div>
@@ -140,6 +152,7 @@ export default function GroupSuggest({ modeTabs }: { modeTabs: ReactNode }) {
             <span className="gs-intro">Bài mới trong {SUGGEST_MAX_AGE_DAYS} ngày, chọn theo nguồn mỗi nhóm hay đăng</span>
             <Input allowClear prefix={<SearchOutlined />} placeholder="Tìm nhóm" value={query} onChange={(e) => setQuery(e.target.value)} className="rs-find" />
             <Button icon={<ReloadOutlined />} onClick={() => setReload((n) => n + 1)}>Tải bài mới</Button>
+            <Button type="primary" onClick={() => setPlanning(true)}>Lên bài cho mọi nhóm</Button>
           </div>
           <div className="rs-rows">
             {shown.map((g) => {

@@ -22,6 +22,7 @@ export interface SuggestPost {
   foundAt?: string;
   postedAt?: string | number | null;
   postedTime?: string;
+  mediaType?: string;
   statsAt?: string;
 }
 export interface Suggestion<T> { post: T; score: number; why: string; time: number }
