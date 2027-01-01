@@ -75,6 +75,6 @@ class ScanBackoff {
     static boolean isPermanentMessage(String m) {
         if (m == null) return false;
         String x = m.toLowerCase(Locale.ROOT);
-        return x.contains("http 403") || x.contains("http 404") || x.contains("http 410") || x.contains("không đọc được bài nào");
+        return x.contains("http 403") || x.contains("http 404") || x.contains("http 410") || x.contains("không đọc được bài nào") || x.contains("không có hashtag");
     }
 }

@@ -22,6 +22,7 @@ class TeamSourcesTest {
 
     private final Map<String, ViralSource> sources = new LinkedHashMap<>();
     private final Map<String, String> settings = new HashMap<>();
+    private final List<ContentLane> savedLanes = new ArrayList<>();
     private SourceTemplateService service;
     private AppSettingRepository settingRepository;
     private JsonNode file;
@@ -30,7 +31,7 @@ class TeamSourcesTest {
     void setUp() throws Exception {
         file = new ObjectMapper().readTree(getClass().getResourceAsStream("/team-sources.json"));
         ContentLaneRepository lanes = mock(ContentLaneRepository.class);
-        List<ContentLane> saved = new ArrayList<>();
+        List<ContentLane> saved = savedLanes;
         when(lanes.findAll()).thenReturn(saved);
         when(lanes.save(any())).thenAnswer(i -> {
             ContentLane l = i.getArgument(0);
@@ -92,6 +93,20 @@ class TeamSourcesTest {
         sources.put(firstUrl(), ViralSource.builder().url(firstUrl()).name("x").autoScan(true).build());
         service.ensureTeamSources(settingRepository);
         assertThat(sources.get(firstUrl()).getContinuous()).isTrue();
+    }
+
+    @Test
+    void catLanesComeWithTheirRules() {
+        service.ensureTeamSources(settingRepository);
+        for (var e : Map.of("Mèo tiếng Việt", "VI", "Mèo tiếng Anh", "EN").entrySet()) {
+            ContentLane lane = savedLanes.stream().filter(l -> e.getKey().equals(l.getName())).findFirst().orElseThrow();
+            assertThat(lane.getCaptionLang()).isEqualTo(e.getValue());
+            assertThat(lane.getReviewMedia()).isEqualTo("VIDEO");
+            assertThat(lane.getRawOnly()).isTrue();
+            assertThat(lane.getKeywordMinLikes()).isEqualTo(1000);
+            assertThat(sources.values()).anyMatch(s -> lane.getId().equals(s.getLaneId()) && "TIKTOK_TAG".equals(s.getType()));
+        }
+        assertThat(savedLanes).anyMatch(l -> l.getCaptionLang() == null && l.getRawOnly() == null);
     }
 
     /** Kho code công khai: file này chỉ được có link page/group, không có gì của nick. */

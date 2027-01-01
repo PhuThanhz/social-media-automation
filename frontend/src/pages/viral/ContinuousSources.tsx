@@ -63,10 +63,15 @@ export interface SourceLane {
   /** null = mọi bài */
   reviewMedia?: ReviewMedia;
   keywordMinLikes?: number | null;
+  /** Chỉ nhận bài có caption tiếng này, null = mọi tiếng */
+  captionLang?: 'VI' | 'EN' | null;
   reviewLimit?: number | null;
+  /** Bỏ clip ghép khung và clip gắn hashtag AI */
+  rawOnly?: boolean | null;
 }
 
-export const isKeywordSource = (s: { type?: string; url: string }) => s.type === 'THREADS' && s.url.includes('/search?');
+export const isTikTokTag = (s: { type?: string }) => s.type === 'TIKTOK_TAG';
+export const isKeywordSource = (s: { type?: string; url: string }) => isTikTokTag(s) || (s.type === 'THREADS' && s.url.includes('/search?'));
 /** Công tắc của máy: bật khi được phép tự lấy bài và có ít nhất một vòng đang chạy. */
 export const machineOn = (s: { machineEnabled?: boolean; enabled?: boolean; targetMinutes?: number } | null) =>
   !!s && s.machineEnabled !== false && ((s.targetMinutes ?? 0) > 0 || !!s.enabled);
@@ -247,7 +252,7 @@ export default function ContinuousSources(p: Props) {
             aria-label="Tên nguồn"
           />
         ) : (
-          <span className="ls-row-name" title={isKeywordSource(s) ? s.name : `${s.name} · ${sourceKindLabel(s.type, s.url)}`}>{isKeywordSource(s) ? s.name.replace(/^Threads:\s*/, '') : s.name}</span>
+          <span className="ls-row-name" title={isKeywordSource(s) ? s.name : `${s.name} · ${sourceKindLabel(s.type, s.url)}`}>{isKeywordSource(s) ? s.name.replace(/^(Threads:|TikTok)\s*/, '') : s.name}</span>
         )}
         {!isFailed(s) && !s.lastScanNote && <span className="ls-row-meta">{rowMeta(s)}</span>}
         {isFailed(s) && <span className="ls-row-err">{s.lastScanError || 'Lỗi khi cào'}</span>}
@@ -283,12 +288,15 @@ export default function ContinuousSources(p: Props) {
   );
 
   const renderItems = (items: ContinuousSource[]) => {
-    const keywords = items.filter(isKeywordSource);
+    const keywords = items.filter((s) => isKeywordSource(s) && !isTikTokTag(s));
+    const tags = items.filter(isTikTokTag);
     const pages = items.filter((s) => !isKeywordSource(s));
     return (
       <>
         {pages.length > 0 && <div className="ls-sub">Page, group, kênh</div>}
         {pages.map(renderRow)}
+        {tags.length > 0 && <div className="ls-sub">Hashtag TikTok</div>}
+        {tags.length > 0 && <div className="ls-keywords">{tags.map(renderRow)}</div>}
         {keywords.length > 0 && <div className="ls-sub">Từ khoá Threads</div>}
         {keywords.length > 0 && <div className="ls-keywords">{keywords.map(renderRow)}</div>}
       </>
@@ -350,7 +358,7 @@ export default function ContinuousSources(p: Props) {
         <div className="ls-warn">Lượt vừa rồi mất {Math.round(lastSec / 60)} phút, lâu hơn nhịp {minutes} phút. Máy mạnh thì tăng "Cùng lúc", không thì chọn nhịp thưa hơn.</div>
       )}
       {p.scan?.keywordPausedUntil && (
-        <div className="ls-warn">Threads đang không trả kết quả. Tự thử lại các từ khoá lúc {dayjs(p.scan.keywordPausedUntil).format('HH:mm')}.</div>
+        <div className="ls-warn">Threads hoặc TikTok đang không trả kết quả tìm. Tự thử lại lúc {dayjs(p.scan.keywordPausedUntil).format('HH:mm')}.</div>
       )}
 
       <div className="ls-body">
@@ -408,7 +416,7 @@ export default function ContinuousSources(p: Props) {
                   value={links}
                   onChange={(e) => setLinks(e.target.value)}
                   autoSize={{ minRows: 1, maxRows: 8 }}
-                  placeholder="Dán link page, group hoặc gõ từ khoá, mỗi dòng một nguồn"
+                  placeholder="Dán link, gõ từ khoá Threads hoặc #hashtag TikTok, mỗi dòng một nguồn"
                   aria-label={`Thêm nguồn vào ${current.name}`}
                 />
                 <Button type="primary" loading={busy && parsed.length > 0} disabled={parsed.length === 0} onClick={add}>
@@ -443,14 +451,28 @@ export default function ContinuousSources(p: Props) {
                       onBlur={(e) => { const n = Number(e.target.value); if (n && n !== (rules.reviewLimit ?? DEFAULT_REVIEW_LIMIT)) void saveLane(rules.id, { reviewLimit: n }); }} />
                     <span>bài mỗi lượt duyệt</span>
                   </label>
-                  {current.items.some(isKeywordSource) && (
+                  {current.items.some((s) => isKeywordSource(s) || s.url.includes('/tiktok/user/')) && (
                     <label>
-                      <span>Từ khoá: từ</span>
+                      <span title="Áp dụng cho từ khoá Threads, hashtag và kênh TikTok">Từ</span>
                       <InputNumber key={`k${rules.keywordMinLikes}`} size="small" min={0} max={1000000} defaultValue={rules.keywordMinLikes ?? 100}
                         onBlur={(e) => { const n = Number(e.target.value); if (e.target.value !== '' && n !== (rules.keywordMinLikes ?? 100)) void saveLane(rules.id, { keywordMinLikes: n }); }} />
                       <span>thích</span>
                     </label>
                   )}
+                  <label>
+                    <span>Caption</span>
+                    <Select
+                      size="small"
+                      value={rules.captionLang || 'ALL'}
+                      options={[{ value: 'ALL', label: 'Mọi tiếng' }, { value: 'VI', label: 'Tiếng Việt' }, { value: 'EN', label: 'Tiếng Anh' }]}
+                      onChange={(v) => void saveLane(rules.id, { captionLang: v === 'ALL' ? null : (v as 'VI' | 'EN') })}
+                      popupMatchSelectWidth={false}
+                    />
+                  </label>
+                  <label title="Bỏ clip ghép khung, dải màu và clip gắn hashtag AI">
+                    <Switch size="small" checked={!!rules.rawOnly} onChange={(v) => void saveLane(rules.id, { rawOnly: v })} />
+                    <span>Chỉ clip thô, không khung</span>
+                  </label>
                 </div>
               )}
               {current.items.length > 0 ? renderItems(current.items) : <div className="ls-empty">Tuyến này chưa có nguồn. Dán link hoặc gõ từ khoá ở trên để thêm.</div>}

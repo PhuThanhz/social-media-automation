@@ -109,6 +109,11 @@ public class ContentLaneController {
             String media = str(body.get("reviewMedia"));
             lane.setReviewMedia("MEDIA".equals(media) || "VIDEO".equals(media) ? media : null);
         }
+        if (body.containsKey("rawOnly")) lane.setRawOnly(body.get("rawOnly") != null && Boolean.parseBoolean(body.get("rawOnly").toString()));
+        if (body.containsKey("captionLang")) {
+            String lang = str(body.get("captionLang"));
+            lane.setCaptionLang("VI".equals(lang) || "EN".equals(lang) ? lang : null);
+        }
         if (body.containsKey("keywordMinLikes")) lane.setKeywordMinLikes(intIn(body.get("keywordMinLikes"), 0, 1_000_000));
         if (body.containsKey("reviewLimit")) lane.setReviewLimit(intIn(body.get("reviewLimit"), 5, 300));
         if (body.containsKey("sortOrder") && body.get("sortOrder") != null) {

@@ -223,6 +223,15 @@ public class ViralSourceController {
             req.put("type", "REDDIT");
             return req;
         }
+        if (u.startsWith("#") || u.toLowerCase(Locale.ROOT).contains("tiktok.com/tag/")) {
+            String tag = com.autopost.saas.service.TikTokTagService.tagOf(u);
+            if (tag == null) return Map.of("error", "Hashtag TikTok chỉ gồm chữ và số, ví dụ #mèocon");
+            req.put("type", com.autopost.saas.service.TikTokTagService.SOURCE_TYPE);
+            req.put("url", com.autopost.saas.service.TikTokTagService.urlOf(tag));
+            req.put("name", "TikTok #" + tag);
+            req.put("description", "Hashtag TikTok");
+            return req;
+        }
         if (u.matches("@[A-Za-z0-9._]{1,40}")) u = "https://www.threads.net/" + u;
         if (!u.matches("(?i)^https?://.*")) {
             // Không phải link → từ khoá tìm trên Threads. Có "/" hay "://" là link gõ sai, đừng biến thành từ khoá

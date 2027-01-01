@@ -132,25 +132,7 @@
       "autoScan": true,
       "sources": [
         {
-          "name": "Group 614461833416184",
-          "url": "https://www.facebook.com/groups/614461833416184",
-          "type": "GROUP",
-          "category": null,
-          "description": "Nguồn người dùng lưu",
-          "autoScan": true,
-          "continuous": true
-        },
-        {
-          "name": "Group 663307045253363",
-          "url": "https://www.facebook.com/groups/663307045253363",
-          "type": "GROUP",
-          "category": null,
-          "description": "Nguồn người dùng lưu",
-          "autoScan": true,
-          "continuous": true
-        },
-        {
-          "name": "Group 702737147500491",
+          "name": "Funny Animal Videos",
           "url": "https://www.facebook.com/groups/702737147500491",
           "type": "GROUP",
           "category": null,
@@ -159,11 +141,400 @@
           "continuous": true
         },
         {
-          "name": "Group 7795036020589909",
+          "name": "Laugh with the Ladies",
           "url": "https://www.facebook.com/groups/7795036020589909",
           "type": "GROUP",
           "category": null,
           "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "The far side",
+          "url": "https://www.facebook.com/groups/614461833416184",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "The Humor Side",
+          "url": "https://www.facebook.com/groups/663307045253363",
+          "type": "GROUP",
+          "category": null,
+          "description": "Nguồn người dùng lưu",
+          "autoScan": true,
+          "continuous": true
+        }
+      ]
+    },
+    {
+      "name": "Mèo tiếng Việt",
+      "autoScan": true,
+      "reviewMedia": "VIDEO",
+      "captionLang": "VI",
+      "rawOnly": true,
+      "keywordMinLikes": 1000,
+      "sources": [
+        {
+          "name": "Threads @conmeobap",
+          "url": "https://www.threads.net/@conmeobap",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tài khoản Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads @sheep.120403",
+          "url": "https://www.threads.net/@sheep.120403",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tài khoản Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: bé mèo",
+          "url": "https://www.threads.net/search?q=b%C3%A9+m%C3%A8o&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: con mèo",
+          "url": "https://www.threads.net/search?q=con+m%C3%A8o&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: mèo",
+          "url": "https://www.threads.net/search?q=m%C3%A8o&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: mèo anh lông ngắn",
+          "url": "https://www.threads.net/search?q=m%C3%A8o+anh+l%C3%B4ng+ng%E1%BA%AFn&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: mèo con",
+          "url": "https://www.threads.net/search?q=m%C3%A8o+con&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: mèo cưng",
+          "url": "https://www.threads.net/search?q=m%C3%A8o+c%C6%B0ng&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: mèo hoang",
+          "url": "https://www.threads.net/search?q=m%C3%A8o+hoang&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: nuôi mèo",
+          "url": "https://www.threads.net/search?q=nu%C3%B4i+m%C3%A8o&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #mèo",
+          "url": "https://www.tiktok.com/tag/m%C3%A8o",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #mèocon",
+          "url": "https://www.tiktok.com/tag/m%C3%A8ocon",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #meocute",
+          "url": "https://www.tiktok.com/tag/meocute",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #mèocưng",
+          "url": "https://www.tiktok.com/tag/m%C3%A8oc%C6%B0ng",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #mèodễthương",
+          "url": "https://www.tiktok.com/tag/m%C3%A8od%E1%BB%85th%C6%B0%C6%A1ng",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #meohai",
+          "url": "https://www.tiktok.com/tag/meohai",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #mèohàihước",
+          "url": "https://www.tiktok.com/tag/m%C3%A8oh%C3%A0ih%C6%B0%E1%BB%9Bc",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #meomeo",
+          "url": "https://www.tiktok.com/tag/meomeo",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        }
+      ]
+    },
+    {
+      "name": "Mèo tiếng Anh",
+      "autoScan": true,
+      "reviewMedia": "VIDEO",
+      "captionLang": "EN",
+      "rawOnly": true,
+      "keywordMinLikes": 1000,
+      "sources": [
+        {
+          "name": "Threads: british shorthair",
+          "url": "https://www.threads.net/search?q=british+shorthair&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: cat",
+          "url": "https://www.threads.net/search?q=cat&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: cat videos",
+          "url": "https://www.threads.net/search?q=cat+videos&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: cats",
+          "url": "https://www.threads.net/search?q=cats&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: foster kittens",
+          "url": "https://www.threads.net/search?q=foster+kittens&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: funny cats",
+          "url": "https://www.threads.net/search?q=funny+cats&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: kitten",
+          "url": "https://www.threads.net/search?q=kitten&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: kittens",
+          "url": "https://www.threads.net/search?q=kittens&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: my cats",
+          "url": "https://www.threads.net/search?q=my+cats&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: rescue cat",
+          "url": "https://www.threads.net/search?q=rescue+cat&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "Threads: stray cat",
+          "url": "https://www.threads.net/search?q=stray+cat&serp_type=default",
+          "type": "THREADS",
+          "category": null,
+          "description": "Tìm kiếm Threads",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #catlovers",
+          "url": "https://www.tiktok.com/tag/catlovers",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #cats",
+          "url": "https://www.tiktok.com/tag/cats",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #catsoftiktok",
+          "url": "https://www.tiktok.com/tag/catsoftiktok",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #cattok",
+          "url": "https://www.tiktok.com/tag/cattok",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #catvideos",
+          "url": "https://www.tiktok.com/tag/catvideos",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #cutecats",
+          "url": "https://www.tiktok.com/tag/cutecats",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #funnycat",
+          "url": "https://www.tiktok.com/tag/funnycat",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #funnycats",
+          "url": "https://www.tiktok.com/tag/funnycats",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #kitten",
+          "url": "https://www.tiktok.com/tag/kitten",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
+          "autoScan": true,
+          "continuous": true
+        },
+        {
+          "name": "TikTok #kittens",
+          "url": "https://www.tiktok.com/tag/kittens",
+          "type": "TIKTOK_TAG",
+          "category": null,
+          "description": "Hashtag TikTok",
           "autoScan": true,
           "continuous": true
         }

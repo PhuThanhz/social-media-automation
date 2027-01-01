@@ -59,6 +59,7 @@ public class ViralSourceScanService {
     private final ImageCacheService imageCacheService;
     private final ArticleExtractorService articleExtractor;
     private final GoogleTrendsService googleTrendsService;
+    private final TikTokTagService tikTokTagService;
     private final InboxLiteCache inboxLiteCache;
     private final com.autopost.saas.repository.SocialAccountRepository socialAccountRepository;
     private final com.autopost.saas.repository.FacebookPageAccessRepository pageAccessRepository;
@@ -163,14 +164,17 @@ public class ViralSourceScanService {
     static final int DEFAULT_KEYWORD_MIN_LIKES = 100;
     private static final int KEYWORD_LIMIT = 60;
     private static final long KEYWORD_GAP_MS = 5_000;
-    /** Hai từ khoá liền nhau cùng lỗi = Threads đang chặn hoặc mất mạng → nghỉ cả vòng, không gọi dồn. */
+    /** Hashtag TikTok: lượt đầu đọc sâu, các lượt sau chỉ cần phần mới (mỗi trang khoảng 20 clip). */
+    private static final int TAG_FIRST_PAGES = 3;
+    private static final int TAG_PAGES = 2;
+    /** Hai từ khoá liền nhau cùng lỗi = bên đó đang chặn hoặc mất mạng → nghỉ riêng loại đó (Threads / TikTok), không gọi dồn. */
     private static final int KEYWORD_FAILS_TO_PAUSE = 2;
     private static final long KEYWORD_PAUSE_MS = 30 * 60_000L;
     /** Worker chỉ trả bài đăng trong 45 ngày; nhớ lâu hơn mức đó để bài đã bỏ qua không hiện lại. */
     private static final int KEYWORD_KEEP_DAYS = 50;
     private final ExecutorService keywordExecutor = daemonPool("viral-keyword", 1);
     private final AtomicBoolean keywordRunning = new AtomicBoolean(false);
-    private volatile long keywordPausedUntil;
+    private final Map<String, Long> keywordPausedUntil = new java.util.concurrent.ConcurrentHashMap<>();
 
     public boolean isMachineEnabled() {
         return !"false".equals(getSetting(KEY_MACHINE_ENABLED, "true"));
@@ -182,16 +186,25 @@ public class ViralSourceScanService {
         if (on && getTargetMinutes() <= 0) updateTargetMinutes(DEFAULT_TARGET_MINUTES);
     }
 
-    /** Nguồn "từ khoá Threads": đọc bằng HTTP thường, không cần nick, không mở trình duyệt. */
+    static boolean isTikTokTag(ViralSource s) {
+        return TikTokTagService.SOURCE_TYPE.equals(s.getType());
+    }
+
+    /** Nguồn tìm theo từ khoá Threads hoặc hashtag TikTok: đọc bằng HTTP thường, không cần nick, không mở trình duyệt. */
     static boolean isKeywordSource(ViralSource s) {
-        return "THREADS".equals(s.getType()) && s.getUrl() != null && s.getUrl().contains("/search?");
+        return isTikTokTag(s) || "THREADS".equals(s.getType()) && s.getUrl() != null && s.getUrl().contains("/search?");
     }
 
     List<ViralSource> keywordSources() {
         return sourceRepository.findByContinuousTrue().stream().filter(ViralSourceScanService::isKeywordSource).toList();
     }
 
+    private boolean keywordPaused(String type) {
+        return System.currentTimeMillis() < keywordPausedUntil.getOrDefault(type, 0L);
+    }
+
     private boolean keywordDue(ViralSource s, LocalDateTime now) {
+        if (keywordPaused(s.getType())) return false;
         if (!backoff.errorRestOver(s.getId(), System.currentTimeMillis())) return false;
         return s.getLastScannedAt() == null
                 || !now.isBefore(s.getLastScannedAt().plusNanos(backoff.targetDelayMs(s.getId(), KEYWORD_MINUTES) * 1_000_000));
@@ -199,33 +212,38 @@ public class ViralSourceScanService {
 
     /** Gọi từ scheduler mỗi phút: mỗi từ khoá 1 lần/giờ, lần lượt từng từ. */
     public void runKeywordsIfDue() {
-        if (!isMachineEnabled() || getTargetMinutes() <= 0 || System.currentTimeMillis() < keywordPausedUntil) return;
+        if (!isMachineEnabled() || getTargetMinutes() <= 0) return;
         LocalDateTime now = LocalDateTime.now();
         startKeywordScan(keywordSources().stream().filter(s -> keywordDue(s, now)).toList(), false);
     }
 
     /** Bấm "Cào ngay": tìm lại mọi từ khoá, không chờ hẹn. */
     public boolean startKeywordsNow() {
-        keywordPausedUntil = 0;
+        keywordPausedUntil.clear();
         return startKeywordScan(keywordSources(), true);
     }
 
     private boolean startKeywordScan(List<ViralSource> sources, boolean byHand) {
         if (sources.isEmpty() || !keywordRunning.compareAndSet(false, true)) return false;
         keywordExecutor.submit(() -> {
-            int fails = 0;
+            Map<String, Integer> failsByType = new HashMap<>();
             int added = 0;
             try {
-                for (int i = 0; i < sources.size(); i++) {
-                    if (i > 0) Thread.sleep(KEYWORD_GAP_MS);
-                    ViralSource src = sources.get(i);
+                boolean first = true;
+                for (ViralSource src : sources) {
+                    if (keywordPaused(src.getType())) continue;
+                    // TikTokTagService tự giãn từng lượt gọi, chỉ Threads cần nghỉ thêm
+                    if (!first && !isTikTokTag(src)) Thread.sleep(KEYWORD_GAP_MS);
+                    first = false;
                     added += scanOne(src);
-                    boolean ok = sourceRepository.findById(src.getId()).map(s -> "OK".equals(s.getLastScanStatus())).orElse(true);
-                    fails = ok ? 0 : fails + 1;
+                    boolean ok = sourceRepository.findById(src.getId()).map(s -> "OK".equals(s.getLastScanStatus())
+                            // gõ sai hashtag là lỗi của riêng nguồn đó, không phải TikTok đang chặn
+                            || (s.getLastScanError() != null && s.getLastScanError().startsWith(TikTokTagService.NO_TAG))).orElse(true);
+                    int fails = ok ? 0 : failsByType.getOrDefault(src.getType(), 0) + 1;
+                    failsByType.put(src.getType(), fails);
                     if (fails >= KEYWORD_FAILS_TO_PAUSE) {
-                        keywordPausedUntil = System.currentTimeMillis() + KEYWORD_PAUSE_MS;
-                        log.warn("[KeywordScan] {} từ khoá liền nhau lỗi, nghỉ tới {}", fails, nowPlusText(KEYWORD_PAUSE_MS));
-                        break;
+                        keywordPausedUntil.put(src.getType(), System.currentTimeMillis() + KEYWORD_PAUSE_MS);
+                        log.warn("[KeywordScan] {}: {} từ khoá liền nhau lỗi, nghỉ tới {}", src.getType(), fails, nowPlusText(KEYWORD_PAUSE_MS));
                     }
                 }
                 log.info("[KeywordScan] {} từ khoá{}, {} bài mới", sources.size(), byHand ? " (bấm tay)" : "", added);
@@ -370,6 +388,47 @@ public class ViralSourceScanService {
     private boolean nickScanDue(ViralSource s, long now, int peekedMinutes) {
         if (!coveredByPeek(s, now) || s.getLastScannedAt() == null) return true;
         return !LocalDateTime.now().isBefore(s.getLastScannedAt().plusMinutes(peekedMinutes - 2));
+    }
+
+    /** Nới 5 phút cho khớp nhịp cào liên tục. */
+    private static final long CHANNEL_STATS_MS = 55 * 60_000L;
+    private final Map<Long, Long> channelStatsAt = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.regex.Pattern TIKTOK_CHANNEL = java.util.regex.Pattern.compile("/tiktok/user/(@[A-Za-z0-9._]+)");
+    private static final java.util.regex.Pattern TIKTOK_VIDEO = java.util.regex.Pattern.compile("/video/(\\d+)");
+
+    /** "@ten" nếu nguồn là kênh TikTok đọc qua RSSHub, không thì null. */
+    static String tikTokChannel(ViralSource s) {
+        if (!"RSS".equals(s.getType()) || s.getUrl() == null) return null;
+        java.util.regex.Matcher m = TIKTOK_CHANNEL.matcher(s.getUrl());
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** Feed kênh TikTok không có số liệu → ghép tim/bình luận/lượt xem từ worker, chỉ giữ clip đủ tim. */
+    private List<Map<String, Object>> withTikTokStats(String handle, List<Map<String, Object>> items, int minLikes) {
+        Map<String, Object> body = videoToolController.huntTikTokChannel(new HashMap<>(Map.of("handle", handle, "limit", 30))).getBody();
+        if (body == null || !Boolean.TRUE.equals(body.get("success")) || !(body.get("items") instanceof List<?> list))
+            throw new IllegalStateException("Worker không phản hồi số tim của kênh " + handle);
+        Map<String, Map<?, ?>> byId = new HashMap<>();
+        for (Object o : list) if (o instanceof Map<?, ?> m && m.get("id") != null) byId.put(m.get("id").toString(), m);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> it : items) {
+            java.util.regex.Matcher m = TIKTOK_VIDEO.matcher(String.valueOf(it.get("url")));
+            Map<?, ?> st = m.find() ? byId.get(m.group(1)) : null;
+            int likes = st != null && st.get("likes") instanceof Number n ? n.intValue() : 0;
+            if (likes < minLikes) continue;
+            int comments = st.get("comments") instanceof Number n ? n.intValue() : 0;
+            Map<String, Object> x = new HashMap<>(it);
+            x.put("reactions", likes);
+            x.put("comments", comments);
+            x.put("views", st.get("views"));
+            x.put("viralScore", likes + comments * 2);
+            out.add(x);
+        }
+        return out;
+    }
+
+    private static int keywordMinLikes(ContentLane lane) {
+        return lane != null && lane.getKeywordMinLikes() != null ? lane.getKeywordMinLikes() : DEFAULT_KEYWORD_MIN_LIKES;
     }
 
     static boolean mediaMatches(String mode, Object mediaType) {
@@ -849,8 +908,9 @@ public class ViralSourceScanService {
         long peekFrom = System.currentTimeMillis() - 15 * 60_000L;
         m.put("peekIds", peeks.entrySet().stream().filter(e -> e.getValue().okAt() > peekFrom
                 && e.getValue().newestAt() > System.currentTimeMillis() - PEEK_MAX_AGE_HOURS * 3_600_000L).map(Map.Entry::getKey).toList());
-        m.put("keywordPausedUntil", keywordPausedUntil > System.currentTimeMillis()
-                ? fmt(LocalDateTime.now().plusNanos((keywordPausedUntil - System.currentTimeMillis()) * 1_000_000)) : null);
+        long pausedUntil = keywordPausedUntil.values().stream().mapToLong(Long::longValue).max().orElse(0);
+        m.put("keywordPausedUntil", pausedUntil > System.currentTimeMillis()
+                ? fmt(LocalDateTime.now().plusNanos((pausedUntil - System.currentTimeMillis()) * 1_000_000)) : null);
         m.put("targetMinutes", tm);
         m.put("targetParallel", getTargetParallel());
         m.put("targetNicks", videoToolController.usableScanNickCount());
@@ -1137,9 +1197,18 @@ public class ViralSourceScanService {
             } else if ("GOOGLE_TRENDS".equals(source.getType())) {
                 items = googleTrendsService.articles();
             } else if ("RSS".equals(source.getType()) || "NEWS_SEARCH".equals(source.getType())) {
+                // Tuyến có đặt số thích: kênh TikTok phải đọc thêm số tim, mỗi kênh tối đa 1 lần/giờ
+                ContentLane channelLane = tikTokChannel(source) != null && source.getLaneId() != null ? laneRepository.findById(source.getLaneId()).orElse(null) : null;
+                String channel = channelLane != null && channelLane.getKeywordMinLikes() != null && channelLane.getKeywordMinLikes() > 0 ? tikTokChannel(source) : null;
+                if (channel != null) {
+                    long now = System.currentTimeMillis();
+                    if (!byHand && now - channelStatsAt.getOrDefault(source.getId(), 0L) < CHANNEL_STATS_MS) return 0;
+                    channelStatsAt.put(source.getId(), now);
+                }
                 items = conditional
                         ? rssFeedService.fetchIfChanged(source.getUrl(), SCAN_LIMIT_PER_SOURCE)
                         : rssFeedService.fetch(source.getUrl(), SCAN_LIMIT_PER_SOURCE);
+                if (channel != null) items = withTikTokStats(channel, items, keywordMinLikes(channelLane));
                 // Báo trả 304 (không đổi) thì giữ cảnh báo của lượt trước, đừng xoá
                 if ("RSS".equals(source.getType())) staleNote = items.isEmpty() ? source.getLastScanNote() : staleFeedNote(items, LocalDateTime.now());
                 // Tin theo từ khoá (Bing) hay lẫn bài cũ vài tháng → chỉ lấy bài 3 ngày gần đây
@@ -1150,6 +1219,15 @@ public class ViralSourceScanService {
                         catch (Exception e) { return true; }
                     }).toList();
                 }
+            } else if (isTikTokTag(source)) {
+                ContentLane lane = source.getLaneId() == null ? null : laneRepository.findById(source.getLaneId()).orElse(null);
+                int minLikes = keywordMinLikes(lane);
+                items = tikTokTagService.fetch(source.getUrl(), source.getLastScannedAt() == null ? TAG_FIRST_PAGES : TAG_PAGES).stream()
+                        .filter(it -> ((Number) it.get("reactions")).intValue() >= minLikes)
+                        .filter(it -> lane == null || (mediaMatches(lane.getReviewMedia(), it.get("mediaType"))
+                                && com.autopost.saas.util.CaptionLang.matches(lane.getCaptionLang(), it.get("caption"), it.get("region"))))
+                        .toList();
+                if (items.isEmpty()) note = "Không có clip nào đủ số thích và đúng tiếng, nên đổi hashtag hoặc giảm số thích";
             } else if ("THREADS".equals(source.getType())) {
                 // Threads: worker mở trang @tài khoản / trang tìm kiếm (không cần nick)
                 Map<String, Object> req = new HashMap<>();
@@ -1159,7 +1237,7 @@ public class ViralSourceScanService {
                 ContentLane kwLane = isKeywordSource(source) && source.getLaneId() != null ? laneRepository.findById(source.getLaneId()).orElse(null) : null;
                 if (isKeywordSource(source)) {
                     req.put("limit", KEYWORD_LIMIT);
-                    req.put("minReactions", kwLane != null && kwLane.getKeywordMinLikes() != null ? kwLane.getKeywordMinLikes() : DEFAULT_KEYWORD_MIN_LIKES);
+                    req.put("minReactions", keywordMinLikes(kwLane));
                     if (!byHand) req.put("fastOnly", true);
                 }
                 ResponseEntity<Map<String, Object>> resp = videoToolController.huntThreads(req);
@@ -1173,6 +1251,7 @@ public class ViralSourceScanService {
                 items = new ArrayList<>();
                 for (Map<String, Object> r : raw) {
                     if (kwLane != null && !mediaMatches(kwLane.getReviewMedia(), r.get("mediaType"))) continue;
+                    if (kwLane != null && !com.autopost.saas.util.CaptionLang.matches(kwLane.getCaptionLang(), r.get("caption"), null)) continue;
                     Map<String, Object> it = new HashMap<>(r);
                     if (r.get("mediaUrls") instanceof List<?> mu && !mu.isEmpty()) {
                         it.put("images", mu);
@@ -1248,6 +1327,13 @@ public class ViralSourceScanService {
                 if (isJunk(it)) continue;
                 fresh.add(it);
             }
+            ContentLane ownLane = source.getLaneId() == null || fresh.isEmpty() ? null : laneRepository.findById(source.getLaneId()).orElse(null);
+            boolean rawOnly = ownLane != null && Boolean.TRUE.equals(ownLane.getRawOnly());
+            if (ownLane != null && !isKeywordSource(source)) {
+                String lang = ownLane.getCaptionLang();
+                fresh.removeIf(it -> com.autopost.saas.util.CaptionLang.clashes(lang, it.get("caption")));
+            }
+            if (rawOnly) fresh.removeIf(it -> com.autopost.saas.util.ClipFrame.isAiTagged(it.get("caption")));
             if (!own.isEmpty() && !fresh.isEmpty()) {
                 int before = fresh.size();
                 fresh.removeIf(it -> it.get("author") != null && own.contains(it.get("author").toString().trim().toLowerCase(Locale.ROOT)));
@@ -1297,7 +1383,7 @@ public class ViralSourceScanService {
                     continue;
                 }
                 // Toàn văn bài báo + lưu ảnh: làm nền sau khi đã lưu (trước đây làm tuần tự ngay trong vòng quét)
-                enrichLater(saved.getId(), url, article);
+                enrichLater(saved.getId(), url, article, rawOnly);
                 existing = new HashSet<>(existing);
                 existing.add(url);
                 added++;
@@ -1391,7 +1477,7 @@ public class ViralSourceScanService {
 
     private final Map<String, Object> enrichHostLocks = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private void enrichLater(Long id, String url, boolean article) {
+    private void enrichLater(Long id, String url, boolean article, boolean rawOnly) {
         if (id == null) return;
         enrichPool.submit(() -> {
             try {
@@ -1411,6 +1497,12 @@ public class ViralSourceScanService {
                 if (changed) {
                     inboxRepository.updatePayload(id, objectMapper.writeValueAsString(payload));
                     inboxLiteCache.invalidate(id);
+                }
+                // Ảnh bìa vừa lưu về máy → xem có phải clip ghép khung không
+                if (rawOnly && "VIDEO".equals(payload.get("mediaType")) && payload.get("previewCover") instanceof String cover
+                        && imageCacheService.hasFrame(cover) && inboxRepository.dismissNew(id, LocalDateTime.now()) > 0) {
+                    inboxLiteCache.invalidate(id);
+                    log.info("[ViralScan] Bỏ clip ghép khung: {}", url);
                 }
             } catch (Exception e) {
                 log.debug("[ViralScan] Làm giàu bài {} lỗi: {}", url, e.getMessage());

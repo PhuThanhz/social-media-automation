@@ -37,6 +37,7 @@ class ContinuousScanTest {
     @Mock ImageCacheService imageCacheService;
     @Mock ArticleExtractorService articleExtractor;
     @Mock GoogleTrendsService googleTrendsService;
+    @Mock TikTokTagService tikTokTagService;
     @Mock InboxLiteCache inboxLiteCache;
     @Mock SocialAccountRepository socialAccountRepository;
     @Mock FacebookPageAccessRepository pageAccessRepository;
@@ -356,6 +357,100 @@ class ContinuousScanTest {
         ArgumentCaptor<ViralInboxItem> saved = ArgumentCaptor.captor();
         verify(inboxRepository, timeout(3000).times(1)).save(saved.capture());
         assertThat(saved.getValue().getPostUrl()).endsWith("/A");
+    }
+
+    @Test
+    void englishLaneDropsVietnameseCaptionFromChannel() throws Exception {
+        ViralSource hub = ViralSource.builder().id(8L).name("Kênh").url("http://localhost:1200/tiktok/user/@x").type("RSS").laneId(14L).continuous(true).autoScan(true).build();
+        when(sourceRepository.findById(8L)).thenReturn(Optional.of(hub));
+        when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(hub));
+        when(laneRepository.findById(14L)).thenReturn(Optional.of(com.autopost.saas.entity.ContentLane.builder().id(14L).captionLang("EN").build()));
+        when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
+        when(rssFeedService.fetch(anyString(), anyInt())).thenReturn(List.of(clip("1", "chúc mừng năm mới", "", 0), clip("2", "so cuteee #cat", "", 0)));
+        service.startTargetScan("bấm tay");
+        ArgumentCaptor<ViralInboxItem> saved = ArgumentCaptor.captor();
+        verify(inboxRepository, after(700).times(1)).save(saved.capture());
+        assertThat(saved.getValue().getPostUrl()).endsWith("/2");
+    }
+
+    private static ViralSource tag(long id) {
+        return ViralSource.builder().id(id).name("TikTok #t" + id).url("https://www.tiktok.com/tag/t" + id).type("TIKTOK_TAG").laneId(13L).continuous(true).autoScan(true).build();
+    }
+
+    private static Map<String, Object> clip(String id, String caption, String region, int likes) {
+        return new HashMap<>(Map.of("url", "https://www.tiktok.com/@a/video/" + id, "caption", caption, "region", region, "mediaType", "VIDEO", "reactions", likes, "kind", "TIKTOK"));
+    }
+
+    @Test
+    void channelClipNeedsLikesAndFramedOrAiClipIsDropped() throws Exception {
+        ViralSource hub = ViralSource.builder().id(8L).name("Kênh").url("http://localhost:1200/tiktok/user/@x.y").type("RSS").laneId(14L).continuous(true).autoScan(true).build();
+        when(sourceRepository.findById(8L)).thenReturn(Optional.of(hub));
+        when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(hub));
+        when(laneRepository.findById(14L)).thenReturn(Optional.of(com.autopost.saas.entity.ContentLane.builder().id(14L).rawOnly(true).keywordMinLikes(1000).build()));
+        when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
+        Map<String, Object> viral = clip("1", "so cute", "", 0);
+        viral.put("previewCover", "/uploads/viral/a.jpg");
+        when(rssFeedService.fetch(anyString(), anyInt())).thenReturn(List.of(viral, clip("2", "ít tim", "", 0), clip("3", "chưa có số liệu", "", 0), clip("4", "robot #AICat", "", 0)));
+        when(videoToolController.huntTikTokChannel(any())).thenReturn(ResponseEntity.ok(new HashMap<>(Map.of("success", true, "items",
+                List.of(Map.of("id", "1", "likes", 5000, "comments", 10, "views", 90000), Map.of("id", "2", "likes", 20), Map.of("id", "4", "likes", 9000))))));
+        when(imageCacheService.cache(anyString())).thenAnswer(i -> i.getArgument(0));
+        when(imageCacheService.hasFrame("/uploads/viral/a.jpg")).thenReturn(true);
+        List<ViralInboxItem> saved = Collections.synchronizedList(new ArrayList<>());
+        when(inboxRepository.save(any())).thenAnswer(i -> {
+            ViralInboxItem x = i.getArgument(0);
+            x.setId(77L);
+            saved.add(x);
+            return x;
+        });
+        when(inboxRepository.findById(77L)).thenAnswer(i -> Optional.of(saved.get(0)));
+        service.startTargetScan("bấm tay");
+        verify(inboxRepository, timeout(2000)).dismissNew(eq(77L), any());
+        assertThat(saved).hasSize(1);
+        assertThat(saved.get(0).getPostUrl()).endsWith("/1");
+        assertThat(saved.get(0).getPayload()).contains("\"reactions\":5000");
+        assertThat(saved.get(0).getViralScore()).isEqualTo(5020);
+    }
+
+    @Test
+    void tikTokTagKeepsOnlyLaneLanguageAndLikes() throws Exception {
+        settings(Map.of(ViralSourceScanService.KEY_TARGET_MINUTES, "15"));
+        ViralSource t = tag(2);
+        when(sourceRepository.findByContinuousTrue()).thenReturn(List.of(t));
+        when(sourceRepository.findById(2L)).thenReturn(Optional.of(t));
+        when(laneRepository.findById(13L)).thenReturn(Optional.of(com.autopost.saas.entity.ContentLane.builder().id(13L).reviewMedia("VIDEO").keywordMinLikes(50).captionLang("VI").build()));
+        when(inboxRepository.findExistingUrls(any())).thenReturn(Set.of());
+        when(tikTokTagService.fetch(anyString(), anyInt())).thenReturn(List.of(clip("1", "Mèo con dễ thương", "VN", 90), clip("2", "Mèo con ít tim", "VN", 9), clip("3", "So cute kitten", "US", 900)));
+        service.runKeywordsIfDue();
+        ArgumentCaptor<ViralInboxItem> saved = ArgumentCaptor.captor();
+        verify(inboxRepository, after(700).times(1)).save(saved.capture());
+        assertThat(saved.getValue().getPostUrl()).endsWith("/1");
+        verify(tikTokTagService).fetch(t.getUrl(), 3);
+        verifyNoInteractions(videoToolController);
+    }
+
+    @Test
+    void tikTokBlockDoesNotPauseThreads() throws Exception {
+        settings(Map.of(ViralSourceScanService.KEY_TARGET_MINUTES, "15"));
+        List<ViralSource> all = List.of(tag(2), tag(3), tag(4), keyword(5));
+        all.forEach(s -> when(sourceRepository.findById(s.getId())).thenReturn(Optional.of(s)));
+        when(sourceRepository.findByContinuousTrue()).thenReturn(all);
+        when(tikTokTagService.fetch(anyString(), anyInt())).thenThrow(new IllegalStateException("Dịch vụ đọc TikTok trả lỗi HTTP 403"));
+        when(videoToolController.huntThreads(any())).thenReturn(ResponseEntity.ok(new HashMap<>(Map.of("success", true, "items", List.of()))));
+        service.runKeywordsIfDue();
+        verify(videoToolController, timeout(7000)).huntThreads(any());
+        verify(tikTokTagService, times(2)).fetch(anyString(), anyInt());
+        assertThat(service.getStatus().get("keywordPausedUntil")).isNotNull();
+    }
+
+    @Test
+    void wrongTagDoesNotPauseTheOthers() throws Exception {
+        settings(Map.of(ViralSourceScanService.KEY_TARGET_MINUTES, "15"));
+        List<ViralSource> all = List.of(tag(2), tag(3), tag(4));
+        all.forEach(s -> when(sourceRepository.findById(s.getId())).thenReturn(Optional.of(s)));
+        when(sourceRepository.findByContinuousTrue()).thenReturn(all);
+        when(tikTokTagService.fetch(anyString(), anyInt())).thenThrow(new IllegalStateException(TikTokTagService.NO_TAG + "t"));
+        service.runKeywordsIfDue();
+        verify(tikTokTagService, timeout(3000).times(3)).fetch(anyString(), anyInt());
     }
 
     @Test

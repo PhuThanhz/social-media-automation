@@ -62,6 +62,12 @@ public interface ViralInboxItemRepository extends JpaRepository<ViralInboxItem, 
                         @org.springframework.data.repository.query.Param("before") LocalDateTime before,
                         @org.springframework.data.repository.query.Param("now") LocalDateTime now);
 
+    /** Bỏ 1 bài chưa duyệt (giữ lại dòng để lượt sau không lấy lại). */
+    @Modifying
+    @Transactional
+    @Query("update ViralInboxItem i set i.status = 'DISMISSED', i.updatedAt = :now where i.status = 'NEW' and i.id = :id")
+    int dismissNew(@org.springframework.data.repository.query.Param("id") Long id, @org.springframework.data.repository.query.Param("now") LocalDateTime now);
+
     /** Dọn bài cũ — trừ link trong kho Telegram chưa dùng (để dành dùng sau, không hết hạn). */
     @Modifying
     @Transactional

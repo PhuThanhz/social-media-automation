@@ -202,6 +202,10 @@ public class SourceTemplateService {
                         .keywords(str(l.get("keywords")))
                         .scanIntervalHours(intOrNull(l.get("scanIntervalHours")))
                         .autoScan(bool(l.get("autoScan"), true))
+                        .reviewMedia(str(l.get("reviewMedia")))
+                        .captionLang(str(l.get("captionLang")))
+                        .rawOnly(bool(l.get("rawOnly"), false) ? Boolean.TRUE : null)
+                        .keywordMinLikes(intOrNull(l.get("keywordMinLikes")))
                         .sortOrder(++sortOrder)
                         .build();
                 // lastScanAt để trống → vòng tự quét kéo bài ngay sau khi nạp, khách mở app là có bài

@@ -57,9 +57,17 @@ public class ContentLane {
     @Column(name = "review_media", length = 10)
     private String reviewMedia;
 
-    /** Từ khoá Threads: bỏ bài ít lượt thích hơn mức này (null = mặc định). */
+    /** Từ khoá Threads, hashtag và kênh TikTok: bỏ bài ít lượt thích hơn mức này (null = mặc định). */
     @Column(name = "keyword_min_likes")
     private Integer keywordMinLikes;
+
+    /** Tuyến chỉ nhận bài có caption tiếng này (VI / EN), null = mọi tiếng. */
+    @Column(name = "caption_lang", length = 5)
+    private String captionLang;
+
+    /** Chỉ lấy clip thô: bỏ clip ghép khung (xem ảnh bìa) và clip gắn hashtag AI. */
+    @Column(name = "raw_only")
+    private Boolean rawOnly;
 
     /** Số bài tối đa của tuyến trong một lượt duyệt (null = mặc định). */
     @Column(name = "review_limit")

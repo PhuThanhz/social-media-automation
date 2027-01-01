@@ -95,6 +95,15 @@ class ContinuousSourceTest {
     }
 
     @Test
+    void hashtagBecomesTikTokTag() {
+        List<Map<String, Object>> r = add(13L, "#Mèo con", "https://www.tiktok.com/tag/m%C3%A8ocon?lang=vi", "#meocute", "#a/b");
+        assertThat(r).extracting(x -> x.get("status")).containsExactly("ADDED", "ALREADY", "ADDED", "ERROR");
+        assertThat(db).extracting(ViralSource::getUrl).containsExactly("https://www.tiktok.com/tag/m%C3%A8ocon", "https://www.tiktok.com/tag/meocute");
+        assertThat(db).extracting(ViralSource::getName).containsExactly("TikTok #mèocon", "TikTok #meocute");
+        assertThat(db).allMatch(s -> "TIKTOK_TAG".equals(s.getType()) && s.getLaneId() == 13L && Boolean.TRUE.equals(s.getContinuous()));
+    }
+
+    @Test
     void patchTurnsOffPausesAndRemoves() {
         db.add(ViralSource.builder().id(1L).name("A").url("u").type("GROUP").autoScan(true).build());
         controller.patch(1L, Map.of("continuous", false));

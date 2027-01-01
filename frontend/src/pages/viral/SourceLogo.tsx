@@ -55,6 +55,7 @@ export default SourceLogo;
 export const sourceKindLabel = (type?: string, url = '') =>
   type === 'REDDIT' ? 'Reddit'
     : type === 'THREADS' ? 'Threads'
+    : type === 'TIKTOK_TAG' ? 'TikTok'
       // site:baoX.vn = đọc đúng một tờ báo qua Bing, không phải tìm theo từ khoá
       : type === 'NEWS_SEARCH' ? (/site(%3A|:)/i.test(url) ? 'Báo' : 'Tin theo từ khoá')
       : type === 'GOOGLE_TRENDS' ? 'Xu hướng Google'

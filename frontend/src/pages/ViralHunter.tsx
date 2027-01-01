@@ -145,7 +145,7 @@ export interface TargetSourceItem {
   id: string;
   name: string;
   url: string;
-  type: 'GROUP' | 'PAGE' | 'REDDIT' | 'RSS' | 'THREADS' | 'NEWS_SEARCH';
+  type: 'GROUP' | 'PAGE' | 'REDDIT' | 'RSS' | 'THREADS' | 'NEWS_SEARCH' | 'TIKTOK_TAG';
   logoUrl?: string | null;
   description?: string;
   category?: string;
@@ -176,7 +176,7 @@ const mapDbSource = (s: any): TargetSourceItem => ({
   dbId: s.id,
   name: s.name,
   url: s.url,
-  type: ['GROUP', 'REDDIT', 'RSS', 'THREADS', 'NEWS_SEARCH'].includes(s.type) ? s.type : 'PAGE',
+  type: ['GROUP', 'REDDIT', 'RSS', 'THREADS', 'NEWS_SEARCH', 'TIKTOK_TAG'].includes(s.type) ? s.type : 'PAGE',
   logoUrl: s.logoUrl ?? null,
   description: s.description || undefined,
   category: s.category || undefined,
@@ -1118,7 +1118,7 @@ export default function ViralHunter() {
       return;
     }
     // Báo RSS: backend đọc thẳng, không qua worker
-    const rssSource = targetSources.find((s) => ['RSS', 'THREADS', 'NEWS_SEARCH'].includes(s.type) && s.url === rawUrl);
+    const rssSource = targetSources.find((s) => ['RSS', 'THREADS', 'NEWS_SEARCH', 'TIKTOK_TAG'].includes(s.type) && s.url === rawUrl);
     if (rssSource) {
       await handleScanRedditSource(rssSource);
       return;

@@ -91,6 +91,19 @@ public class ImageCacheService {
         }
     }
 
+    /** Ảnh bìa đã lưu có phải của clip ghép khung không. Không đọc được ảnh thì coi như không. */
+    public boolean hasFrame(String publicPath) {
+        if (publicPath == null || !publicPath.startsWith(PUBLIC_PREFIX)) return false;
+        String name = publicPath.substring(PUBLIC_PREFIX.length());
+        if (name.isEmpty() || name.contains("/") || name.contains("..")) return false;
+        try {
+            java.awt.image.BufferedImage im = javax.imageio.ImageIO.read(dir.resolve(name).toFile());
+            return im != null && com.autopost.saas.util.ClipFrame.hasFrame(im);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Dọn ảnh cũ hơn N ngày (hộp bài chỉ giữ 14 ngày). */
     public int pruneOlderThanDays(int days) {
         if (!Files.isDirectory(dir)) return 0;
