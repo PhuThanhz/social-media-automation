@@ -1154,3 +1154,11 @@ body .dashboard-shell { --sf-card: var(--nav-bg, rgba(20, 23, 34, 0.5)); --glass
 .dp-errors { margin-top: 12px; max-height: 220px; overflow-y: auto; font-size: 13.5px; }
 .dp-errors p { margin: 6px 0 0; }
 .dp-note { margin: 10px 0 0; font-size: 13.5px; opacity: 0.75; }
+
+/* ---- Giãn theo mọi cỡ màn hình: trước đây khung khoá 1600px nên màn hình 2K/4K trống hai bên ---- */
+.dashboard-content.app-content-box, .dashboard-content .poster-page { max-width: none; }
+@media (min-width: 1920px) {
+  .poster-compose-layout { grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; }
+  .ch-body { grid-template-columns: 288px minmax(0, 1fr) 420px; gap: 18px; }
+  .ov-stats, .ov-grid { gap: 22px; }
+}
